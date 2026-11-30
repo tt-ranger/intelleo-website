@@ -120,7 +120,26 @@ accountable), `/editorial-policy` (sourcing, AI use, corrections),
 `/corrections` (generated from articles with a `correction` field) and
 `/experience`. The Organization schema links them as `publishingPrinciples`,
 `correctionsPolicy` and `ethicsPolicy`. Add public profiles to `SITE.sameAs`
-and `AUTHOR.sameAs` in `src/data/site.ts` as they go live.
+and `AUTHOR.sameAs` in `src/data/site.ts` as they go live. `/llms.txt` lists the
+trust pages, topics, case studies and latest articles for language models.
+
+**Case studies** (`/admin` → Experience) are the strongest credibility signal
+on the site. Each published entry appears on the homepage, at `/experience`, and
+becomes a source the writing pipeline may cite for first-hand claims. Articles
+that cite one show a "From Intelleo's work" box.
+
+### Off-site checklist
+
+Answer engines weigh what other sites say about Intelleo more than what
+intelleo.in says. Do these by hand, use the exact wording of `SITE.description`
+everywhere, and add each URL to `sameAs`:
+
+- [ ] Google Business Profile
+- [ ] Clutch or GoodFirms listing, with at least two client reviews
+- [ ] Crunchbase company profile
+- [ ] GitHub organisation with one genuinely useful open-source repository
+- [ ] LinkedIn company page and founder profile descriptions match the site
+- [ ] One podcast, talk or guest article a quarter that links back to intelleo.in
 
 ## Content admin (`/admin`)
 

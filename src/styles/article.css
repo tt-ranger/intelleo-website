@@ -44,6 +44,9 @@
 .answer .k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;
   color:var(--copper);display:block;margin-bottom:10px}
 .answer p{font-size:16px;margin:0}
+.from-work{border-left-color:var(--copper-bright)}
+.from-work ul{margin:0;padding-left:18px}
+.from-work a{color:var(--copper-bright)}
 
 /* sources + faq + related */
 .block{margin-top:56px;padding-top:32px;border-top:1px solid var(--line)}

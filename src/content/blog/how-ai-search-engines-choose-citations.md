@@ -5,7 +5,7 @@ answer: Generative engines select sources they can retrieve as self-contained pa
 cluster: geo
 subject: llm-citation-behavior
 publishDate: 2026-09-15
-author: Sandeep Katti
+author: Sandeep Sudheendra
 tags: [geo, retrieval, citations, llm]
 originalData: false
 sources:
