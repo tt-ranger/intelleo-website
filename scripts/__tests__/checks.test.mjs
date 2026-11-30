@@ -49,7 +49,10 @@ ${words(700)}
 const baseCtx = {
   registry,
   corpus: [],
-  published: [],
+  published: [
+    { slug: 'existing-one', data: { cluster: 'ml' } },
+    { slug: 'existing-two', data: { cluster: 'ml' } },
+  ],
   publishedSlugs: ['existing-one', 'existing-two'],
   subjectCounts: {},
   clusterCounts: {},
@@ -118,6 +121,17 @@ describe('internal links', () => {
   });
   test('accepts a well-linked article', () => {
     assert.equal(checkInternalLinks(article(), baseCtx).length, 0);
+  });
+  test('only demands siblings once its own cluster has two published articles', () => {
+    const a = article({}, `## Why?\n${words(700)}\n[p](/topics/ml)\n## How?\n${words(700)}`);
+    const otherClusters = baseCtx.published.map((p) => ({ ...p, data: { cluster: 'data' } }));
+    assert.ok(!codes(checkInternalLinks(a, { ...baseCtx, published: otherClusters })).includes('few-internal-links'));
+    const oneSibling = [baseCtx.published[0], otherClusters[1]];
+    assert.ok(!codes(checkInternalLinks(a, { ...baseCtx, published: oneSibling })).includes('few-internal-links'));
+  });
+  test('siblings published only in this batch do not count toward the minimum', () => {
+    const a = article({}, `## Why?\n${words(700)}\n[p](/topics/ml)\n## How?\n${words(700)}`);
+    assert.ok(!codes(checkInternalLinks(a, { ...baseCtx, publishedSlugs: ['existing-one'] })).includes('few-internal-links'));
   });
 });
 
@@ -230,7 +244,8 @@ describe('internal links within a batch', () => {
   });
   test('batch articles do not raise the sibling minimum', () => {
     const one = article({}, `## What is it?\n${words(700)}\n[pillar](/topics/ml) [a](/blog/existing-one)\n## How?\n${words(700)}`);
-    assert.ok(!codes(checkInternalLinks(one, { publishedSlugs: ['existing-one'], batchSlugs: ['test-article', 'new-sibling'] })).includes('few-internal-links'));
+    const published = [{ slug: 'existing-one', data: { cluster: 'ml' } }, { slug: 'new-sibling', data: { cluster: 'ml' } }];
+    assert.ok(!codes(checkInternalLinks(one, { publishedSlugs: ['existing-one'], batchSlugs: ['test-article', 'new-sibling'], published })).includes('few-internal-links'));
   });
 });
 
