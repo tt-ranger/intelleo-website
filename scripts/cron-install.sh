@@ -53,10 +53,7 @@ for tool in git gh flock npm; do
 done
 chmod +x "$RUNNER"
 # Background jobs get a minimal PATH; give them node's directory and the usual system paths.
-# uvx (DuckDuckGo search) usually lives in ~/.local/bin, which background jobs do not get by default.
-RUN_PATH="$(dirname "$NODE"):$(dirname "$(command -v gh)")"
-if command -v uvx >/dev/null; then RUN_PATH="$RUN_PATH:$(dirname "$(command -v uvx)")"; else echo "Note: uvx not found; DuckDuckGo search will be skipped." >&2; fi
-RUN_PATH="$RUN_PATH:/usr/local/bin:/usr/bin:/bin"
+RUN_PATH="$(dirname "$NODE"):$(dirname "$(command -v gh)"):/usr/local/bin:/usr/bin:/bin"
 
 if have_systemd; then
   mkdir -p "$UNIT_DIR"

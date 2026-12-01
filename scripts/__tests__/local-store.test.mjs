@@ -35,7 +35,8 @@ test('the function wrappers used by the model clients reach the store', async ()
 test('search calls are capped per provider and day', () => {
   const store = new EditorialStore();
   assert.equal(Array.from({ length: 16 }, () => store.reserveSearch('you', day)).filter(Boolean).length, 12);
-  assert.equal(store.reserveSearch('duckduckgo', day), true);
+  assert.equal(store.reserveSearch('bing', day), true);
+  assert.throws(() => store.reserveSearch('duckduckgo', day), /Unsupported discovery provider/);
   assert.throws(() => store.reserveSearch('brave', day), /Unsupported discovery provider/);
 });
 

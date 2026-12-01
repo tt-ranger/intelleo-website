@@ -25,7 +25,6 @@
     "yaml": "^2.7.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "ai": "^7.0.109",
     "ajv": "^8.20.0",
     "cheerio": "^1.1.2",

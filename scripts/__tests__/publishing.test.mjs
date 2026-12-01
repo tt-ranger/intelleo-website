@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { loadRegistry, parseArticleText } from '../lib/articles.mjs';
 import { checkNewsFreshness, checkSubstance } from '../lib/checks.mjs';
 import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } from '../publishing/sources.mjs';
-import { duckDuckGoUrls } from '../publishing/duckduckgo.mjs';
+import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
 import { produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
@@ -17,36 +17,39 @@ const result = (id, model, data) => ({
   output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(data) }] }],
 });
 
-test('DuckDuckGo MCP accepts publisher links, ignores snippets and shares one session per refresh', async () => {
-  const call = duckDuckGoUrls({
-    structuredContent: { results: [{ url: 'https://example.org/a' }] },
-    content: [{ type: 'text', text: '1. Sample\n   URL: https://example.org/a\n   Summary: ignore this text\n2. Another\n   URL: https://example.org/b\n3. Reference\n   URL: ref://token' }],
-  });
-  assert.deepEqual(call, ['https://example.org/a', 'https://example.org/b']);
-  assert.deepEqual(duckDuckGoUrls({ structuredContent: { result: 'Results\nURL: https://example.org/c' } }), ['https://example.org/c']);
-  assert.throws(() => duckDuckGoUrls({ isError: true }), /search error/);
+test('Bing News search reads publisher URLs from its RSS links, keeps the last 72 hours and respects the daily cap', async () => {
+  const item = (link, date) => `<item><title>T</title><link>${link}</link><pubDate>${date}</pubDate></item>`;
+  const click = (url) => `http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;tid=x&amp;url=${encodeURIComponent(url)}&amp;c=1`;
+  const xml = `<rss><channel>${[
+    item(click('https://example.org/fresh'), 'Tue, 24 Nov 2026 06:00:00 GMT'),
+    item(click('https://example.org/old'), 'Thu, 19 Nov 2026 06:00:00 GMT'),
+    item('https://publisher.example.net/direct', 'Mon, 23 Nov 2026 12:00:00 GMT'),
+    item('http://www.bing.com/news/apiclick.aspx?ref=FexRss', 'Tue, 24 Nov 2026 06:00:00 GMT'),
+    item(click('javascript:alert(1)'), 'Tue, 24 Nov 2026 06:00:00 GMT'),
+  ].join('')}</channel></rss>`;
+  assert.deepEqual(bingNewsUrls(xml, now), [
+    { url: 'https://example.org/fresh', date: '2026-11-24T06:00:00.000Z' },
+    { url: 'https://publisher.example.net/direct', date: '2026-11-23T12:00:00.000Z' },
+  ]);
+
   const providers = [];
   const db = { reserveSearch(provider) { providers.push(provider); return providers.length < 3; } };
   const requested = [];
-  let sessions = 0;
   const tasks = searchTasks(db, 0, {
-    now, env: {}, fetchImpl: async () => assert.fail('DuckDuckGo should not call a keyed search API.'),
-    duckDuckGo: async (work) => {
-      sessions++;
-      return work(async (query) => {
-        requested.push(query);
-        return [`https://example.org/lead-${requested.length}`, `https://example.org/next-${requested.length}`];
-      });
+    now, env: {}, fetchImpl: async () => assert.fail('Bing is called through the injected search.'),
+    bing: async (query) => {
+      requested.push(query);
+      return [{ url: `https://example.org/lead-${requested.length}` }, { url: `https://example.org/next-${requested.length}` }];
     },
   });
-  const task = tasks.find(([provider]) => provider === 'duckduckgo')[1];
+  const task = tasks.find(([provider]) => provider === 'bing')[1];
   assert.deepEqual((await task()).map(({ url }) => url), [
     'https://example.org/lead-1', 'https://example.org/lead-2',
     'https://example.org/next-1', 'https://example.org/next-2',
   ]);
-  assert.equal(sessions, 1);
+  // The third query hits the daily cap and is not sent.
   assert.equal(requested.length, 2);
-  assert.deepEqual(providers, ['duckduckgo', 'duckduckgo', 'duckduckgo']);
+  assert.deepEqual(providers, ['bing', 'bing', 'bing']);
 });
 
 test('publisher extraction uses primary metadata and discards tracking and restricted pages', () => {
