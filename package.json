@@ -14,7 +14,8 @@
     "test:gate": "node --test scripts/__tests__/*.test.mjs",
     "review": "node --env-file-if-exists=.env scripts/publisher.mjs review",
     "ci": "bash scripts/ci-local.sh",
-    "publisher": "node --env-file-if-exists=.env scripts/publisher.mjs"
+    "publisher": "node --env-file-if-exists=.env scripts/publisher.mjs",
+    "publish:daily": "node --env-file-if-exists=.env scripts/daily-publish.mjs"
   },
   "dependencies": {
     "@astrojs/partytown": "^2.1.4",
@@ -29,7 +30,6 @@
     "ajv": "^8.20.0",
     "cheerio": "^1.1.2",
     "ipaddr.js": "^2.5.0",
-    "pg": "^8.23.1",
     "remark-parse": "^11.0.0",
     "sharp": "^0.35.5",
     "undici": "^6.29.1",

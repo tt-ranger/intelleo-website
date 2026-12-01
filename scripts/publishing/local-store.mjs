@@ -1,0 +1,235 @@
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { editorialDay } from '../lib/articles.mjs';
+
+const SEARCH_PROVIDERS = new Set(['duckduckgo', 'you']);
+const SEARCH_CAP = 12;
+const DAY = 86_400_000;
+const iso = (value) => new Date(value).toISOString();
+const ago = (days, now = Date.now()) => iso(now - days * DAY);
+const isoOrNull = (value) => (value && Number.isFinite(new Date(value).valueOf()) ? iso(value) : null);
+
+const SCHEMA = `
+create table if not exists events (
+  id text primary key, title text not null, keywords text not null, event_at text,
+  first_seen text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+create table if not exists sources (
+  url text primary key, event_id text references events(id), title text not null, publisher text not null,
+  published_at text, source_type text not null, content_hash text not null, excerpts text not null,
+  fetched_at text not null);
+create index if not exists sources_event_idx on sources(event_id, published_at);
+create index if not exists sources_fetch_idx on sources(fetched_at);
+create table if not exists assessments (
+  url text not null, content_hash text not null, rubric text not null, verdict text not null,
+  assessed_at text not null, primary key (url, content_hash, rubric));
+create table if not exists budgets (editorial_day text primary key, model_micros integer not null default 0);
+create table if not exists model_calls (
+  id text primary key, editorial_day text not null, model text not null, reserved_micros integer not null,
+  charged_micros integer, provider_id text, started_at text not null);
+create table if not exists search_calls (
+  editorial_day text not null, provider text not null, used integer not null, primary key (editorial_day, provider));
+create table if not exists runs (
+  id integer primary key autoincrement, editorial_day text not null, kind text not null, status text not null,
+  slug text, branch text, pr integer, draft text, reason text, cost_micros integer,
+  started_at text not null, updated_at text not null);
+create index if not exists runs_day_idx on runs(editorial_day, kind, status);
+`;
+
+const sourceRow = (row) => row && {
+  ...row,
+  excerpts: JSON.parse(row.excerpts),
+  ...(row.verdict !== undefined && { verdict: JSON.parse(row.verdict) }),
+};
+const runRow = (row) => row && { ...row, draft: row.draft ? JSON.parse(row.draft) : null };
+
+/**
+ * The editorial workstation's private ledger. Everything here can be rebuilt:
+ * sources are re-fetched, budgets restart daily, and rotation history is read
+ * from published frontmatter. Losing the file costs at most one day's spend cap.
+ */
+export class EditorialStore {
+  constructor(path = ':memory:', { dailyBudgetMicros = 2_000_000 } = {}) {
+    if (!Number.isSafeInteger(dailyBudgetMicros) || dailyBudgetMicros <= 0) throw new Error('Invalid daily budget.');
+    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+    this.db = new DatabaseSync(path);
+    this.db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;');
+    this.db.exec(SCHEMA);
+    this.dailyBudgetMicros = dailyBudgetMicros;
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  transaction(work) {
+    this.db.exec('begin immediate');
+    try {
+      const result = work();
+      this.db.exec('commit');
+      return result;
+    } catch (error) {
+      this.db.exec('rollback');
+      throw error;
+    }
+  }
+
+  // Budget ---------------------------------------------------------------
+
+  reserveModel(model, micros, day = editorialDay()) {
+    if (!Number.isSafeInteger(micros) || micros <= 0) throw new Error('Invalid model reservation.');
+    return this.transaction(() => {
+      this.db.prepare('insert or ignore into budgets (editorial_day) values (?)').run(day);
+      const charge = this.db.prepare(
+        'update budgets set model_micros = model_micros + ? where editorial_day = ? and model_micros + ? <= ?',
+      ).run(micros, day, micros, this.dailyBudgetMicros);
+      if (!charge.changes) return null;
+      const id = randomUUID();
+      this.db.prepare('insert into model_calls (id, editorial_day, model, reserved_micros, started_at) values (?,?,?,?,?)')
+        .run(id, day, model, micros, iso(Date.now()));
+      return id;
+    });
+  }
+
+  settleModel(id, micros, providerId) {
+    if (!Number.isSafeInteger(micros) || micros < 0) throw new Error('Invalid reported model spend.');
+    this.transaction(() => {
+      const call = this.db.prepare('select * from model_calls where id = ? and charged_micros is null').get(id);
+      if (!call) return;
+      this.db.prepare('update model_calls set charged_micros = ?, provider_id = ? where id = ?').run(micros, providerId, id);
+      this.db.prepare('update budgets set model_micros = model_micros + ? where editorial_day = ?')
+        .run(micros - call.reserved_micros, call.editorial_day);
+    });
+  }
+
+  spentMicros(day = editorialDay()) {
+    return this.db.prepare('select model_micros from budgets where editorial_day = ?').get(day)?.model_micros ?? 0;
+  }
+
+  reserveSearch(provider, day = editorialDay()) {
+    if (!SEARCH_PROVIDERS.has(provider)) throw new Error('Unsupported discovery provider.');
+    const result = this.db.prepare(`
+      insert into search_calls (editorial_day, provider, used) values (?, ?, 1)
+      on conflict (editorial_day, provider) do update set used = used + 1 where used < ?
+    `).run(day, provider, SEARCH_CAP);
+    return result.changes > 0;
+  }
+
+  // Sources --------------------------------------------------------------
+
+  saveSource(source, event, now = Date.now()) {
+    this.transaction(() => {
+      this.db.prepare('insert or ignore into events (id, title, keywords, first_seen) values (?,?,?,?)')
+        .run(event.id, event.title, JSON.stringify(event.keywords), iso(now));
+      this.db.prepare(`
+        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at)
+        values (?,?,?,?,?,?,?,?,?)
+        on conflict (url) do update set event_id=excluded.event_id, title=excluded.title, publisher=excluded.publisher,
+          published_at=excluded.published_at, source_type=excluded.source_type, content_hash=excluded.content_hash,
+          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at
+      `).run(source.url, event.id, source.title, source.publisher, isoOrNull(source.date),
+        source.type, source.hash, JSON.stringify(source.excerpts), iso(now));
+    });
+  }
+
+  recentEvents(now = Date.now()) {
+    return this.db.prepare('select id, title, keywords from events where first_seen > ? order by first_seen desc limit 1500')
+      .all(ago(10, now)).map((row) => ({ ...row, keywords: JSON.parse(row.keywords) }));
+  }
+
+  recentlyFetched(urls, now = Date.now()) {
+    const fetched = this.db.prepare('select 1 from sources where url = ? and fetched_at > ?');
+    const since = iso(now - 12 * 3_600_000);
+    return new Set(urls.filter((url) => fetched.get(url, since)));
+  }
+
+  sourceEventId(url) {
+    return this.db.prepare('select event_id from sources where url = ?').get(url)?.event_id ?? null;
+  }
+
+  setEventTime(id, eventAt) {
+    this.db.prepare('update events set event_at = ? where id = ?').run(isoOrNull(eventAt), id);
+  }
+
+  unassessedSources(rubric, limit) {
+    return this.db.prepare(`
+      select s.* from sources s
+      where s.excerpts <> '[]' and not exists (
+        select 1 from assessments a where a.url = s.url and a.content_hash = s.content_hash and a.rubric = ?)
+      order by (s.source_type = 'primary') desc, s.published_at is null, s.published_at desc, s.fetched_at desc
+      limit ?
+    `).all(rubric, limit).map(sourceRow);
+  }
+
+  saveAssessment(url, contentHash, rubric, verdict, now = Date.now()) {
+    this.db.prepare('insert or ignore into assessments (url, content_hash, rubric, verdict, assessed_at) values (?,?,?,?,?)')
+      .run(url, contentHash, rubric, JSON.stringify(verdict), iso(now));
+  }
+
+  scoredSources(rubric, now = Date.now()) {
+    return this.db.prepare(`
+      select s.*, a.verdict from sources s
+      join assessments a on a.url = s.url and a.content_hash = s.content_hash
+      where a.rubric = ? and s.published_at is not null and s.excerpts <> '[]'
+        and s.fetched_at > ? and s.source_type <> 'community'
+      order by s.published_at desc limit 160
+    `).all(rubric, ago(30, now)).map(sourceRow);
+  }
+
+  expire(now = Date.now()) {
+    this.transaction(() => {
+      this.db.prepare("update sources set excerpts = '[]' where fetched_at < ? and excerpts <> '[]'").run(ago(30, now));
+      this.db.prepare('delete from assessments where assessed_at < ?').run(ago(90, now));
+      this.db.prepare('delete from sources where fetched_at < ?').run(ago(90, now));
+      this.db.prepare('delete from events where first_seen < ? and not exists (select 1 from sources s where s.event_id = events.id)')
+        .run(ago(90, now));
+      this.db.prepare("delete from model_calls where started_at < ?").run(ago(90, now));
+    });
+  }
+
+  // Runs -----------------------------------------------------------------
+
+  startRun(day, kind, now = Date.now()) {
+    const { lastInsertRowid } = this.db.prepare(
+      "insert into runs (editorial_day, kind, status, started_at, updated_at) values (?, ?, 'running', ?, ?)",
+    ).run(day, kind, iso(now), iso(now));
+    return Number(lastInsertRowid);
+  }
+
+  updateRun(id, fields, now = Date.now()) {
+    const allowed = ['status', 'slug', 'branch', 'pr', 'draft', 'reason', 'cost_micros'];
+    const entries = Object.entries(fields).filter(([key]) => allowed.includes(key));
+    if (entries.length !== Object.keys(fields).length) throw new Error('Unknown run field.');
+    const values = entries.map(([key, value]) => (key === 'draft' && value ? JSON.stringify(value) : value ?? null));
+    this.db.prepare(`update runs set ${entries.map(([key]) => `${key} = ?`).join(', ')}, updated_at = ? where id = ?`)
+      .run(...values, iso(now), id);
+  }
+
+  getRun(id) {
+    return runRow(this.db.prepare('select * from runs where id = ?').get(id));
+  }
+
+  /** A day counts as done once its article PR is open or live. Failed and skipped runs may be retried. */
+  succeededToday(day, kind) {
+    return Boolean(this.db.prepare("select 1 from runs where editorial_day = ? and kind = ? and status in ('opened', 'published')")
+      .get(day, kind));
+  }
+
+  openRuns() {
+    return this.db.prepare("select * from runs where status = 'opened' order by id").all().map(runRow);
+  }
+
+  /** Recently published automated drafts, newest first, for the corrections check. */
+  publishedDrafts(days = 30, now = Date.now()) {
+    return this.db.prepare(`
+      select * from runs where status = 'published' and draft is not null and updated_at > ? order by updated_at desc limit 6
+    `).all(ago(days, now)).map(runRow);
+  }
+
+  /** Event IDs already used by an article that is open or live, so a retry never repeats a story. */
+  usedEvents() {
+    return this.db.prepare("select draft from runs where status in ('opened', 'published') and draft is not null").all()
+      .map(({ draft }) => JSON.parse(draft).eventId).filter(Boolean);
+  }
+}

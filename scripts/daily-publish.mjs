@@ -1,0 +1,299 @@
+#!/usr/bin/env node
+/**
+ * Daily editorial run, from this workstation.
+ *
+ *   npm run publish:daily [-- --dry-run | --no-push | --force]
+ *
+ * Refreshes sources, drafts and checks one article, then opens a PR with
+ * auto-merge so GitHub publishes it once the required `content-quality` check
+ * passes. A missed day (nothing qualified) is recorded, not forced.
+ *
+ *   --dry-run  write and validate the article, leave it uncommitted
+ *   --no-push  commit to a local branch, but do not push or open a PR
+ *   --force    run even if today's article is already open or live
+ */
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { editorialDay, listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
+import { artifactPaths, verifyLive } from './publishing/github.mjs';
+import { BudgetExhausted, modelClient } from './publishing/models.mjs';
+import { illustrationClient } from './publishing/illustration.mjs';
+import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
+import { findCorrection } from './publishing/corrections.mjs';
+import { editorialHome, openStore } from './publishing/store.mjs';
+
+const MINUTE = 60_000;
+
+export function shell(command, args, options = {}) {
+  return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
+}
+
+/** A PID lock, so the timer and a manual run can never overlap. A lock left by a dead process is reclaimed. */
+export function acquireLock(path) {
+  mkdirSync(dirname(path), { recursive: true });
+  if (existsSync(path)) {
+    const pid = Number(readFileSync(path, 'utf8'));
+    let alive = false;
+    try { alive = Number.isInteger(pid) && pid > 0 && process.kill(pid, 0); } catch { alive = false; }
+    if (alive) throw new Error(`Another editorial run is active (PID ${pid}).`);
+    rmSync(path, { force: true });
+  }
+  writeFileSync(path, String(process.pid), { flag: 'wx' });
+  return () => rmSync(path, { force: true });
+}
+
+export const branchName = (day, slug, kind = 'article') =>
+  `editorial/${day}-${kind === 'correction' ? 'correction-' : ''}${slug}`.slice(0, 120);
+
+export class DailyPublisher {
+  constructor({
+    store, run, illustrate = null, sh = shell, now = Date.now(), log = console.log,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    pipeline = { refreshSources, draftArticle, findCorrection }, live = verifyLive,
+    waits = { merge: 25 * MINUTE, live: 10 * MINUTE, poll: 30_000 },
+  }) {
+    Object.assign(this, { store, run, illustrate, sh, now, log, sleep, pipeline, live, waits });
+    this.day = editorialDay(now);
+  }
+
+  async publishDaily({ dryRun = false, noPush = false, force = false } = {}) {
+    this.mode = { dryRun, noPush };
+    const outcome = { day: this.day };
+    await this.checkOpenRuns();
+    if (!force && this.store.succeededToday(this.day, 'article')) {
+      this.log(JSON.stringify({ day: this.day, article: 'already published today' }));
+    } else {
+      this.prepareCheckout();
+      outcome.article = await this.attempt('article', async () => {
+        await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
+        return this.pipeline.draftArticle(this.store, this.run, {
+          now: this.now, illustrate: this.illustrate, log: this.log, stage: (artifact) => this.stage(artifact),
+        });
+      });
+    }
+    // Corrections reuse what is left of the day's budget, after the article.
+    if (!dryRun && !noPush && !this.store.succeededToday(this.day, 'correction')) {
+      this.prepareCheckout();
+      outcome.correction = await this.attempt('correction', async () => {
+        const artifact = await this.pipeline.findCorrection(this.store, this.run,
+          { corpus: listPublished(), registry: loadRegistry(), now: this.now });
+        if (artifact) await this.stage(artifact);
+        return artifact;
+      }, { quietSkip: true });
+    }
+    outcome.spentUsd = (this.store.spentMicros(this.day) / 1e6).toFixed(4);
+    this.log(JSON.stringify({ summary: outcome }));
+    return outcome;
+  }
+
+  /** Runs one kind of work end to end and records it. Failures are recorded and rethrown after cleanup. */
+  async attempt(kind, produce, { quietSkip = false } = {}) {
+    const id = this.store.startRun(this.day, kind, this.now);
+    let artifact;
+    try {
+      artifact = await produce();
+    } catch (error) {
+      this.discardChanges();
+      if (error instanceof BudgetExhausted) {
+        this.store.updateRun(id, { status: 'skipped', reason: error.message });
+        return { status: 'skipped', reason: error.message };
+      }
+      this.store.updateRun(id, { status: 'failed', reason: error.message });
+      throw error;
+    }
+    if (!artifact) {
+      const reason = kind === 'article' ? 'No draft cleared every check.' : 'No correction needed.';
+      this.store.updateRun(id, { status: 'skipped', reason });
+      if (!quietSkip) this.log(JSON.stringify({ day: this.day, [kind]: 'skipped', reason }));
+      return { status: 'skipped', reason };
+    }
+    this.store.updateRun(id, { slug: artifact.slug, draft: artifact });
+    return this.ship(id, kind, artifact);
+  }
+
+  // Git ------------------------------------------------------------------
+
+  git(...args) {
+    return this.sh('git', args);
+  }
+
+  /** The run needs a clean checkout of the latest main, so the PR contains only the article. */
+  prepareCheckout() {
+    if (this.git('status', '--porcelain')) throw new Error('The working tree has uncommitted changes; the editorial run needs a clean checkout.');
+    const branch = this.git('rev-parse', '--abbrev-ref', 'HEAD');
+    // A dry run never pushes, so it may test any branch.
+    if (this.mode.dryRun) {
+      this.origin = branch;
+      return;
+    }
+    this.git('fetch', '--quiet', 'origin', 'main');
+    if (branch === 'main') this.git('merge', '--quiet', '--ff-only', 'origin/main');
+    else if (branch === 'HEAD') this.git('checkout', '--quiet', '--detach', 'origin/main');
+    if (this.git('rev-parse', 'HEAD') !== this.git('rev-parse', 'origin/main')) {
+      throw new Error(`Check out main (currently ${branch}) before running the editorial job.`);
+    }
+    this.origin = branch === 'HEAD' ? this.git('rev-parse', 'HEAD') : branch;
+  }
+
+  discardChanges() {
+    if (this.mode?.dryRun) return;
+    try {
+      this.git('checkout', '--quiet', '--force', this.origin ?? 'HEAD');
+      this.git('clean', '--quiet', '-fd', '--', 'src/content/blog', 'public/images/editorial');
+    } catch (error) {
+      this.log(JSON.stringify({ cleanup: 'failed', reason: error.message }));
+    }
+  }
+
+  // Staging --------------------------------------------------------------
+
+  /** Writes the article, then proves it passes the gate and builds. Reverts the files if not. */
+  async stage(artifact) {
+    const files = artifactPaths(artifact);
+    if (!artifact.correction && files.some(([path]) => existsSync(path))) throw new Error('The article would overwrite existing content.');
+    for (const [path, encoded] of files) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, Buffer.from(encoded, 'base64'));
+    }
+    try {
+      this.sh(process.execPath, ['scripts/quality-gate.mjs', files[0][0]], { timeout: 3 * MINUTE });
+      this.sh('npm', ['run', 'build'], { timeout: 5 * MINUTE });
+    } catch (error) {
+      for (const [path] of files) {
+        try { this.git('checkout', '--quiet', 'HEAD', '--', path); } catch { rmSync(path, { force: true }); }
+      }
+      const detail = `${error.stdout ?? ''}${error.stderr ?? ''}`.split('\n').filter(Boolean).slice(-8).join(' | ');
+      throw new Error(`The article failed the quality gate or build. ${detail}`.trim());
+    }
+    this.files = files.map(([path]) => path);
+  }
+
+  // Publishing -----------------------------------------------------------
+
+  async ship(id, kind, artifact) {
+    const { title } = parseArticleText(artifact.markdown, `${artifact.slug}.md`).data;
+    if (this.mode.dryRun) {
+      this.store.updateRun(id, { status: 'dry-run' });
+      this.log(JSON.stringify({ day: this.day, [kind]: 'dry-run', slug: artifact.slug, files: this.files }));
+      return { status: 'dry-run', slug: artifact.slug };
+    }
+    const branch = branchName(this.day, artifact.slug, kind);
+    let pushed = false;
+    try {
+      this.git('checkout', '--quiet', '-b', branch);
+      this.git('add', '--', ...this.files);
+      this.git('commit', '--quiet', '-m', `${kind === 'correction' ? 'content: correct' : 'content: publish'} ${artifact.slug}`);
+      this.store.updateRun(id, { branch });
+      if (this.mode.noPush) {
+        this.git('checkout', '--quiet', this.origin);
+        this.store.updateRun(id, { status: 'committed' });
+        this.log(JSON.stringify({ day: this.day, [kind]: 'committed locally', branch }));
+        return { status: 'committed', slug: artifact.slug, branch };
+      }
+      this.git('push', '--quiet', '-u', 'origin', branch);
+      pushed = true;
+      const url = this.sh('gh', ['pr', 'create', '--base', 'main', '--head', branch,
+        '--title', `${kind === 'correction' ? 'Correction' : 'Article'}: ${title}`, '--body', this.prBody(artifact)]);
+      const pr = Number(url.match(/\/pull\/(\d+)/)?.[1]);
+      if (!pr) throw new Error(`Could not read the PR number from: ${url}`);
+      this.store.updateRun(id, { status: 'opened', pr });
+      pushed = false;
+      this.sh('gh', ['pr', 'merge', String(pr), '--auto', '--squash', '--delete-branch']);
+      this.log(JSON.stringify({ day: this.day, [kind]: 'opened', slug: artifact.slug, pr, url }));
+    } catch (error) {
+      if (pushed) {
+        try { this.git('push', '--quiet', 'origin', '--delete', branch); } catch { /* Best effort. */ }
+      }
+      this.discardChanges();
+      try { this.git('branch', '-D', branch); } catch { /* It may not exist yet. */ }
+      if (this.store.getRun(id).status !== 'opened') this.store.updateRun(id, { status: 'failed', reason: error.message });
+      throw error;
+    }
+    this.git('checkout', '--quiet', this.origin);
+    this.git('branch', '-D', branch);
+    return this.awaitLive(this.store.getRun(id));
+  }
+
+  prBody(artifact) {
+    const brief = artifact.evidence?.brief ?? {};
+    return [
+      'Prepared by the Intelleo daily editorial run.',
+      '',
+      `- Format: ${artifact.format}${brief.shape ? `, shape: ${brief.shape}` : ''}`,
+      `- Sources: ${brief.sources?.length ?? 0}, claims checked: ${artifact.evidence?.claims?.length ?? 0}`,
+      `- Fact-check and editorial review: passed`,
+      ...(artifact.correction ? [`- ${artifact.correction}`] : []),
+      '',
+      'Auto-merge is on: GitHub merges this once `content-quality` passes.',
+    ].join('\n');
+  }
+
+  prState(pr) {
+    return JSON.parse(this.sh('gh', ['pr', 'view', String(pr), '--json', 'state,mergedAt']));
+  }
+
+  /** Waits for GitHub to merge and deploy. If that takes too long, the next run picks it up. */
+  async awaitLive(run) {
+    const mergeDeadline = Date.now() + this.waits.merge;
+    let state = this.prState(run.pr);
+    while (state.state === 'OPEN' && Date.now() < mergeDeadline) {
+      await this.sleep(this.waits.poll);
+      state = this.prState(run.pr);
+    }
+    if (state.state !== 'MERGED') return this.settle(run, state);
+    const liveDeadline = Date.now() + this.waits.live;
+    while (!(await this.live(run.draft))) {
+      if (Date.now() >= liveDeadline) return { status: 'opened', pr: run.pr, slug: run.slug, note: 'merged; not live yet' };
+      await this.sleep(this.waits.poll);
+    }
+    return this.settle(run, state, true);
+  }
+
+  settle(run, state, live = false) {
+    if (live) {
+      this.store.updateRun(run.id, { status: 'published', reason: null });
+      this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: 'published', slug: run.slug, pr: run.pr }));
+      return { status: 'published', pr: run.pr, slug: run.slug };
+    }
+    if (state.state === 'CLOSED') {
+      this.store.updateRun(run.id, { status: 'failed', reason: 'The PR was closed without merging (check content-quality).' });
+      this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: 'failed', slug: run.slug, pr: run.pr, reason: 'PR closed' }));
+      return { status: 'failed', pr: run.pr, slug: run.slug };
+    }
+    return { status: 'opened', pr: run.pr, slug: run.slug };
+  }
+
+  /** Resolves PRs left open by earlier runs: merged and live, closed, or still waiting. */
+  async checkOpenRuns() {
+    for (const run of this.store.openRuns()) {
+      const state = this.prState(run.pr);
+      if (state.state === 'MERGED') this.settle(run, state, await this.live(run.draft));
+      else this.settle(run, state);
+    }
+  }
+}
+
+async function main() {
+  const flags = new Set(process.argv.slice(2));
+  const unknown = [...flags].filter((flag) => !['--dry-run', '--no-push', '--force'].includes(flag));
+  if (unknown.length) throw new Error(`Unknown option ${unknown.join(', ')}. Use --dry-run, --no-push or --force.`);
+  const release = acquireLock(join(editorialHome(), 'run.lock'));
+  const store = openStore();
+  try {
+    const run = modelClient(store);
+    const publisher = new DailyPublisher({ store, run, illustrate: illustrationClient(store, run) });
+    await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });
+  } finally {
+    store.close();
+    release();
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((error) => {
+    console.error(JSON.stringify({ error: error.message }));
+    process.exitCode = 1;
+  });
+}

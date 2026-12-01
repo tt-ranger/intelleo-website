@@ -7,11 +7,7 @@ import { attachExperience, EXPERIENCE_KIND } from './experience.mjs';
 const schema = object({ correctionNeeded: boolean, originalClaim: text, correctClaim: text, reason: text });
 
 export async function findCorrection(db, run, context) {
-  const { rows } = await db.query(`
-    select draft from editorial.slots
-    where mode='live' and state='published' and draft is not null and updated_at > now() - interval '30 days'
-    order by updated_at desc limit 6
-  `);
+  const rows = db.publishedDrafts(30, context.now);
   const handled = new Set();
   for (const { draft } of rows) {
     if (handled.has(draft.slug)) continue;
