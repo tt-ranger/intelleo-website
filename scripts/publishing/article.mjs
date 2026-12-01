@@ -459,7 +459,7 @@ async function designVisuals(run, prose, brief, template, { feedback, prior, exi
  * the architect, leaving the approved prose untouched.
  */
 export async function produceDraft(run, brief, {
-  corpus, registry, now = Date.now(), existing, correction, onRejection, illustrate, drawMascot, mascotEvery,
+  corpus, registry, now = Date.now(), existing, correction, onRejection, illustrate, drawMascot, mascotEvery, publishAt = now,
 } = {}) {
   const nearby = [...corpus].filter((post) => post.slug !== existing?.slug)
     .sort((a, b) => Number(b.data.cluster === brief.cluster) - Number(a.data.cluster === brief.cluster)).slice(0, 12);
@@ -471,7 +471,8 @@ export async function produceDraft(run, brief, {
     titleStyle: brief.titleStyle && { name: brief.titleStyle, guide: TITLE_STYLES[brief.titleStyle] },
     kickerStyle: brief.kickerStyle && { name: brief.kickerStyle, guide: KICKER_STYLES[brief.kickerStyle] },
   };
-  const publishDate = new Date(now).toISOString();
+  // A draft held for review is dated for its publish slot, so the one-a-day rule counts it on the right day.
+  const publishDate = new Date(publishAt).toISOString();
   let prose = null;
   let visuals = null;
   let proseFeedback = [];

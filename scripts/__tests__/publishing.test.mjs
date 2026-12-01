@@ -345,3 +345,18 @@ test('a desk edit is re-checked: structure must pass, the fact-check re-runs, an
   await assert.rejects(reviewEdit(null, artifact, artifact.markdown.replace(artifact.hero.src, '/images/editorial/other.webp'), context), /hero image/);
   await assert.rejects(reviewEdit(null, artifact, artifact.markdown.replace(/^## .*$/gm, 'Plain line'), context), /H2/);
 });
+
+test('a draft for a later publish slot is dated for that slot, so the one-a-day rule counts the right day', async () => {
+  const run = async ({ name }) => name === 'write_article' ? copy : name === 'design_visuals' ? visuals
+    : name === 'fact_check' ? passed : goodEditorial;
+  // 2026-11-24 was launch day, with a limit of 3 (subjects.yaml dayLimits), so fill all three.
+  const live = (n) => ({ slug: `already-live-today-${n}`, body: 'x', data: {
+    title: `Already live today ${n}`, answer: '', publishDate: new Date(now - 3600000 * n), cluster: 'ai', subject: 'use-case-discovery', sources: [], tags: [] } });
+  const today = [live(1), live(2), live(3)];
+  const blocked = await produceDraft(run, brief, { corpus: today, registry: loadRegistry(), now });
+  assert.equal(blocked, null, 'dated today, it collides with the article already live');
+  const slot = now + 86_400_000 - 3600000;
+  const held = await produceDraft(run, brief, { corpus: today, registry: loadRegistry(), now, publishAt: slot });
+  assert.ok(held);
+  assert.equal(new Date(parseArticleText(held.markdown, 'x.md').data.publishDate).toISOString(), new Date(slot).toISOString());
+});

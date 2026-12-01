@@ -104,13 +104,15 @@ test('the preview serves only the chosen draft snapshot, never files outside it'
   mkdirSync(site, { recursive: true });
   writeFileSync(join(site, 'index.html'), '<h1>Preview</h1>');
   writeFileSync(join(home, 'secret.txt'), 'private');
-  assert.equal((await call(previewPort, 'GET', '/')).status, 404, 'nothing chosen yet');
+  assert.equal((await call(previewPort, 'GET', '/', { host: '127.0.0.1:0' })).status, 404, 'nothing chosen yet');
   const chosen = (await call(port, 'POST', `/api/drafts/${id}/preview`, { host: '127.0.0.1:0', token })).json();
-  assert.equal(chosen.url, 'http://127.0.0.1:0/blog/batch-or-streaming-start-with-the-deadline/');
-  assert.equal((await call(previewPort, 'GET', '/blog/batch-or-streaming-start-with-the-deadline/')).text, '<h1>Preview</h1>');
-  const escape = await call(previewPort, 'GET', '/../../secret.txt');
+  assert.equal(chosen.path, '/blog/batch-or-streaming-start-with-the-deadline/');
+  const ph = '127.0.0.1:0';
+  assert.equal((await call(previewPort, 'GET', '/blog/batch-or-streaming-start-with-the-deadline/', { host: ph })).text, '<h1>Preview</h1>');
+  const escape = await call(previewPort, 'GET', '/../../secret.txt', { host: ph });
   assert.notEqual(escape.text, 'private');
-  assert.notEqual((await call(previewPort, 'GET', '/%2e%2e/%2e%2e/secret.txt')).text, 'private');
+  assert.notEqual((await call(previewPort, 'GET', '/%2e%2e/%2e%2e/secret.txt', { host: ph })).text, 'private');
+  assert.equal((await call(previewPort, 'GET', '/blog/batch-or-streaming-start-with-the-deadline/', { host: 'evil.example:4401' })).status, 421);
 });
 
 test('the Sources API lists the pool, adds a URL, validates and saves briefs, and starts a draft', async (t) => {
@@ -149,4 +151,24 @@ test('the Sources API lists the pool, adds a URL, validates and saves briefs, an
   assert.equal((await call(port, 'POST', `/api/briefs/${queued.id}/discard`, { host, token })).status, 200);
   assert.equal(store.getBrief(queued.id).status, 'discarded');
   assert.equal((await call(port, 'POST', `/api/briefs/${generated.id}/discard`, { host, token })).status, 409);
+});
+
+test('network mode answers on the LAN address only with the access key, via a cookie', async (t) => {
+  const key = 'k'.repeat(24);
+  const { port, previewPort } = await setup(t, { networkHost: '192.168.0.105', accessKey: key });
+  const lan = '192.168.0.105:0';
+  assert.equal((await call(port, 'GET', '/', { host: lan })).status, 401);
+  const entry = await new Promise((resolve) => {
+    request({ host: '127.0.0.1', port, path: `/?key=${key}`, headers: { host: lan } }, resolve).end();
+  });
+  assert.equal(entry.statusCode, 303);
+  assert.equal(entry.headers.location, '/');
+  assert.match(entry.headers['set-cookie'][0], /desk_key=k{24}; HttpOnly; SameSite=Strict/);
+  const withCookie = (target, path, host) => new Promise((resolve) => {
+    request({ host: '127.0.0.1', port: target, path, headers: { host, cookie: `desk_key=${key}` } }, resolve).end();
+  });
+  assert.equal((await withCookie(port, '/', lan)).statusCode, 200);
+  assert.equal((await withCookie(previewPort, '/', '192.168.0.105:0')).statusCode, 404, 'admitted to the preview (nothing chosen yet)');
+  assert.equal((await call(port, 'GET', `/?key=wrong`, { host: lan })).status, 401);
+  assert.throws(() => createDesk({ store: new EditorialStore(), networkHost: '192.168.0.105', accessKey: 'short' }), /at least 16/);
 });
