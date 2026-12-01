@@ -18,7 +18,7 @@ Publishing runs once a day from this workstation (`scripts/daily-publish.mjs`),
 at 14:30 IST by default. Each run:
 
 1. resolves any article PR left open by an earlier run (merged and live, or closed);
-2. collects publisher feeds, release notes, Hacker News, DuckDuckGo and You.com
+2. collects publisher feeds, release notes, Hacker News, Bing News and You.com
    results, then scores new sources;
 3. plans up to two briefs, each with a template (`dispatch`, `teardown`,
    `scorecard`, `mythbuster`, `playbook`; see `scripts/publishing/templates.mjs`),
@@ -46,7 +46,7 @@ GPT-6 Luna screens sources. GPT-6.1 Terra prepares research briefs, fact-checks
 drafts and runs the editorial review. GPT-6.2 Sol writes the articles, so the
 fact-check always runs on a different model from the writer. Every model call
 goes through LiteLLM. Spend is reserved before each request against a daily cap
-(`DAILY_BUDGET_MICROS`, default $2), and DuckDuckGo and You.com are limited to 12
+(`DAILY_BUDGET_MICROS`, default $2), and Bing News and You.com are limited to 12
 queries each per IST day.
 
 State lives in `.editorial/` (gitignored): a SQLite database of sources,
@@ -82,7 +82,7 @@ citations.
    `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol`. Run
    `npm run publisher -- preflight`.
 2. Make sure `gh auth status` is logged in with `repo` scope and `git push` works
-   without a prompt. Install `uv`: the DuckDuckGo search step runs through `uvx`.
+   without a prompt.
 3. Once, in the repository settings: allow auto-merge, and protect `main` with
    required PRs (zero approvals) and the strict `content-quality` check.
 4. Try it: `scripts/daily-run.sh --dry-run`, then read `.editorial/logs/`.
@@ -93,7 +93,8 @@ citations.
 The scheduled run (`scripts/daily-run.sh`) uses its own worktree at
 `.editorial/worktree`, reset to `origin/main` each time, so uncommitted work or
 a feature branch in your checkout never blocks or leaks into an article PR.
-When DuckDuckGo returns no links, discovery also tries GDELT.
+Bing News needs no key: it is read through its public RSS search feed. When it or
+You.com returns nothing, discovery also tries GDELT.
 
 ## Content model
 

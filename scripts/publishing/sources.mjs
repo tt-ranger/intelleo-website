@@ -3,7 +3,7 @@ import { load } from 'cheerio';
 import { parse } from 'yaml';
 import { fetchPublic, publicUrl } from './public-fetch.mjs';
 import { hash, reserveSearch, saveSource } from './store.mjs';
-import { withDuckDuckGo } from './duckduckgo.mjs';
+import { searchBingNews } from './bing-news.mjs';
 
 const HOUR = 3600000;
 const QUERIES = [
@@ -99,22 +99,23 @@ async function searchYou(query, key, now, fetchImpl) {
   return entries.map(({ url }) => ({ url, primary: false }));
 }
 
-export function searchTasks(db, searchWindow, { now, env, fetchImpl, duckDuckGo = withDuckDuckGo }) {
+export function searchTasks(db, searchWindow, { now, env, fetchImpl, bing = searchBingNews }) {
   const queries = QUERIES.slice((searchWindow % 2) * 3, (searchWindow % 2) * 3 + 3);
   const results = queries.map((query) => ['you', async () => {
     if (!env.YOU_DOT_COM_API_KEY) throw new Error('You.com is unconfigured.');
     if (!await reserveSearch(db, 'you')) return [];
     return searchYou(query, env.YOU_DOT_COM_API_KEY, now, fetchImpl);
   }]);
-  results.push(['duckduckgo', () => duckDuckGo(async (search) => {
+  results.push(['bing', async () => {
     const groups = [];
     for (const query of queries) {
-      if (!await reserveSearch(db, 'duckduckgo')) break;
-      groups.push(await search(query));
+      if (!await reserveSearch(db, 'bing')) break;
+      groups.push(await bing(query, { now, fetchImpl }));
     }
-    const urls = Array.from({ length: 8 }, (_, rank) => groups.map((matches) => matches[rank])).flat().filter(Boolean);
-    return [...new Set(urls)].map((url) => ({ url, primary: false }));
-  })]);
+    // Interleave by rank so the top result of every query comes first.
+    const rows = Array.from({ length: 8 }, (_, rank) => groups.map((matches) => matches[rank])).flat().filter(Boolean);
+    return [...new Map(rows.map((row) => [row.url, row])).values()].map(({ url, date }) => ({ url, date, primary: false }));
+  }]);
   return results;
 }
 
@@ -265,15 +266,14 @@ export async function ingestSources(db, { searchWindow, now = Date.now(), env = 
   results.forEach((result, index) => {
     if (result.status === 'rejected') failures.add(tasks[index][0]);
   });
-  const duckDuckGoIndex = tasks.findIndex(([name]) => name === 'duckduckgo');
-  const duckDuckGo = results[duckDuckGoIndex];
-  if (duckDuckGo?.status === 'fulfilled' && !duckDuckGo.value.length) failures.add('duckduckgo');
+  const bingResult = results[tasks.findIndex(([name]) => name === 'bing')];
+  if (bingResult?.status === 'fulfilled' && !bingResult.value.length) failures.add('bing');
   for (let rank = 0; rank < 8; rank++) {
     for (const result of results) {
       if (result.status === 'fulfilled' && result.value[rank]) add([result.value[rank]]);
     }
   }
-  if (failures.has('duckduckgo') || failures.has('you') || hints.size < 4) {
+  if (failures.has('bing') || failures.has('you') || hints.size < 4) {
     try { add(await gdelt()); } catch { failures.add('GDELT'); }
   }
   const events = db.recentEvents(now);

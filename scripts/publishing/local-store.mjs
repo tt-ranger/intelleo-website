@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { editorialDay } from '../lib/articles.mjs';
 
-const SEARCH_PROVIDERS = new Set(['duckduckgo', 'you']);
+const SEARCH_PROVIDERS = new Set(['bing', 'you']);
 const SEARCH_CAP = 12;
 const DAY = 86_400_000;
 const iso = (value) => new Date(value).toISOString();
