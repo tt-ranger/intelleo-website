@@ -49,7 +49,7 @@ const blog = defineCollection({
 
       publishDate: z.coerce.date(),
       updatedDate: z.coerce.date().optional(),
-      author: z.string().default('Sandeep Katti'),
+      author: z.string().default('Sandeep Sudheendra'),
       tags: z.array(z.string()).default([]),
 
       // Minimum three dated sources. Citation density is the strongest
@@ -130,7 +130,7 @@ const experience = defineCollection({
       })).min(1),
       publishDate: z.coerce.date(),
       updatedDate: z.coerce.date().optional(),
-      author: z.string().default('Sandeep Katti'),
+      author: z.string().default('Sandeep Sudheendra'),
       draft: z.boolean().default(false),
     }),
 });

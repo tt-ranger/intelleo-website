@@ -33,6 +33,8 @@ const graph = [
     url: SITE.url,
     description: SITE.description,
     email: SITE.email,
+    alternateName: SITE.alternateName,
+    foundingDate: SITE.foundingDate,
     logo: new URL(SITE.logo, SITE.url).href,
     address: { '@type': 'PostalAddress', addressCountry: SITE.country },
     founder: { '@id': `${SITE.url}/#person-sandeep` },
@@ -49,6 +51,8 @@ const graph = [
     jobTitle: AUTHOR.jobTitle,
     url: AUTHOR.url,
     worksFor: { '@id': `${SITE.url}/#organization` },
+    alumniOf: AUTHOR.alumniOf.map((name) => ({ '@type': 'CollegeOrUniversity', name })),
+    knowsAbout: AUTHOR.knowsAbout,
     ...(AUTHOR.sameAs.length ? { sameAs: AUTHOR.sameAs } : {}),
   },
   {

@@ -8,6 +8,12 @@ const posts = (await getCollection('blog', ({ data }) => !data.draft))
   .sort((a, b) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf())
   .slice(0, 3);
 
+// First-hand work outranks commentary as a credibility signal, so it sits above Insights.
+const experience = (await getCollection('experience', ({ data }) => !data.draft))
+  .sort((a, b) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf())
+  .slice(0, 3);
+const KIND = { 'case-study': 'Case study', benchmark: 'Benchmark', 'field-note': 'Field note' } as const;
+
 const schema = [
   {
     '@type': 'ProfessionalService',
@@ -154,6 +160,27 @@ const schema = [
       </div>
     </div>
   </section>
+
+  {experience.length > 0 && (
+    <section id="experience">
+      <div class="wrap">
+        <span class="eyebrow reveal">From our work</span>
+        <h2 class="reveal">What we've built, and what it taught us.</h2>
+        <div class="latest-grid">
+          {experience.map((e) => (
+            <a class="latest-card reveal" href={`/experience/${e.id}`}>
+              <span class="k">{KIND[e.data.kind]} · {CLUSTERS[e.data.cluster].label}</span>
+              <h3>{e.data.title}</h3>
+              <p>{e.data.description}</p>
+            </a>
+          ))}
+        </div>
+        <p style="margin-top:32px">
+          <a class="btn btn-ghost" href="/experience">All case studies</a>
+        </p>
+      </div>
+    </section>
+  )}
 
   {posts.length > 0 && (
     <section class="practices" id="insights">

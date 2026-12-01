@@ -16,6 +16,13 @@ const registry = parseYaml(readFileSync('./src/data/subjects.yaml', 'utf8')) as 
   clusters: Record<string, { subjects: { id: string }[] }>;
 };
 
+// Mirrors SHAPES in scripts/publishing/shapes.mjs and the `shape` enum in src/content/config.ts.
+const ARTICLE_SHAPES = ['what-changed', 'comparison', 'decision-guide', 'myth-vs-evidence', 'playbook', 'how-it-works', 'field-guide'];
+
+// The authoring template's section outline, minus its frontmatter and comments.
+const EXPERIENCE_BODY = readFileSync('./src/content/experience/_template.md', 'utf8')
+  .replace(/^---[\s\S]*?\n---\n+/, '');
+
 const label = (s: string) => s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 // Grouped so the flat list stays navigable; the gate still enforces that the
@@ -86,7 +93,7 @@ export async function GET(_context: APIContext) {
           {
             name: 'subject', label: 'Subject', widget: 'select', required: true,
             options: subjectOptions,
-            hint: 'Must belong to the cluster above, and that subject must be under its 10-article cap. Both are enforced by the quality gate.',
+            hint: 'Must belong to the cluster above, and that subject must be under its cap (src/data/subjects.yaml). Both are enforced by the quality gate.',
           },
           { name: 'publishDate', label: 'Publish date', widget: 'datetime', date_format: 'YYYY-MM-DD', time_format: false, required: true },
           { name: 'updatedDate', label: 'Updated date', widget: 'datetime', date_format: 'YYYY-MM-DD', time_format: false, required: false },
@@ -98,6 +105,11 @@ export async function GET(_context: APIContext) {
               { label: 'Analysis', value: 'analysis' },
               { label: 'Explainer', value: 'explainer' },
             ],
+          },
+          {
+            name: 'shape', label: 'Article shape', widget: 'select', required: false,
+            hint: 'Set by the writing pipeline; recorded so consecutive articles vary.',
+            options: ARTICLE_SHAPES.map((value) => ({ label: label(value), value })),
           },
           { name: 'automated', label: 'Automated authorship', widget: 'boolean', required: false },
           { name: 'eventId', label: 'Editorial event ID', widget: 'string', required: false },
@@ -147,6 +159,59 @@ export async function GET(_context: APIContext) {
           {
             name: 'body', label: 'Body', widget: 'markdown', required: true,
             hint: 'Minimum 500 words for news and 1200 for longer formats. At least half of H2 headings must end in "?". Link to the cluster pillar and to two sibling articles when available.',
+          },
+        ],
+      },
+      {
+        // First-hand case studies, benchmarks and field notes. Published at /experience/<slug>, and the only
+        // source the writing pipeline may use for "we" claims, so accuracy here matters more than anywhere.
+        name: 'experience',
+        label: 'Experience',
+        label_singular: 'Case study',
+        folder: 'src/content/experience',
+        create: true,
+        slug: '{{slug}}',
+        extension: 'md',
+        format: 'yaml-frontmatter',
+        preview_path: 'experience/{{slug}}',
+        summary: '{{title}}  ·  {{kind}}',
+        sortable_fields: ['publishDate', 'title'],
+        fields: [
+          {
+            name: 'title', label: 'Title', widget: 'string', required: true,
+            pattern: ['^.{10,80}$', 'Must be 10-80 characters.'],
+            hint: 'Say what was done and for whom, e.g. "Retrieval evaluation in CI for a retail search team".',
+          },
+          {
+            name: 'description', label: 'Summary', widget: 'text', required: true,
+            pattern: ['^.{50,155}$', 'Must be 50-155 characters.'],
+            hint: 'One sentence: what was done and what it showed.',
+          },
+          {
+            name: 'kind', label: 'Kind', widget: 'select', required: true,
+            options: [
+              { label: 'Case study', value: 'case-study' },
+              { label: 'Benchmark', value: 'benchmark' },
+              { label: 'Field note', value: 'field-note' },
+            ],
+          },
+          {
+            name: 'cluster', label: 'Cluster (domain)', widget: 'select', required: true,
+            options: CLUSTER_IDS.map((id) => ({ label: CLUSTERS[id].label, value: id })),
+          },
+          {
+            name: 'subjects', label: 'Subjects', widget: 'select', multiple: true, required: true, min: 1,
+            options: subjectOptions,
+            hint: 'Articles on these subjects may cite this entry. Pick only the ones it genuinely informs.',
+          },
+          { name: 'publishDate', label: 'Publish date', widget: 'datetime', date_format: 'YYYY-MM-DD', time_format: false, required: true },
+          { name: 'updatedDate', label: 'Updated date', widget: 'datetime', date_format: 'YYYY-MM-DD', time_format: false, required: false },
+          { name: 'author', label: 'Author', widget: 'string', default: AUTHOR.name, required: false },
+          { name: 'draft', label: 'Draft', widget: 'boolean', default: true, required: false, hint: 'Untick to publish. Drafts are never shown or cited.' },
+          {
+            name: 'body', label: 'Body', widget: 'markdown', required: true,
+            default: EXPERIENCE_BODY,
+            hint: 'Facts, not marketing. Write each finding as a self-contained paragraph of at least one full sentence: the pipeline quotes paragraphs verbatim as evidence. Name no client without permission.',
           },
         ],
       },

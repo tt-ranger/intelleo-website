@@ -67,7 +67,7 @@ export function checkQuestionHeadings(article) {
     : [];
 }
 
-export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = [] } = {}) {
+export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = [], published = [] } = {}) {
   const out = [];
   const links = [...prose(article.body).matchAll(/\]\((\/[^)\s]+)\)/g)].map((m) => m[1]);
   const pillar = `/topics/${article.data.cluster}`;
@@ -83,9 +83,12 @@ export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = 
 
   for (const b of broken) out.push(err('broken-internal-link', `Internal link ${b} does not resolve to a published article.`));
 
-  // Only enforce sibling linking once there is something to link to.
-  if (publishedSlugs.length >= MIN_INTERNAL_LINKS && new Set(valid.map((link) => link.replace(/\/$/, ''))).size < MIN_INTERNAL_LINKS) {
-    out.push(err('few-internal-links', `${valid.length} in-body links to existing articles; need ${MIN_INTERNAL_LINKS}.`));
+  // Only enforce sibling linking once the article's own cluster has enough published articles to link to.
+  // Counting other clusters would push writers into forced, off-topic links.
+  const prior = new Set(publishedSlugs);
+  const siblings = published.filter(({ slug, data }) => slug !== article.slug && prior.has(slug) && data.cluster === article.data.cluster);
+  if (siblings.length >= MIN_INTERNAL_LINKS && new Set(valid.map((link) => link.replace(/\/$/, ''))).size < MIN_INTERNAL_LINKS) {
+    out.push(err('few-internal-links', `${valid.length} in-body links to existing articles; need ${MIN_INTERNAL_LINKS} (${siblings.length} published in the ${article.data.cluster} cluster).`));
   }
   return out;
 }

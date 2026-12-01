@@ -8,6 +8,9 @@
 export const SITE = {
   name: 'Intelleo',
   legalName: 'Intelleo',
+  // The LinkedIn company page is "Intelleo AI"; listing it tells engines both names are one entity.
+  alternateName: 'Intelleo AI',
+  foundingDate: '2020',
   url: 'https://www.intelleo.in',
   email: 'sandeep@intelleo.in',
   tagline: 'Deep Tech Consulting · AI, ML, Data & Software for AI',
@@ -18,16 +21,20 @@ export const SITE = {
   logo: '/logo.png',
   // Add profiles as they go live — `sameAs` is a primary entity-resolution
   // signal for both Google's Knowledge Graph and generative engines.
-  sameAs: [] as string[],
+  sameAs: ['https://www.linkedin.com/company/intelleo-ai/'] as string[],
 } as const;
 
 export const AUTHOR = {
-  name: 'Sandeep Katti',
+  name: 'Sandeep Sudheendra',
   email: 'sandeep@intelleo.in',
-  jobTitle: 'Founder, Intelleo',
-  url: 'https://www.intelleo.in/about',
+  jobTitle: 'Founder and CEO, Intelleo',
+  url: 'https://www.intelleo.in/about#sandeep',
   // Founder profiles (LinkedIn, GitHub, talks). Same role as SITE.sameAs, for the Person entity.
-  sameAs: [] as string[],
+  // The name above must match these profiles exactly.
+  sameAs: ['https://www.linkedin.com/in/sandeep-sudheendra/'] as string[],
+  // From the founder's LinkedIn profile.
+  alumniOf: ['Texas A&M University', 'National Institute of Technology Karnataka'],
+  knowsAbout: ['Artificial Intelligence', 'Machine Learning', 'Natural Language Processing', 'AI product development'],
 } as const;
 
 /** Trust pages. Referenced from the footer, article disclosures and Organization schema. */

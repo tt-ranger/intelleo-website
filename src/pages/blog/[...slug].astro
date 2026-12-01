@@ -16,6 +16,9 @@ const { Content } = await render(post);
 const related = await getRelated(post);
 const url = new URL(`/blog/${post.id}`, SITE.url).href;
 const cluster = CLUSTERS[data.cluster];
+// Sources that are Intelleo's own published case studies: surfaced separately as first-hand evidence.
+const experiencePrefix = `${SITE.url}${POLICY.experience}/`;
+const fromOurWork = data.sources.filter((s) => s.url.startsWith(experiencePrefix));
 const author = data.automated ? {
   '@type': 'Organization',
   '@id': `${SITE.url}${POLICY.editorial}#team`,
@@ -126,6 +129,17 @@ if (data.faq.length > 0) {
         <span class="k">In short</span>
         <p>{data.answer}</p>
       </div>
+
+      {fromOurWork.length > 0 && (
+        <aside class="answer from-work">
+          <span class="k">From Intelleo's work</span>
+          <ul>
+            {fromOurWork.map((s) => (
+              <li><a href={s.url.slice(SITE.url.length)}>{s.title}</a></li>
+            ))}
+          </ul>
+        </aside>
+      )}
 
       {data.newsHook && (
         <p class="muted" style="font-size:14px">
