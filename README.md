@@ -67,8 +67,9 @@ citations.
 
 ### Set up the daily run
 
-1. Put `LITELLM_URL`, `LITELLM_KEY`, `YOU_DOT_COM_API_KEY` and
-   `OPEN_ROUTER_API_KEY` in `.env` (see `.env.example`). Scope the LiteLLM key to
+1. Put `LITELLM_URL`, `LITELLM_KEY`, `GPT_IMAGE_API_KEY` (header images,
+   `MAI-Image-2.7-Flash` through the same gateway) and `YOU_DOT_COM_API_KEY` in
+   `.env` (see `.env.example`). Scope the LiteLLM key to
    `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol`. Run
    `npm run publisher -- preflight`.
 2. Make sure `gh auth status` is logged in with `repo` scope and `git push` works
