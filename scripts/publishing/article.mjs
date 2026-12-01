@@ -13,6 +13,7 @@ import { TEMPLATES, TEMPLATE_NAMES, availableTemplates, fitTemplate, recentTempl
 import { TITLE_STYLES, KICKER_STYLES, chooseKickerStyle, chooseTitleStyle, headerProblems } from './headers.mjs';
 import { EXPERIENCE_TITLE, INFOBOX_TYPES, placeMarkers, sectionCount, validateInfoboxes } from './infoboxes.mjs';
 import { quotedSource, valueInQuote } from './quotes.mjs';
+import { chooseMascot, mascotDay } from './mascot.mjs';
 
 const HOUR = 3600000;
 const candidateSchema = object({
@@ -224,7 +225,7 @@ export function digestOf({ markdown, image, figures = [] }) {
   return hash(markdown + image + figures.map(({ src, image: data }) => src + data).join(''));
 }
 
-function formatArticle(draft, brief, publishDate, { existing, correction, hero: heroMeta } = {}) {
+function formatArticle(draft, brief, publishDate, { existing, correction, hero: heroMeta, mascot } = {}) {
   for (const [field, min, max] of [['title', 10, 60], ['description', 50, 155], ['answer', 120, 400]]) {
     if (draft[field].length < min || draft[field].length > max || clean(draft[field]) !== draft[field]) {
       throw new Error(`Invalid article ${field}.`);
@@ -248,6 +249,7 @@ function formatArticle(draft, brief, publishDate, { existing, correction, hero: 
     tags: [...new Set(draft.tags.filter((tag) => /^[a-z0-9][a-z0-9-]{0,35}$/.test(tag)))].slice(0, 6),
     sources: brief.sources.map(({ url, title, publisher, date }) => ({ url, title, publisher, date })),
     hero,
+    ...((mascot ?? existing?.data.mascot) && { mascot: mascot ?? existing.data.mascot }),
     ...(brief.format === 'news' && { newsHook: { headline: brief.lead.title, url: brief.lead.url, date: brief.eventAt } }),
     ...(correction && { updatedDate: publishDate, correction }),
   };
@@ -343,13 +345,28 @@ const titleCardHero = (draft) => ({ alt: `Title card: ${draft.title}`, credit: '
  * Hero image, chosen only after a draft passes every check so rejected drafts
  * never pay for an illustration. Corrections keep the published hero.
  */
-async function chooseHero(draft, brief, slug, { existing, illustrate }) {
+async function chooseHero(draft, brief, slug, { existing, illustrate, drawMascot, corpus = [], now = Date.now(), mascotEvery = 3 }) {
   const current = existing?.data.hero?.src && `public${existing.data.hero.src}`;
   if (current && existsSync(current)) {
     const { src, ...meta } = existing.data.hero;
     return { meta, image: readFileSync(current) };
   }
   const concept = clean(draft.illustration?.concept ?? '');
+  // About one header in three stars Intelleo the lion; the rest are abstract.
+  if (drawMascot && mascotDay(now, mascotEvery) && concept.length >= 20 && concept.length <= 240) {
+    const { pose, band } = chooseMascot(corpus, now);
+    const drawn = await drawMascot({ concept, pose, band });
+    if (drawn) {
+      return {
+        meta: {
+          alt: `Illustration of Intelleo, our lion mascot, ${pose.scene.split(',')[0]}: ${concept}`.slice(0, 200),
+          credit: `Intelleo is a fictional brand character, illustrated with AI (${drawn.model}) for Intelleo Editorial. The band on his shirt is invented.`,
+        },
+        image: drawn.image,
+        mascot: { pose: pose.id, shirtBand: band.id },
+      };
+    }
+  }
   if (illustrate && concept.length >= 20 && concept.length <= 240) {
     const illustration = await illustrate(concept);
     if (illustration) {
@@ -399,7 +416,7 @@ async function designVisuals(run, prose, brief, template, { feedback, prior, exi
  * the architect, leaving the approved prose untouched.
  */
 export async function produceDraft(run, brief, {
-  corpus, registry, now = Date.now(), existing, correction, onRejection, illustrate,
+  corpus, registry, now = Date.now(), existing, correction, onRejection, illustrate, drawMascot, mascotEvery,
 } = {}) {
   const nearby = [...corpus].filter((post) => post.slug !== existing?.slug)
     .sort((a, b) => Number(b.data.cluster === brief.cluster) - Number(a.data.cluster === brief.cluster)).slice(0, 12);
@@ -495,8 +512,8 @@ export async function produceDraft(run, brief, {
       reject('editorial review', attempt, proseFeedback, { scores: editorial.scores });
       continue;
     }
-    const hero = await chooseHero(combined, brief, artifact.slug, { existing, illustrate });
-    const final = { ...formatArticle(combined, brief, publishDate, { existing, correction, hero: hero.meta }), figures: artifact.figures };
+    const hero = await chooseHero(combined, brief, artifact.slug, { existing, illustrate, drawMascot, corpus, now, mascotEvery });
+    const final = { ...formatArticle(combined, brief, publishDate, { existing, correction, hero: hero.meta, mascot: hero.mascot }), figures: artifact.figures };
     final.image = hero.image.toString('base64');
     return {
       ...final, eventId: brief.eventId, cluster: brief.cluster, format: brief.format,

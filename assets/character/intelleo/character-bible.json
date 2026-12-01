@@ -1,0 +1,22 @@
+{
+  "name": "Intelleo",
+  "summary": "Intelleo, a lean, agile, charismatic anthropomorphic lion with expressive comic-strip posture and warmth: a rock-star geek.",
+  "anchors": [
+    "wildly tousled burnt-copper mane",
+    "cream-gold fur",
+    "round thin copper-wire eyeglasses perched on his snout",
+    "exactly one wooden pencil tucked behind his right ear",
+    "a teal guitar-pick pendant on a cord",
+    "an unbuttoned dark midnight-navy rolled-sleeve workshirt",
+    "a graphic t-shirt under the workshirt",
+    "olive-charcoal chinos",
+    "a geometric woven wristband",
+    "clean retro sneakers"
+  ],
+  "style": "Clean hand-inked brush pen with warm watercolor and gouache wash on a deep slate-indigo background (#0E1320), copper (#E0935A) and muted teal (#5AC8E0) highlights, generous negative space.",
+  "forbidden": "No text, letters, numbers, logos or brand marks anywhere, including on the shirt. No other characters or people. No extra pencils.",
+  "references": {
+    "portrait": "anchor-portrait.jpg",
+    "fullbody": "anchor-fullbody.jpg"
+  }
+}

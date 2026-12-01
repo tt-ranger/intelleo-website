@@ -283,3 +283,33 @@ test('a title or kicker outside the limits goes back to the writer', async () =>
   assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
   assert.deepEqual(names, ['write_article', 'write_article', 'write_article']);
 });
+
+test('about one header in three stars the mascot, recorded for rotation, with an abstract fallback', async () => {
+  const { mascotDay } = await import('../publishing/mascot.mjs');
+  const DAY = 86_400_000;
+  const mascotNow = [0, 1, 2].map((offset) => now + offset * DAY).find((value) => mascotDay(value));
+  const otherNow = mascotNow + DAY;
+  const run = async ({ name }) => name === 'write_article' ? copy : name === 'design_visuals' ? visuals
+    : name === 'fact_check' ? passed : goodEditorial;
+  const image = await sharp({ create: { width: 1200, height: 630, channels: 3, background: '#654321' } }).webp().toBuffer();
+  const drawn = [];
+  const drawMascot = async ({ concept, pose, band }) => { drawn.push([concept, pose.id, band.id]); return { image, model: 'MAI-Image-2.7-Flash' }; };
+  const illustrate = async () => ({ image, model: 'MAI-Image-2.7-Flash' });
+  const context = { corpus: [], registry: loadRegistry(), illustrate, drawMascot };
+  const freshBrief = { ...brief, eventAt: new Date(mascotNow - 3600000).toISOString() };
+
+  const starring = parseArticleText((await produceDraft(run, freshBrief, { ...context, now: mascotNow })).markdown, 's');
+  assert.equal(drawn.length, 1);
+  assert.deepEqual(starring.data.mascot, { pose: drawn[0][1], shirtBand: drawn[0][2] });
+  assert.match(starring.data.hero.credit, /fictional brand character.*band on his shirt is invented/);
+  assert.match(starring.data.hero.alt, /^Illustration of Intelleo, our lion mascot/);
+
+  const fallback = parseArticleText((await produceDraft(run, freshBrief, { ...context, now: mascotNow, drawMascot: async () => null })).markdown, 's');
+  assert.equal(fallback.data.mascot, undefined);
+  assert.match(fallback.data.hero.alt, /^Abstract illustration/);
+
+  const otherDay = parseArticleText((await produceDraft(run, { ...brief, eventAt: new Date(otherNow - 3600000).toISOString(), dateEvidence: brief.dateEvidence },
+    { ...context, now: otherNow })).markdown, 's');
+  assert.equal(drawn.length, 1, 'the mascot is not drawn on other days');
+  assert.equal(otherDay.data.mascot, undefined);
+});
