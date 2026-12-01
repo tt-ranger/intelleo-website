@@ -37,7 +37,7 @@ const schema = [{
       <h2>Where does the material come from?</h2>
       <p>
         The workflow collects publisher feeds, release notes from open-source projects, and web search results
-        several times a day. Each source is scored for relevance, evidence, authority and freshness before it
+        once a day. Each source is scored for relevance, evidence, authority and freshness before it
         can lead a story. News must rest on a primary source, and every article draws on at least three sources
         from at least two independent organisations.
       </p>
@@ -59,6 +59,8 @@ const schema = [{
         <li>An editorial review rejects drafts that are generic, repetitive or do not answer their own headline.</li>
         <li>A quality gate re-fetches every cited source, rejects near-duplicates of earlier articles, and caps
           output at one article a day.</li>
+        <li>The workflow runs once a day on Intelleo's own workstation. The article then goes to the site's public
+          repository as a pull request, where the same quality gate runs again independently before it can be published.</li>
       </ol>
       <p>A draft that fails any step is revised or discarded. On some days nothing is published.</p>
       <p>

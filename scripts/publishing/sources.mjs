@@ -276,13 +276,8 @@ export async function ingestSources(db, { searchWindow, now = Date.now(), env = 
   if (failures.has('duckduckgo') || failures.has('you') || hints.size < 4) {
     try { add(await gdelt()); } catch { failures.add('GDELT'); }
   }
-  const events = (await db.query(
-    "select id, title, keywords from editorial.events where first_seen > now() - interval '10 days' order by first_seen desc limit 1500",
-  )).rows;
-  const current = await db.query(
-    "select url, event_id from editorial.sources where url = any($1) and fetched_at > now() - interval '12 hours'", [[...hints.keys()]],
-  );
-  const recentlyFetched = new Set(current.rows.map(({ url }) => url));
+  const events = db.recentEvents(now);
+  const recentlyFetched = db.recentlyFetched([...hints.keys()], now);
   const queue = [...hints.values()].filter((item) => !recentlyFetched.has(item.url)).slice(0, 100);
   let saved = 0;
   for (let start = 0; start < queue.length; start += 10) {
@@ -290,8 +285,8 @@ export async function ingestSources(db, { searchWindow, now = Date.now(), env = 
     for (const result of pages) {
       if (result.status !== 'fulfilled' || !result.value) continue;
       const source = result.value;
-      const previous = await db.query('select event_id from editorial.sources where url = $1', [source.url]);
-      const oldEvent = events.find((event) => event.id === previous.rows[0]?.event_id);
+      const previous = db.sourceEventId(source.url);
+      const oldEvent = events.find((event) => event.id === previous);
       const event = oldEvent ?? groupEvent(source, events);
       if (!events.some(({ id }) => id === event.id)) events.push(event);
       await saveSource(db, source, event);

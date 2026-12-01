@@ -1,6 +1,6 @@
 name: Topic plan
 
-# On-demand topic briefs. Scheduled collection belongs to editorial.yml.
+# On-demand topic briefs. The daily editorial run is local: see scripts/daily-publish.mjs.
 on:
   workflow_dispatch:
     inputs:

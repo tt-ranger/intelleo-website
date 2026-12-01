@@ -14,19 +14,37 @@ npm run build      # -> dist/
 
 ## How publishing works
 
-The editorial workflow collects publisher feeds and public APIs hourly.
-DuckDuckGo MCP and You.com provide four additional refreshes per day. Supabase
-stores the canonical source records, evidence, model spend, and publishing state.
+Publishing runs once a day from this workstation (`scripts/daily-publish.mjs`),
+at 14:30 IST by default. Each run:
+
+1. resolves any article PR left open by an earlier run (merged and live, or closed);
+2. collects publisher feeds, release notes, Hacker News, DuckDuckGo and You.com
+   results, then scores new sources;
+3. plans up to two briefs, drafts the best, fact-checks it, reviews it, and
+   illustrates it only once it passes;
+4. writes the files and runs the quality gate and the Astro build;
+5. pushes `editorial/<day>-<slug>`, opens a PR and turns on auto-merge, so
+   GitHub merges it once the required `content-quality` check passes;
+6. waits for the deploy and checks that the article, image, blog listing and RSS
+   entry are live;
+7. with any budget left, checks recent articles for a verified correction and
+   publishes it the same way.
+
+A missed day (nothing qualified) is recorded, not forced: a gap is cheaper than
+a weak article. A day the machine is off is also a missed day.
 
 GPT-6 Luna screens sources. GPT-6.1 Terra prepares research briefs, fact-checks
 drafts and runs the editorial review. GPT-6.2 Sol writes the articles, so the
-fact-check always runs on a different model from the writer. The pipeline uses
-LiteLLM for every model call.
+fact-check always runs on a different model from the writer. Every model call
+goes through LiteLLM. Spend is reserved before each request against a daily cap
+(`DAILY_BUDGET_MICROS`, default $2), and DuckDuckGo and You.com are limited to 12
+queries each per IST day.
 
-There is one publication slot a day, from 14:30 IST. A missed day is logged,
-not treated as a failure: a gap is cheaper than a weak article. A verified
-draft opens a content-only PR. Once checks pass, the publisher merges it and
-verifies that the article, image, blog listing, and RSS entry are live.
+State lives in `.editorial/` (gitignored): a SQLite database of sources,
+assessments, spend and runs, the run lock, a separate git worktree the scheduled
+run uses, and two weeks of logs. All of it can be rebuilt; deleting it costs at
+most one day's budget cap. Rotation history (article shapes) is read from
+published frontmatter, not the database.
 
 Articles may claim first-hand experience only from entries in
 `src/content/experience/` (case studies, benchmarks, field notes published at
@@ -36,50 +54,35 @@ citations.
 
 | Command | Purpose |
 |---|---|
-| `npm run publisher -- preflight` | Verify Supabase connectivity and structured output from all three LiteLLM routes |
-| `npm run publisher -- tick` | Run the current editorial interval |
-| `npm run review -- path/to/article.md` | Run the Luna editorial rubric |
+| `npm run publish:daily` | Run today's editorial job in this checkout (needs a clean `main`) |
+| `npm run publish:daily -- --dry-run` | Draft and validate, leave the files uncommitted |
+| `npm run publish:daily -- --no-push` | Commit to a local branch, no push or PR |
+| `npm run publish:daily -- --force` | Run even if today's article is already open or live |
+| `npm run publisher -- preflight` | Verify structured output from all three LiteLLM routes |
+| `npm run review -- path/to/article.md` | Run the editorial rubric on an article |
 | `npm run plan` | Generate local topic briefs (`--count 4`, `--json`, `--offline`) |
 | `npm run gate` | Check articles (`--base <sha>`, `--offline`, `--json`) |
 | `npm run test:gate` | Run the gate and publishing tests |
 | `npm run build` | Build the static site |
 
-### Set up the publishing workflow
+### Set up the daily run
 
-1. Apply the Supabase migration with `DB_MIGRATION_CONNECTION_STRING` and
-   `npm run publisher -- migrate`. Grant an application login `USAGE` on the
-   `editorial` schema and `SELECT, INSERT, UPDATE, DELETE` on its tables. Use that
-   login for `DB_CONNECTION_STRING`. Use the Supabase session pooler DSN if the
-   runner requires IPv4. The publisher bundles the public Supabase CA for hosted
-   Supabase database and pooler endpoints. Download a replacement from
-   Database Settings under SSL Configuration if needed. Supply its PEM contents
-   as `PUBLISH_DB_ROOT_CERT` or point the DSN's `sslrootcert` at a local file.
-   Keep the migration credential outside Actions.
-2. Set the Actions secrets `DB_CONNECTION_STRING`, `LITELLM_URL`, `LITELLM_KEY`,
-   and `YOU_DOT_COM_API_KEY`. Scope the LiteLLM key to
-   `gpt-6-luna`, `gpt-6.1-terra`, and `gpt-6.2-sol`. Set the
-   `LITELLM_PRICE_MULTIPLIER` variable to cover any gateway markup. Run the
-   **Editorial publishing** workflow with the `preflight` input.
-3. Install a GitHub App on this repository with Contents, Pull requests, and
-   Actions write access and Checks read access. Set its
-   `PUBLISH_GITHUB_APP_PRIVATE_KEY` as an Actions secret and its
-   `PUBLISH_GITHUB_APP_ID` and `PUBLISH_GITHUB_INSTALLATION_ID` as Actions
-   variables. Protect `main` with required PRs and the strict
-   `content-quality` status check. The publishing rule uses zero approvals and
-   should apply to the App without a bypass.
-4. Deploy the separate Cloudflare Worker in `infra/publishing-clock` using its
-   Wrangler configuration. Set the same three GitHub App settings as Worker
-   secrets. Run the seven-day trial with `PUBLISH_MODE=shadow` or leave that
-   variable unset. Shadow runs validate with real sources, models, and the Astro
-   build, then store their outcome privately. Setting `PUBLISH_MODE=live` enables
-   merging after at least two drafts qualify on six of the previous seven days.
-   Set it back to `shadow` to pause merges.
+1. Put `LITELLM_URL`, `LITELLM_KEY`, `YOU_DOT_COM_API_KEY` and
+   `OPEN_ROUTER_API_KEY` in `.env` (see `.env.example`). Scope the LiteLLM key to
+   `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol`. Run
+   `npm run publisher -- preflight`.
+2. Make sure `gh auth status` is logged in with `repo` scope and `git push` works
+   without a prompt. Install `uv`: the DuckDuckGo search step runs through `uvx`.
+3. Once, in the repository settings: allow auto-merge, and protect `main` with
+   required PRs (zero approvals) and the strict `content-quality` check.
+4. Try it: `scripts/daily-run.sh --dry-run`, then read `.editorial/logs/`.
+5. Schedule it: `scripts/cron-install.sh` (systemd user timer, or crontab where
+   systemd is unavailable; `--time=HH:MM` in IST, `--uninstall` to remove). For
+   runs while logged out, enable lingering: `sudo loginctl enable-linger $USER`.
 
-The run summary reports live or shadow output, missed slots, and model spend.
-The publisher reserves spend before sending model requests and limits DuckDuckGo
-and You.com to 12 queries each per IST day. DuckDuckGo uses a pinned MCP server
-with no account or API key. GitHub Actions installs `uvx` to launch the server.
-Install `uv` locally to run the same search step outside Actions.
+The scheduled run (`scripts/daily-run.sh`) uses its own worktree at
+`.editorial/worktree`, reset to `origin/main` each time, so uncommitted work or
+a feature branch in your checkout never blocks or leaks into an article PR.
 When DuckDuckGo returns no links, discovery also tries GDELT.
 
 ## Content model

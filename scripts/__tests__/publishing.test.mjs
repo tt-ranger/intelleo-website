@@ -1,35 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import sharp from 'sharp';
 import { loadRegistry, parseArticleText } from '../lib/articles.mjs';
 import { checkNewsFreshness, checkSubstance } from '../lib/checks.mjs';
-import { currentSlot, refreshWindow } from '../publishing/pipeline.mjs';
 import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } from '../publishing/sources.mjs';
 import { duckDuckGoUrls } from '../publishing/duckduckgo.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
 import { produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
-import { artifactPaths, githubPublisher, verifyLive } from '../publishing/github.mjs';
+import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
 const env = { LITELLM_URL: 'https://gateway.example.com/v1', LITELLM_KEY: 'fixture-key' };
 const result = (id, model, data) => ({
   id, model, status: 'completed', usage: { input_tokens: 500, output_tokens: 200 },
   output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(data) }] }],
-});
-
-test('editorial schedule has one daily IST slot and rotates search refreshes', () => {
-  assert.equal(currentSlot('2026-11-24T08:59:59Z'), null);
-  const daily = currentSlot('2026-11-24T09:00:00Z');
-  assert.equal(daily.id, '2026-11-24-daily');
-  assert.deepEqual(daily.formats, ['analysis', 'explainer', 'news']);
-  assert.equal(daily.expiresAt.toISOString(), '2026-11-24T18:30:00.000Z');
-  assert.equal(currentSlot('2026-11-24T14:00:00Z').id, '2026-11-24-daily');
-  assert.equal(currentSlot('2026-11-24T18:30:00Z'), null);
-  assert.equal(refreshWindow('2026-11-24T02:30:00Z').search, 0);
-  assert.equal(refreshWindow('2026-11-24T06:30:00Z').search, 1);
-  assert.equal(refreshWindow('2026-11-24T09:00:00Z').search, -1);
 });
 
 test('DuckDuckGo MCP accepts publisher links, ignores snippets and shares one session per refresh', async () => {
@@ -41,7 +26,7 @@ test('DuckDuckGo MCP accepts publisher links, ignores snippets and shares one se
   assert.deepEqual(duckDuckGoUrls({ structuredContent: { result: 'Results\nURL: https://example.org/c' } }), ['https://example.org/c']);
   assert.throws(() => duckDuckGoUrls({ isError: true }), /search error/);
   const providers = [];
-  const db = { async query(_sql, args) { providers.push(args[1]); return { rowCount: providers.length < 3 ? 1 : 0 }; } };
+  const db = { reserveSearch(provider) { providers.push(provider); return providers.length < 3; } };
   const requested = [];
   let sessions = 0;
   const tasks = searchTasks(db, 0, {
@@ -213,60 +198,6 @@ test('Sol writes, Terra fact-checks and edits, and a failed fact-check forces a 
   assert.equal(await verifyLive(artifact, { fetchImpl: async (path) => served.get(path).clone() }), true);
   served.delete('https://www.intelleo.in/rss.xml');
   assert.equal(await verifyLive(artifact, { fetchImpl: async (path) => served.get(path)?.clone() ?? new Response('', { status: 404 }) }), false);
-});
-
-test('GitHub publishing waits for exact-head CI and refuses a changed article', async () => {
-  const run = async ({ name }) => name === 'write_article' ? copy
-    : name === 'fact_check' ? { pass: true, blockers: [] } : goodEditorial;
-  const draft = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
-  const paths = artifactPaths(draft);
-  const head = 'a'.repeat(40);
-  const main = 'b'.repeat(40);
-  const merged = 'c'.repeat(40);
-  const slot = { id: '2026-11-24-morning', draft, pr: 7 };
-  const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
-  const fixtureEnv = { PUBLISH_GITHUB_APP_ID: '1', PUBLISH_GITHUB_INSTALLATION_ID: '2', PUBLISH_GITHUB_APP_PRIVATE_KEY: key };
-  let conclusion = null;
-  let tamper = false;
-  let mergeCalls = 0;
-  const publisher = await githubPublisher(fixtureEnv, async (path, options) => {
-    const url = new URL(path);
-    const body = url.pathname.replace('/repos/tt-ranger/intelleo-website', '');
-    const respond = (value) => Response.json(value);
-    if (body.endsWith('/access_tokens')) return respond({ token: 'installation-token' });
-    if (body === '/pulls/7') return respond({ state: 'open', number: 7, head: { ref: 'editorial/2026-11-24-morning', sha: head }, base: { ref: 'main' } });
-    if (body === '/rules/branches/main') return respond([
-      { type: 'pull_request', parameters: { required_approving_review_count: 0 } },
-      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'content-quality' }] } },
-    ]);
-    if (body === '/git/ref/heads/main') return respond({ object: { sha: main } });
-    if (body === `/compare/${main}...${head}`) return respond({ behind_by: 0 });
-    if (body === '/pulls/7/files') return respond(paths.map(([filename]) => ({ filename, status: 'added' })));
-    if (body.startsWith('/contents/')) {
-      assert.equal(url.searchParams.get('ref'), head);
-      const file = paths.find(([filename]) => body === `/contents/${filename}`);
-      return respond({ encoding: 'base64', content: tamper ? 'dGFtcGVy' : file[1] });
-    }
-    if (body === `/commits/${head}/check-runs`) return respond({ check_runs: [
-      { app: { slug: 'github-actions' }, status: conclusion ? 'completed' : 'in_progress', conclusion },
-    ] });
-    if (body === '/pulls/7/merge') {
-      assert.equal(JSON.parse(options.body).sha, head);
-      mergeCalls++;
-      return respond({ merged: true, sha: merged });
-    }
-    assert.fail(`Unexpected fixture path: ${body}`);
-  });
-  assert.deepEqual(await publisher.merge(slot), { waiting: true });
-  conclusion = 'failure';
-  assert.deepEqual(await publisher.merge(slot), { rejected: true });
-  assert.equal(mergeCalls, 0);
-  conclusion = 'success';
-  tamper = true;
-  await assert.rejects(publisher.merge(slot), /differs from the reviewed draft/);
-  tamper = false;
-  assert.deepEqual(await publisher.merge(slot), { merged });
-  assert.equal(mergeCalls, 1);
 });
 
 test('the hero illustration is generated once, only after a draft passes every check', async () => {
