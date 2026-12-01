@@ -316,3 +316,32 @@ test('about one header in three stars the mascot, recorded for rotation, with an
   assert.equal(drawn.length, 1, 'the mascot is not drawn on other days');
   assert.equal(otherDay.data.mascot, undefined);
 });
+
+test('a desk edit is re-checked: structure must pass, the fact-check re-runs, and an override is recorded', async () => {
+  const { reviewEdit, markReviewed, overrideFactCheck } = await import('../publishing/review.mjs');
+  const run = async ({ name }) => name === 'write_article' ? copy : name === 'design_visuals' ? visuals
+    : name === 'fact_check' ? passed : goodEditorial;
+  const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
+  const context = { corpus: [], registry: loadRegistry(), now };
+
+  assert.match(markReviewed('---\ntitle: A\nreviewedBy: Someone\n---\nBody'), /^---\ntitle: A\nreviewedBy: Sandeep Sudheendra\n---\nBody$/);
+  assert.throws(() => markReviewed('No frontmatter'), /frontmatter/);
+
+  const edited = artifact.markdown.replace(/^title: .*$/m, 'title: What the new test guide changes').replace(/\n/g, '\r\n');
+  let checked;
+  const review = await reviewEdit(null, artifact, edited, { ...context, factCheck: async (_run, draft) => { checked = draft; return { pass: true, blockers: [], proseBlockers: [] }; } });
+  assert.equal(checked.title, 'What the new test guide changes');
+  assert.equal(checked.figures.length, 1, 'figures from the original draft are fact-checked with the edit');
+  const page = parseArticleText(review.artifact.markdown, 'x.md');
+  assert.equal(page.data.reviewedBy, 'Sandeep Sudheendra');
+  assert.notEqual(review.artifact.digest, artifact.digest);
+  assert.doesNotThrow(() => artifactPaths(review.artifact));
+
+  const objection = await reviewEdit(null, artifact, edited, { ...context, factCheck: async () => ({ pass: false, blockers: ['Unsupported.'], proseBlockers: ['Unsupported.'] }) });
+  assert.throws(() => artifactPaths(objection.artifact), /intact/);
+  assert.doesNotThrow(() => artifactPaths(objection.artifact, { verified: false }), 'a held draft can still be previewed');
+  assert.doesNotThrow(() => artifactPaths(overrideFactCheck(objection.artifact, { reason: 'The claim is in the cited guide.' })));
+
+  await assert.rejects(reviewEdit(null, artifact, artifact.markdown.replace(artifact.hero.src, '/images/editorial/other.webp'), context), /hero image/);
+  await assert.rejects(reviewEdit(null, artifact, artifact.markdown.replace(/^## .*$/gm, 'Plain line'), context), /H2/);
+});

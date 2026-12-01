@@ -2,18 +2,22 @@
 /**
  * Daily editorial run, from this workstation.
  *
- *   npm run publish:daily [-- --dry-run | --no-push | --force]
+ *   npm run publish:daily -- draft [--force]   09:00: draft today's article into the review window
+ *   npm run publish:daily -- publish           14:30: publish due drafts nobody nixed or paused
+ *   npm run publish:daily -- preview <run-id>  rebuild a draft's preview after an edit in the desk
+ *   npm run publish:daily [-- --dry-run | --no-push | --force]   one shot: draft and publish now
  *
- * Refreshes sources, drafts and checks one article, then opens a PR with
- * auto-merge so GitHub publishes it once the required `content-quality` check
- * passes. A missed day (nothing qualified) is recorded, not forced.
+ * A draft waits in the review window (see scripts/desk.mjs) until its publish
+ * time. Publishing opens a PR with auto-merge so GitHub merges it once the
+ * required `content-quality` check passes. A missed day (nothing qualified)
+ * is recorded, not forced.
  *
  *   --dry-run  write and validate the article, leave it uncommitted
  *   --no-push  commit to a local branch, but do not push or open a PR
  *   --force    run even if today's article is already open or live
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { editorialDay, listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
@@ -22,10 +26,30 @@ import { BudgetExhausted, modelClient } from './publishing/models.mjs';
 import { illustrationClient } from './publishing/illustration.mjs';
 import { mascotClient } from './publishing/mascot.mjs';
 import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
+import { redateArtifact } from './publishing/article.mjs';
 import { findCorrection } from './publishing/corrections.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
 
 const MINUTE = 60_000;
+const DAY_MS = 86_400_000;
+export const DESK_URL = 'http://127.0.0.1:4400';
+
+/** The next publish slot (default 14:30 IST) at or after `now`. */
+export function publishSlot(now = Date.now(), time = process.env.PUBLISH_TIME || '14:30') {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('PUBLISH_TIME must be HH:MM.');
+  const today = Date.parse(`${editorialDay(now)}T${time}:00+05:30`);
+  return now < today ? today : today + DAY_MS;
+}
+
+/** Keeps the built site of a draft for the desk's preview, until it is published or nixed. */
+export function snapshotSite(id, home = editorialHome()) {
+  const target = join(home, 'pending', String(id), 'site');
+  rmSync(target, { recursive: true, force: true });
+  mkdirSync(dirname(target), { recursive: true });
+  cpSync('dist', target, { recursive: true });
+  return target;
+}
+export const removeSnapshot = (id, home = editorialHome()) => rmSync(join(home, 'pending', String(id)), { recursive: true, force: true });
 
 export function shell(command, args, options = {}) {
   return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
@@ -54,9 +78,107 @@ export class DailyPublisher {
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pipeline = { refreshSources, draftArticle, findCorrection }, live = verifyLive,
     waits = { merge: 25 * MINUTE, live: 10 * MINUTE, poll: 30_000 },
+    snapshot = snapshotSite, unsnapshot = removeSnapshot,
   }) {
-    Object.assign(this, { store, run, illustrate, drawMascot, sh, now, log, sleep, pipeline, live, waits });
+    Object.assign(this, { store, run, illustrate, drawMascot, sh, now, log, sleep, pipeline, live, waits, snapshot, unsnapshot });
     this.day = editorialDay(now);
+  }
+
+  /** 09:00: drafts the article for the next publish slot and holds it in the review window. */
+  async draftDaily({ force = false } = {}) {
+    this.mode = { dryRun: false, noPush: false };
+    await this.checkOpenRuns();
+    this.store.expirePaused(this.now);
+    const publishAt = publishSlot(this.now);
+    const day = editorialDay(publishAt);
+    const outcome = { day };
+    if (!force && this.store.succeededToday(day, 'article')) {
+      this.log(JSON.stringify({ day, article: 'already drafted or published' }));
+      return outcome;
+    }
+    this.prepareCheckout();
+    outcome.article = await this.attempt('article', async () => {
+      await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
+      return this.pipeline.draftArticle(this.store, this.run, {
+        now: this.now, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, stage: (artifact) => this.stage(artifact),
+      });
+    }, { day, finish: (id, _kind, artifact) => this.hold(id, artifact, publishAt) });
+    outcome.spentUsd = (this.store.spentMicros(this.day) / 1e6).toFixed(4);
+    this.log(JSON.stringify({ summary: outcome }));
+    return outcome;
+  }
+
+  /** Keeps a validated draft for review: a preview snapshot, the publish time, and a desktop notice. */
+  hold(id, artifact, publishAt) {
+    this.snapshot(id);
+    this.discardChanges();
+    this.store.updateRun(id, { status: 'pending', publish_at: new Date(publishAt).toISOString(), origin: artifact.origin ?? 'automatic' });
+    const { title } = parseArticleText(artifact.markdown, `${artifact.slug}.md`).data;
+    const at = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(publishAt);
+    this.notify(`Draft ready: ${title}`, `Publishes ${at} IST unless you nix, pause or edit it. ${DESK_URL}`);
+    this.log(JSON.stringify({ day: editorialDay(publishAt), article: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString() }));
+    return { status: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString() };
+  }
+
+  notify(summary, body) {
+    try { this.sh('notify-send', ['--app-name=Intelleo editorial', summary, body]); } catch { /* No desktop session: the log is enough. */ }
+  }
+
+  /** 14:30: publishes every due draft that was not nixed or paused, then checks for corrections. */
+  async publishDue() {
+    this.mode = { dryRun: false, noPush: false };
+    await this.checkOpenRuns();
+    this.store.expirePaused(this.now);
+    const outcome = { day: this.day, published: [] };
+    for (const run of this.store.dueRuns(this.now)) {
+      // Dated at publication, not at drafting, so the article shows when it went live.
+      const artifact = redateArtifact(run.draft, this.now);
+      try {
+        artifactPaths(artifact);
+      } catch {
+        this.store.updateRun(run.id, { reason: 'Waiting in the desk: the edited draft has fact-check blockers. Fix them or publish anyway.' });
+        this.log(JSON.stringify({ article: 'held', run: run.id, slug: run.slug, reason: 'fact-check blockers' }));
+        continue;
+      }
+      this.store.updateRun(run.id, { draft: artifact });
+      this.prepareCheckout();
+      try {
+        await this.stage(artifact);
+      } catch (error) {
+        this.store.updateRun(run.id, { status: 'failed', reason: error.message });
+        this.log(JSON.stringify({ article: 'failed', run: run.id, slug: run.slug, reason: error.message }));
+        continue;
+      }
+      outcome.published.push(await this.ship(run.id, 'article', artifact));
+      this.unsnapshot(run.id);
+    }
+    if (!this.store.succeededToday(this.day, 'correction')) {
+      this.prepareCheckout();
+      outcome.correction = await this.attempt('correction', async () => {
+        const artifact = await this.pipeline.findCorrection(this.store, this.run,
+          { corpus: listPublished(), registry: loadRegistry(), now: this.now });
+        if (artifact) await this.stage(artifact);
+        return artifact;
+      }, { quietSkip: true });
+    }
+    outcome.spentUsd = (this.store.spentMicros(this.day) / 1e6).toFixed(4);
+    this.log(JSON.stringify({ summary: outcome }));
+    return outcome;
+  }
+
+  /** Rebuilds the preview of a pending draft, e.g. after an edit. The draft need not have passed review yet. */
+  async previewRun(id) {
+    this.mode = { dryRun: false, noPush: false };
+    const run = this.store.getRun(id);
+    if (!run?.draft || !['pending', 'paused'].includes(run.status)) throw new Error(`Run ${id} is not a draft in the review window.`);
+    this.prepareCheckout();
+    try {
+      await this.stage(run.draft, { verified: false });
+      this.snapshot(id);
+    } finally {
+      this.discardChanges();
+    }
+    this.log(JSON.stringify({ preview: 'rebuilt', run: id }));
   }
 
   async publishDaily({ dryRun = false, noPush = false, force = false } = {}) {
@@ -90,8 +212,8 @@ export class DailyPublisher {
   }
 
   /** Runs one kind of work end to end and records it. Failures are recorded and rethrown after cleanup. */
-  async attempt(kind, produce, { quietSkip = false } = {}) {
-    const id = this.store.startRun(this.day, kind, this.now);
+  async attempt(kind, produce, { quietSkip = false, day = this.day, finish = (...args) => this.ship(...args) } = {}) {
+    const id = this.store.startRun(day, kind, this.now);
     let artifact;
     try {
       artifact = await produce();
@@ -111,7 +233,7 @@ export class DailyPublisher {
       return { status: 'skipped', reason };
     }
     this.store.updateRun(id, { slug: artifact.slug, draft: artifact });
-    return this.ship(id, kind, artifact);
+    return finish(id, kind, artifact);
   }
 
   // Git ------------------------------------------------------------------
@@ -151,8 +273,8 @@ export class DailyPublisher {
   // Staging --------------------------------------------------------------
 
   /** Writes the article, then proves it passes the gate and builds. Reverts the files if not. */
-  async stage(artifact) {
-    const files = artifactPaths(artifact);
+  async stage(artifact, { verified = true } = {}) {
+    const files = artifactPaths(artifact, { verified });
     if (!artifact.correction && files.some(([path]) => existsSync(path))) throw new Error('The article would overwrite existing content.');
     for (const [path, encoded] of files) {
       mkdirSync(dirname(path), { recursive: true });
@@ -224,7 +346,9 @@ export class DailyPublisher {
       '',
       `- Format: ${artifact.format}${brief.template ? `, template: ${brief.template}` : ''}${brief.titleStyle ? `, title style: ${brief.titleStyle}` : ''}`,
       `- Sources: ${brief.sources?.length ?? 0}, claims checked: ${artifact.evidence?.claims?.length ?? 0}`,
-      `- Fact-check and editorial review: passed`,
+      artifact.override
+        ? `- Fact-check: published over its blockers by ${artifact.override.by}: ${artifact.override.reason}`
+        : `- Fact-check and editorial review: passed${artifact.editorial?.reviewedBy ? `; reviewed and edited by ${artifact.editorial.reviewedBy}` : ''}`,
       ...(artifact.correction ? [`- ${artifact.correction}`] : []),
       '',
       'Auto-merge is on: GitHub merges this once `content-quality` passes.',
@@ -277,15 +401,23 @@ export class DailyPublisher {
 }
 
 async function main() {
-  const flags = new Set(process.argv.slice(2));
-  const unknown = [...flags].filter((flag) => !['--dry-run', '--no-push', '--force'].includes(flag));
-  if (unknown.length) throw new Error(`Unknown option ${unknown.join(', ')}. Use --dry-run, --no-push or --force.`);
+  const args = process.argv.slice(2);
+  const command = ['draft', 'publish', 'preview'].includes(args[0]) ? args.shift() : 'once';
+  const id = command === 'preview' ? Number(args.shift()) : null;
+  if (command === 'preview' && !Number.isInteger(id)) throw new Error('Usage: publish:daily preview <run-id>');
+  const flags = new Set(args);
+  const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [] }[command];
+  const unknown = [...flags].filter((flag) => !allowed.includes(flag));
+  if (unknown.length) throw new Error(`Unknown option ${unknown.join(', ')} for ${command}.`);
   const release = acquireLock(join(editorialHome(), 'run.lock'));
   const store = openStore();
   try {
     const run = modelClient(store);
     const publisher = new DailyPublisher({ store, run, illustrate: illustrationClient(store, run), drawMascot: mascotClient(store, run) });
-    await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });
+    if (command === 'draft') await publisher.draftDaily({ force: flags.has('--force') });
+    else if (command === 'publish') await publisher.publishDue();
+    else if (command === 'preview') await publisher.previewRun(id);
+    else await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });
   } finally {
     store.close();
     release();

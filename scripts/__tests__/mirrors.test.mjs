@@ -29,6 +29,11 @@ test('templates, shapes, title styles and box types match across the pipeline, c
   assert.deepEqual(Object.keys(INFOBOX_LABELS), INFOBOX_TYPES);
 });
 
+test('the desk credits the same editor name as the site', async () => {
+  const { EDITOR } = await import('../publishing/review.mjs');
+  assert.equal(read('src/data/site.ts').match(/export const AUTHOR = \{\s+name: '([^']+)'/)[1], EDITOR);
+});
+
 test('cluster labels in the pipeline match the site', () => {
   const site = Object.fromEntries([...read('src/data/site.ts').matchAll(/^\s+'?([a-z-]+)'?: \{\n\s+label: '([^']+)'/gm)]
     .map(([, id, label]) => [id, label]));

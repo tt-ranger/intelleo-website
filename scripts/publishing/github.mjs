@@ -2,11 +2,17 @@ import { load } from 'cheerio';
 import { parseArticleText } from '../lib/articles.mjs';
 import { digestOf, figureSrc } from './article.mjs';
 
-export function artifactPaths(artifact) {
+/**
+ * The files an artifact publishes. They must be exactly what was checked (the digest), and the article must have
+ * passed the fact-check and editorial review, or carry a recorded human override from the desk. Previews skip the
+ * verdict (`verified: false`) but never the integrity check.
+ */
+export function artifactPaths(artifact, { verified = true } = {}) {
   const { slug, markdown, hero, image, digest, figures = [] } = artifact;
+  const approved = (artifact.facts?.pass && artifact.editorial?.pass) || (artifact.override?.by && artifact.override?.at);
   if (!/^[a-z0-9-]{10,80}$/.test(slug) || hero?.src !== `/images/editorial/${slug}.webp`
     || figures.some(({ src }, index) => src !== figureSrc(slug, index + 1))
-    || digestOf(artifact) !== digest || !artifact.facts?.pass || !artifact.editorial?.pass) {
+    || digestOf(artifact) !== digest || (verified && !approved)) {
     throw new Error('Draft lacks an intact fact-check and editorial verdict.');
   }
   return [

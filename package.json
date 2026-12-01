@@ -15,7 +15,8 @@
     "review": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs review",
     "ci": "bash scripts/ci-local.sh",
     "publisher": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs",
-    "publish:daily": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/daily-publish.mjs"
+    "publish:daily": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/daily-publish.mjs",
+    "desk": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/desk.mjs"
   },
   "dependencies": {
     "@astrojs/partytown": "^2.1.4",

@@ -62,6 +62,8 @@ const schema = [{
         <li>An editorial review rejects drafts that are generic, repetitive or do not answer their own headline.</li>
         <li>A quality gate re-fetches every cited source, rejects near-duplicates of earlier articles, and caps
           output at one article a day.</li>
+        <li>Each draft waits a few hours before publishing, during which Intelleo's editor may review it: drop it, hold
+          it, or edit it. Edited articles say so under the byline, and an edit goes through the checks again.</li>
         <li>The workflow runs once a day on Intelleo's own workstation. The article then goes to the site's public
           repository as a pull request, where the same quality gate runs again independently before it can be published.</li>
       </ol>

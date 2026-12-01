@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+/**
+ * The editor's desk: a local page for the review window.
+ *
+ *   npm run desk     then open http://127.0.0.1:4400
+ *
+ * Lists drafts waiting to publish (09:00 draft, 14:30 publish) and lets the
+ * editor preview, nix, pause, resume or edit them. Doing nothing is fine: an
+ * untouched draft publishes on schedule. Listens on 127.0.0.1 only; every
+ * change needs the token embedded in the page, so other sites cannot post to it.
+ */
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
+import { editorialHome, openStore } from './publishing/store.mjs';
+import { modelClient } from './publishing/models.mjs';
+import { reviewEdit, overrideFactCheck } from './publishing/review.mjs';
+import { deskPage } from './desk-page.mjs';
+
+export const DESK_PORT = 4400;
+export const PREVIEW_PORT = 4401;
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json',
+  '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.xml': 'application/xml',
+  '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
+};
+
+function summary(run, home) {
+  const article = run.draft?.markdown ? parseArticleText(run.draft.markdown, `${run.slug}.md`) : null;
+  return {
+    id: run.id, status: run.status, kind: run.kind, slug: run.slug, day: run.editorial_day, pr: run.pr,
+    origin: run.origin ?? 'automatic', publishAt: run.publish_at, reason: run.reason, updatedAt: run.updated_at,
+    title: article?.data.title, kicker: article?.data.kicker, template: article?.data.template ?? article?.data.shape,
+    blockers: run.draft?.facts && !run.draft.facts.pass ? run.draft.facts.blockers : [],
+    override: run.draft?.override ?? null, reviewedBy: article?.data.reviewedBy ?? null,
+    hasPreview: existsSync(join(home, 'pending', String(run.id), 'site', 'index.html')),
+  };
+}
+
+/** Serves `root` as a static site, refusing paths that leave it. */
+function serveStatic(root, request, response) {
+  const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+  let file = normalize(join(root, path));
+  if (file !== root && !file.startsWith(root + sep)) return send(response, 403, 'Forbidden');
+  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+  if (!existsSync(file)) return send(response, 404, 'Not found');
+  response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+  response.end(readFileSync(file));
+}
+
+function send(response, status, body, type = 'text/plain; charset=utf-8') {
+  response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  response.end(typeof body === 'string' ? body : JSON.stringify(body));
+}
+const json = (response, status, body) => send(response, status, body, 'application/json');
+
+async function readJson(request) {
+  let raw = '';
+  for await (const chunk of request) {
+    raw += chunk;
+    if (raw.length > 2_000_000) throw new Error('Request too large.');
+  }
+  return raw ? JSON.parse(raw) : {};
+}
+
+/** Runs a job through the launcher, so it shares the run lock and worktree with the timers. */
+export function launcherJob(args, { repo = process.cwd() } = {}) {
+  const child = spawn('bash', [join(repo, 'scripts/daily-run.sh'), ...args], { cwd: repo, stdio: 'ignore', detached: true });
+  child.unref();
+  return new Promise((done) => child.on('exit', (code) => done(code)));
+}
+
+export function createDesk({
+  store, home = editorialHome(), token = randomBytes(16).toString('hex'), run = null,
+  review = reviewEdit, job = launcherJob, context = () => ({ corpus: listPublished(), registry: loadRegistry(), now: Date.now() }),
+  deskPort = DESK_PORT, previewPort = PREVIEW_PORT,
+}) {
+  const state = { preview: null, jobs: new Map() };
+  const allowedHosts = new Set([`127.0.0.1:${deskPort}`, `localhost:${deskPort}`]);
+
+  function startJob(name, args) {
+    const entry = { name, startedAt: new Date().toISOString(), status: 'running' };
+    state.jobs.set(name, entry);
+    Promise.resolve(job(args)).then((code) => {
+      entry.status = code === 0 ? 'done' : `exited ${code}`;
+      entry.finishedAt = new Date().toISOString();
+    });
+    return entry;
+  }
+
+  function draftRun(id) {
+    const found = store.getRun(id);
+    if (!found || !['pending', 'paused'].includes(found.status)) throw Object.assign(new Error('That draft is no longer in the review window.'), { status: 409 });
+    return found;
+  }
+
+  const actions = {
+    nix(found) {
+      store.updateRun(found.id, { status: 'nixed', reason: 'Nixed in the desk.' });
+      rmSync(join(home, 'pending', String(found.id)), { recursive: true, force: true });
+    },
+    pause(found) {
+      if (found.status !== 'pending') throw Object.assign(new Error('Only a pending draft can be paused.'), { status: 409 });
+      store.updateRun(found.id, { status: 'paused', reason: 'Paused in the desk.' });
+    },
+    resume(found) {
+      if (found.status !== 'paused') throw Object.assign(new Error('Only a paused draft can be resumed.'), { status: 409 });
+      store.updateRun(found.id, { status: 'pending', reason: null });
+    },
+    async edit(found, body) {
+      if (typeof body.markdown !== 'string' || body.markdown.length < 200) throw Object.assign(new Error('Send the full article Markdown.'), { status: 400 });
+      const result = await review(run, found.draft, body.markdown, context());
+      store.updateRun(found.id, { draft: result.artifact, edited_by: result.artifact.editorial.reviewedBy, reason: null });
+      startJob(`preview-${found.id}`, ['preview', String(found.id)]);
+      return { facts: result.facts };
+    },
+    override(found, body) {
+      store.updateRun(found.id, { draft: overrideFactCheck(found.draft, { reason: body.reason }), edit_note: `Published over fact-check: ${body.reason}` });
+    },
+    preview(found) {
+      state.preview = found.id;
+      return { url: `http://127.0.0.1:${previewPort}/blog/${found.slug}/` };
+    },
+  };
+
+  const desk = createServer(async (request, response) => {
+    try {
+      if (!allowedHosts.has(request.headers.host)) return send(response, 421, 'Use http://127.0.0.1:4400');
+      const url = new URL(request.url, `http://${request.headers.host}`);
+      if (request.method === 'GET' && url.pathname === '/') return send(response, 200, deskPage(token), 'text/html; charset=utf-8');
+      if (request.method === 'GET' && url.pathname === '/api/drafts') {
+        const waiting = store.pendingRuns();
+        const recent = store.recentRuns(12).filter(({ status, kind }) => kind === 'article' && !['pending', 'paused'].includes(status));
+        return json(response, 200, { drafts: waiting.map((r) => summary(r, home)), recent: recent.map((r) => summary(r, home)), jobs: Object.fromEntries(state.jobs) });
+      }
+      const markdown = url.pathname.match(/^\/api\/drafts\/(\d+)\/markdown$/);
+      if (request.method === 'GET' && markdown) return send(response, 200, draftRun(Number(markdown[1])).draft.markdown);
+      const action = url.pathname.match(/^\/api\/drafts\/(\d+)\/(nix|pause|resume|edit|override|preview)$/);
+      if (request.method === 'POST' && action) {
+        if (request.headers['x-desk-token'] !== token) return json(response, 403, { error: 'Missing or wrong desk token; reload the page.' });
+        const result = await actions[action[2]](draftRun(Number(action[1])), await readJson(request));
+        return json(response, 200, { ok: true, ...result });
+      }
+      return send(response, 404, 'Not found');
+    } catch (error) {
+      return json(response, error.status ?? 400, { error: error.message });
+    }
+  });
+
+  // The preview needs its own origin: the built site uses root-absolute paths.
+  const preview = createServer((request, response) => {
+    if (state.preview === null) return send(response, 404, 'Choose a draft to preview in the desk.');
+    return serveStatic(resolve(home, 'pending', String(state.preview), 'site'), request, response);
+  });
+  return { desk, preview, token, state };
+}
+
+async function main() {
+  const store = openStore();
+  const { desk, preview } = createDesk({ store, run: modelClient(store) });
+  desk.listen(DESK_PORT, '127.0.0.1');
+  preview.listen(PREVIEW_PORT, '127.0.0.1');
+  console.log(`Editor's desk: http://127.0.0.1:${DESK_PORT}  (previews on :${PREVIEW_PORT}; Ctrl+C to stop)`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

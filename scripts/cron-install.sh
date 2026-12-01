@@ -1,41 +1,57 @@
 #!/usr/bin/env bash
-# Schedules the daily editorial run on this machine.
+# Schedules the daily editorial runs on this machine.
 #
-#   scripts/cron-install.sh [--time=HH:MM] [--uninstall]
+#   scripts/cron-install.sh [--draft-time=HH:MM] [--publish-time=HH:MM] [--uninstall]
 #
-# Uses a systemd user timer when available (Persistent=true, so a run missed
-# while the machine was asleep happens at next boot), otherwise a crontab entry.
-# The time is Asia/Kolkata. A day the machine is off is a missed day.
+# Two runs a day, Asia/Kolkata time:
+#   draft   (default 09:00) drafts the day's article into the review window
+#   publish (default 14:30) publishes it unless it was nixed or paused in the desk
+# Uses systemd user timers when available (Persistent=true, so a run missed
+# while the machine was asleep happens at next boot), otherwise crontab entries.
+# A day the machine is off is a missed day.
 set -euo pipefail
 
-TIME="14:30"
+DRAFT_TIME="09:00"
+PUBLISH_TIME="14:30"
 UNINSTALL=0
 for arg in "$@"; do
   case "$arg" in
-    --time=*) TIME="${arg#--time=}" ;;
+    --draft-time=*) DRAFT_TIME="${arg#--draft-time=}" ;;
+    --publish-time=*) PUBLISH_TIME="${arg#--publish-time=}" ;;
     --uninstall) UNINSTALL=1 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-if ! [[ "$TIME" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
-  echo "--time must be HH:MM (24-hour, Asia/Kolkata)" >&2
+for value in "$DRAFT_TIME" "$PUBLISH_TIME"; do
+  if ! [[ "$value" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+    echo "Times must be HH:MM (24-hour, Asia/Kolkata)" >&2
+    exit 2
+  fi
+done
+if [[ ! "$DRAFT_TIME" < "$PUBLISH_TIME" ]]; then
+  echo "The draft time must come before the publish time." >&2
   exit 2
 fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNNER="$REPO/scripts/daily-run.sh"
-NAME="intelleo-editorial"
+PREFIX="intelleo-editorial"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-CRON_MARK="# $NAME"
+CRON_MARK="# $PREFIX"
 
 have_systemd() { command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; }
 
+remove_units() {
+  # Includes the single timer used before the review window existed.
+  for unit in "$PREFIX" "$PREFIX-draft" "$PREFIX-publish"; do
+    systemctl --user disable --now "$unit.timer" 2>/dev/null || true
+    rm -f "$UNIT_DIR/$unit.service" "$UNIT_DIR/$unit.timer"
+  done
+  systemctl --user daemon-reload
+}
+
 if [ "$UNINSTALL" = 1 ]; then
-  if have_systemd; then
-    systemctl --user disable --now "$NAME.timer" 2>/dev/null || true
-    rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer"
-    systemctl --user daemon-reload
-  fi
+  have_systemd && remove_units
   if crontab -l 2>/dev/null | grep -q "$CRON_MARK"; then
     crontab -l | grep -v "$CRON_MARK" | crontab -
   fi
@@ -55,48 +71,55 @@ chmod +x "$RUNNER"
 # Background jobs get a minimal PATH; give them node's directory and the usual system paths.
 RUN_PATH="$(dirname "$NODE"):$(dirname "$(command -v gh)"):/usr/local/bin:/usr/bin:/bin"
 
-if have_systemd; then
-  mkdir -p "$UNIT_DIR"
-  cat >"$UNIT_DIR/$NAME.service" <<UNIT
+write_unit() { # name command time description
+  cat >"$UNIT_DIR/$PREFIX-$1.service" <<UNIT
 [Unit]
-Description=Intelleo daily editorial run
+Description=$4
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
 Environment=PATH=$RUN_PATH
-ExecStart=$RUNNER
+Environment=PUBLISH_TIME=$PUBLISH_TIME
+ExecStart=$RUNNER $2
 TimeoutStartSec=90min
 UNIT
-  cat >"$UNIT_DIR/$NAME.timer" <<UNIT
+  cat >"$UNIT_DIR/$PREFIX-$1.timer" <<UNIT
 [Unit]
-Description=Intelleo daily editorial run at $TIME IST
+Description=$4 at $3 IST
 
 [Timer]
-OnCalendar=*-*-* $TIME:00 Asia/Kolkata
+OnCalendar=*-*-* $3:00 Asia/Kolkata
 Persistent=true
-RandomizedDelaySec=5min
+RandomizedDelaySec=3min
 
 [Install]
 WantedBy=timers.target
 UNIT
+}
+
+if have_systemd; then
+  mkdir -p "$UNIT_DIR"
+  remove_units
+  write_unit draft draft "$DRAFT_TIME" "Intelleo editorial: draft into the review window"
+  write_unit publish publish "$PUBLISH_TIME" "Intelleo editorial: publish due drafts"
   systemctl --user daemon-reload
-  systemctl --user enable --now "$NAME.timer"
-  echo "Installed systemd timer $NAME.timer:"
-  systemctl --user list-timers "$NAME.timer" --no-pager --no-legend || true
+  systemctl --user enable --now "$PREFIX-draft.timer" "$PREFIX-publish.timer"
+  echo "Installed systemd timers:"
+  systemctl --user list-timers "$PREFIX-*" --no-pager --no-legend || true
   if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
     echo
-    echo "Note: the timer only runs while you are logged in. To run it when logged out too:"
+    echo "Note: the timers only run while you are logged in. To run them when logged out too:"
     echo "  sudo loginctl enable-linger $USER"
   fi
 else
   if [ "$(date +%z)" != "+0530" ]; then
-    echo "This machine is not on IST; cron uses local time, so adjust --time accordingly." >&2
+    echo "This machine is not on IST; cron uses local time, so adjust the times accordingly." >&2
   fi
-  hour="${TIME%:*}"; minute="${TIME#*:}"
-  line="$((10#$minute)) $((10#$hour)) * * * PATH=$RUN_PATH $RUNNER $CRON_MARK"
-  { crontab -l 2>/dev/null | grep -v "$CRON_MARK" || true; echo "$line"; } | crontab -
-  echo "Installed crontab entry: $line"
+  cron_line() { local hour="${2%:*}" minute="${2#*:}"; echo "$((10#$minute)) $((10#$hour)) * * * PATH=$RUN_PATH PUBLISH_TIME=$PUBLISH_TIME $RUNNER $1 $CRON_MARK"; }
+  { crontab -l 2>/dev/null | grep -v "$CRON_MARK" || true; cron_line draft "$DRAFT_TIME"; cron_line publish "$PUBLISH_TIME"; } | crontab -
+  echo "Installed crontab entries for draft ($DRAFT_TIME) and publish ($PUBLISH_TIME)."
 fi
+echo "Review drafts: npm run desk, then open http://127.0.0.1:4400"
 echo "Logs: $REPO/.editorial/logs/"
