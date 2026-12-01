@@ -1,0 +1,263 @@
+# Intelleo's t-shirts. Every band here is invented: no real artist, album or
+# song may appear (scripts/__tests__/mascot.test.mjs checks a denylist).
+# The shirt graphic must be wordless: the band name is never printed, it only
+# picks the graphic and is recorded in the article's frontmatter for rotation.
+#
+# Add or edit freely. The mascot skips the last 30 bands used.
+bands:
+  - id: latency-saints
+    name: The Latency Saints
+    genre: blues-rock
+    shirtVisual: a halo floating over a slow-moving snail drawn in copper linework
+  - id: copper-lantern-revue
+    name: Copper Lantern Revue
+    genre: swing
+    shirtVisual: a glowing copper lantern with musical notes rising like sparks
+  - id: midnight-cache
+    name: Midnight Cache
+    genre: jazz
+    shirtVisual: a crescent moon resting inside a stack of three nested boxes
+  - id: velvet-gradient
+    name: Velvet Gradient
+    genre: soul
+    shirtVisual: a smooth teal-to-copper sunset band behind a microphone silhouette
+  - id: the-null-pointers
+    name: The Null Pointers
+    genre: punk
+    shirtVisual: a jagged arrow pointing into an empty circle, screenprinted in two colours
+  - id: harbor-static
+    name: Harbor Static
+    genre: surf-rock
+    shirtVisual: a curling wave made of radio static lines under a small lighthouse
+  - id: the-gradient-descents
+    name: The Gradient Descents
+    genre: psychedelic-rock
+    shirtVisual: a ball rolling down swirling contour lines into a glowing valley
+  - id: ironwood-assembly
+    name: Ironwood Assembly
+    genre: southern-rock
+    shirtVisual: a gnarled oak tree whose roots form gear teeth
+  - id: blue-hour-brokers
+    name: Blue Hour Brokers
+    genre: blues
+    shirtVisual: a hollowbody guitar leaning on a streetlamp at dusk
+  - id: the-checksum-choir
+    name: The Checksum Choir
+    genre: gospel
+    shirtVisual: three stylised singing mouths arranged in a perfect triangle
+  - id: paper-moon-protocol
+    name: Paper Moon Protocol
+    genre: folk-rock
+    shirtVisual: a folded paper moon hanging from a string over rolling hills
+  - id: brass-tensor
+    name: Brass Tensor
+    genre: big-band
+    shirtVisual: a trumpet bell opening into a lattice of interlocking cubes
+  - id: the-cold-starts
+    name: The Cold Starts
+    genre: garage-rock
+    shirtVisual: a frosted spark plug with a single bright spark
+  - id: amber-recursion
+    name: Amber Recursion
+    genre: progressive-rock
+    shirtVisual: a spiral of amber droplets curling into itself like a nautilus
+  - id: delta-shoreline
+    name: Delta Shoreline
+    genre: delta-blues
+    shirtVisual: a riverboat silhouette on a wide delta under a huge sun
+  - id: the-kernel-panics
+    name: The Kernel Panics
+    genre: hardcore
+    shirtVisual: a cracked walnut with lightning bolts escaping the crack
+  - id: slow-query-serenade
+    name: Slow Query Serenade
+    genre: lounge
+    shirtVisual: a cocktail glass with a tiny hourglass instead of an olive
+  - id: neon-heron
+    name: Neon Heron
+    genre: synth-pop
+    shirtVisual: a heron standing on one leg drawn in glowing neon tubes
+  - id: the-batch-window
+    name: The Batch Window
+    genre: indie-rock
+    shirtVisual: an open window frame with a stack of identical paper planes flying out
+  - id: saltwater-modem
+    name: Saltwater Modem
+    genre: dream-pop
+    shirtVisual: a seashell with sound waves rippling out of it
+  - id: granite-bloom
+    name: Granite Bloom
+    genre: stoner-rock
+    shirtVisual: a flower pushing up through a split granite boulder
+  - id: the-loose-couplings
+    name: The Loose Couplings
+    genre: rockabilly
+    shirtVisual: two train carriages joined by a dangling chain with motion lines
+  - id: indigo-signal
+    name: Indigo Signal
+    genre: cool-jazz
+    shirtVisual: a saxophone whose keys trail off into radio waves
+  - id: rust-and-reverb
+    name: Rust and Reverb
+    genre: country-rock
+    shirtVisual: a rusty pickup truck under a sky of concentric echo rings
+  - id: the-heap-overflows
+    name: The Heap Overflows
+    genre: ska
+    shirtVisual: a teetering stack of records spilling over a checkerboard floor
+  - id: orchard-of-sparks
+    name: Orchard of Sparks
+    genre: folk
+    shirtVisual: an apple tree whose fruit are small glowing light bulbs
+  - id: lowland-cipher
+    name: Lowland Cipher
+    genre: trip-hop
+    shirtVisual: a keyhole set into a misty mountain range
+  - id: the-ghost-commits
+    name: The Ghost Commits
+    genre: post-punk
+    shirtVisual: a friendly ghost holding a branch with three leaves
+  - id: copperhead-cadence
+    name: Copperhead Cadence
+    genre: funk
+    shirtVisual: a coiled copper snake shaped like a treble clef
+  - id: velvet-tokenizers
+    name: The Velvet Tokenizers
+    genre: art-rock
+    shirtVisual: a velvet curtain cut into neat puzzle pieces
+  - id: tidewater-telemetry
+    name: Tidewater Telemetry
+    genre: americana
+    shirtVisual: a weather vane shaped like a heron above a tidal marsh
+  - id: the-warm-replicas
+    name: The Warm Replicas
+    genre: soft-rock
+    shirtVisual: three identical coffee mugs steaming in unison
+  - id: obsidian-orchestra
+    name: Obsidian Orchestra
+    genre: jazz-fusion
+    shirtVisual: a black crystal shard with a violin scroll emerging from it
+  - id: the-sharded-hearts
+    name: The Sharded Hearts
+    genre: power-pop
+    shirtVisual: a heart broken into four neat tiles still glowing at the seams
+  - id: dusty-checkpoint
+    name: Dusty Checkpoint
+    genre: honky-tonk
+    shirtVisual: a desert road sign post with a cowboy hat hanging on it
+  - id: lumen-and-lathe
+    name: Lumen and Lathe
+    genre: chamber-pop
+    shirtVisual: a wood lathe turning a glowing candle
+  - id: the-backpressure-band
+    name: The Backpressure Band
+    genre: hard-rock
+    shirtVisual: a water pipe bursting into a fan of guitar picks
+  - id: moth-and-mainframe
+    name: Moth and Mainframe
+    genre: shoegaze
+    shirtVisual: a large moth resting on a vintage tape reel
+  - id: crimson-idempotence
+    name: Crimson Idempotence
+    genre: doom-metal
+    shirtVisual: a red hammer striking the same anvil with a single spark
+  - id: the-quiet-quorum
+    name: The Quiet Quorum
+    genre: acoustic
+    shirtVisual: three campfire flames sitting in a calm circle
+  - id: harmonic-mean-streets
+    name: Harmonic Mean Streets
+    genre: soul-jazz
+    shirtVisual: a city skyline whose buildings are piano keys
+  - id: the-cold-storage
+    name: The Cold Storage
+    genre: grunge
+    shirtVisual: a frozen guitar inside an ice cube with frost cracks
+  - id: tangerine-turbine
+    name: Tangerine Turbine
+    genre: psychedelic-soul
+    shirtVisual: a wind turbine with orange slices for blades
+  - id: weathered-wavelets
+    name: Weathered Wavelets
+    genre: ambient
+    shirtVisual: gentle overlapping ripples on a still pond under a pale moon
+  - id: the-rate-limiters
+    name: The Rate Limiters
+    genre: surf-punk
+    shirtVisual: a speedometer needle resting just below the red zone with a surfboard behind it
+  - id: lantern-fish-quartet
+    name: Lantern Fish Quartet
+    genre: bebop
+    shirtVisual: four deep-sea lantern fish arranged like a jazz quartet
+  - id: copper-wire-gospel
+    name: Copper Wire Gospel
+    genre: soul
+    shirtVisual: a coil of copper wire forming praying hands
+  - id: the-retry-loops
+    name: The Retry Loops
+    genre: britpop
+    shirtVisual: a looping rollercoaster track with a tiny car on its third lap
+  - id: sandstone-synapse
+    name: Sandstone Synapse
+    genre: desert-rock
+    shirtVisual: a sandstone arch with a lightning thread arcing between its pillars
+  - id: midnight-mosaic
+    name: Midnight Mosaic
+    genre: nu-jazz
+    shirtVisual: a night sky made of small square tiles with one bright star tile
+  - id: the-long-tails
+    name: The Long Tails
+    genre: alt-country
+    shirtVisual: a fox with an exaggeratedly long tail curling across the shirt
+  - id: river-of-vectors
+    name: River of Vectors
+    genre: post-rock
+    shirtVisual: a river made of small arrows all flowing toward the sea
+  - id: the-snapshot-isolation
+    name: The Snapshot Isolation
+    genre: new-wave
+    shirtVisual: an instant camera floating alone in a single spotlight
+  - id: amberwood-electric
+    name: Amberwood Electric
+    genre: blues-rock
+    shirtVisual: an electric guitar carved from a single amber-coloured log
+  - id: the-cache-misses
+    name: The Cache Misses
+    genre: emo
+    shirtVisual: an arrow flying just past a bullseye target
+  - id: twilight-tensor-trio
+    name: Twilight Tensor Trio
+    genre: piano-jazz
+    shirtVisual: three grand pianos arranged as the corners of a cube at dusk
+  - id: sodium-lamp-sermon
+    name: Sodium Lamp Sermon
+    genre: gospel-blues
+    shirtVisual: an orange street lamp shining on an empty wooden pulpit
+  - id: the-dirty-reads
+    name: The Dirty Reads
+    genre: garage-punk
+    shirtVisual: an open book splattered with paint drips
+  - id: cobalt-carousel
+    name: Cobalt Carousel
+    genre: baroque-pop
+    shirtVisual: a cobalt-blue carousel with horses shaped like seahorses
+  - id: the-eventual-consistents
+    name: The Eventual Consistents
+    genre: jam-band
+    shirtVisual: two clocks melting toward the same time
+  - id: thunder-in-the-pipeline
+    name: Thunder in the Pipeline
+    genre: heavy-blues
+    shirtVisual: a storm cloud raining into a long copper pipe
+  - id: ember-and-echo
+    name: Ember and Echo
+    genre: folk-soul
+    shirtVisual: a glowing ember casting three fading echoes of itself
+  - id: the-hot-standbys
+    name: The Hot Standbys
+    genre: rhythm-and-blues
+    shirtVisual: a pair of microphones on stands, one glowing warm
+  - id: polar-night-collective
+    name: Polar Night Collective
+    genre: nordic-jazz
+    shirtVisual: an aurora curling over a lone upright bass in the snow

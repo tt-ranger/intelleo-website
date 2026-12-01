@@ -8,14 +8,17 @@ import sharp from 'sharp';
 import { reserveModel, settleModel } from './store.mjs';
 import { MODELS, object, boolean } from './models.mjs';
 
+/** A LiteLLM gateway endpoint, whether LITELLM_URL ends in /v1 or not. */
+export function gatewayUrl(env, path) {
+  const endpoint = new URL(env.LITELLM_URL);
+  endpoint.pathname = `${endpoint.pathname.replace(/\/$/, '').replace(/\/v1$/, '')}/v1/${path}`;
+  return endpoint.href;
+}
+
 const PROVIDERS = {
   // Default: the LiteLLM gateway. Image models require their own key, GPT_IMAGE_API_KEY.
   litellm: {
-    url: (env) => {
-      const endpoint = new URL(env.LITELLM_URL);
-      endpoint.pathname = `${endpoint.pathname.replace(/\/$/, '').replace(/\/v1$/, '')}/v1/images/generations`;
-      return endpoint.href;
-    },
+    url: (env) => gatewayUrl(env, 'images/generations'),
     key: (env) => (env.LITELLM_URL ? env.GPT_IMAGE_API_KEY : undefined),
     model: 'MAI-Image-2.7-Flash',
     params: { size: '1344x768' },

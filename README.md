@@ -25,7 +25,12 @@ at 14:30 IST by default. Each run:
    a title style and a kicker style; the writer drafts the prose, the architect
    adds info boxes and figures, then it is fact-checked and reviewed (at most
    three rounds; prose problems go back to the writer, box or figure problems
-   only to the architect) and illustrated once it passes;
+   only to the architect) and illustrated once it passes: on one day in three
+   (`MASCOT_EVERY`, default 3; 0 turns it off) the header stars Intelleo the
+   lion, edited from the approved references in `assets/character/intelleo/`,
+   wearing a t-shirt from an invented band in `src/data/shirt-bands.yaml`; a
+   vision check compares each image with the reference, and an abstract
+   illustration or title card is the fallback;
 4. writes the files and runs the quality gate and the Astro build;
 5. pushes `editorial/<day>-<slug>`, opens a PR and turns on auto-merge, so
    GitHub merges it once the required `content-quality` check passes;

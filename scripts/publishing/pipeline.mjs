@@ -35,7 +35,7 @@ export async function refreshBriefSources(brief, now) {
  * prove the article builds and passes the gate; the first draft it accepts is
  * returned. Returns null when nothing qualifies: a missed day beats a weak article.
  */
-export async function draftArticle(db, run, { now = Date.now(), illustrate, stage, log = console.log } = {}) {
+export async function draftArticle(db, run, { now = Date.now(), illustrate, drawMascot, stage, log = console.log } = {}) {
   const corpus = listPublished();
   const registry = loadRegistry();
   const briefs = await planCandidates(run, {
@@ -49,7 +49,7 @@ export async function draftArticle(db, run, { now = Date.now(), illustrate, stag
       continue;
     }
     const artifact = await produceDraft(run, current, {
-      corpus, registry, now, illustrate,
+      corpus, registry, now, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 3),
       onRejection: ({ stage: step, attempt, feedback }) => log(JSON.stringify({ stage: step, attempt, rejected: feedback })),
     });
     if (!artifact) continue;

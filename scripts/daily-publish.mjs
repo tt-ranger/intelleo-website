@@ -20,6 +20,7 @@ import { editorialDay, listPublished, loadRegistry, parseArticleText } from './l
 import { artifactPaths, verifyLive } from './publishing/github.mjs';
 import { BudgetExhausted, modelClient } from './publishing/models.mjs';
 import { illustrationClient } from './publishing/illustration.mjs';
+import { mascotClient } from './publishing/mascot.mjs';
 import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
 import { findCorrection } from './publishing/corrections.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
@@ -49,12 +50,12 @@ export const branchName = (day, slug, kind = 'article') =>
 
 export class DailyPublisher {
   constructor({
-    store, run, illustrate = null, sh = shell, now = Date.now(), log = console.log,
+    store, run, illustrate = null, drawMascot = null, sh = shell, now = Date.now(), log = console.log,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pipeline = { refreshSources, draftArticle, findCorrection }, live = verifyLive,
     waits = { merge: 25 * MINUTE, live: 10 * MINUTE, poll: 30_000 },
   }) {
-    Object.assign(this, { store, run, illustrate, sh, now, log, sleep, pipeline, live, waits });
+    Object.assign(this, { store, run, illustrate, drawMascot, sh, now, log, sleep, pipeline, live, waits });
     this.day = editorialDay(now);
   }
 
@@ -69,7 +70,7 @@ export class DailyPublisher {
       outcome.article = await this.attempt('article', async () => {
         await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
         return this.pipeline.draftArticle(this.store, this.run, {
-          now: this.now, illustrate: this.illustrate, log: this.log, stage: (artifact) => this.stage(artifact),
+          now: this.now, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, stage: (artifact) => this.stage(artifact),
         });
       });
     }
@@ -283,7 +284,7 @@ async function main() {
   const store = openStore();
   try {
     const run = modelClient(store);
-    const publisher = new DailyPublisher({ store, run, illustrate: illustrationClient(store, run) });
+    const publisher = new DailyPublisher({ store, run, illustrate: illustrationClient(store, run), drawMascot: mascotClient(store, run) });
     await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });
   } finally {
     store.close();
