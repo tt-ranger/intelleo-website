@@ -130,7 +130,7 @@ document.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-act]'); if (!button) return;
   const el = button.closest('.card'); const id = el.dataset.id; const act = button.dataset.act;
   try {
-    if (act === 'preview') { const r = await post('/api/drafts/' + id + '/preview'); window.open(r.url, 'intelleo-preview'); return; }
+    if (act === 'preview') { const r = await post('/api/drafts/' + id + '/preview'); window.open(location.protocol + '//' + location.hostname + ':' + r.port + r.path, 'intelleo-preview'); return; }
     if (act === 'edit') { editing = id; $('#markdown').value = await (await fetch('/api/drafts/' + id + '/markdown')).text(); $('#editor').showModal(); return; }
     if (act === 'nix' && !confirm('Nix this draft? It will not publish, and its story will not be picked again.')) return;
     let body = {};

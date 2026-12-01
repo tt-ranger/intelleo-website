@@ -23,7 +23,9 @@ steps a day, with a review window between them:
   paused. Untouched drafts publish on schedule, so no one has to act.
 
 The review window is optional. `npm run desk` opens the editor's desk at
-http://127.0.0.1:4400, where you can preview, **nix**, **pause** (resume later;
+http://127.0.0.1:4400 (or `npm run desk -- --host=<LAN IP>` to reach it from
+another device; it prints a link with a one-time access key, required for every
+request), where you can preview, **nix**, **pause** (resume later;
 expires after a week) or **edit** a draft. An edit re-runs the quality checks
 and the fact-check; if the fact-check objects you can fix it or publish anyway,
 and the override is recorded on the run and in the PR. Edited articles show

@@ -121,7 +121,7 @@ export class DailyPublisher {
         // The editor already chose from the pool; refreshing it would only cost time.
         if (!curated) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
         return this.pipeline.draftArticle(this.store, this.run, {
-          now: this.now, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
+          now: this.now, publishAt: slot.publishAt, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
           stage: (artifact) => this.stage(artifact),
         });
       }, { day: outcome.day, finish: (id, _kind, artifact) => this.hold(id, artifact, slot.publishAt) });
