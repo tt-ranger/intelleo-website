@@ -1,6 +1,6 @@
 import { MODELS, object, list, text, boolean, integer } from './models.mjs';
 
-const RUBRIC_VERSION = 'source-v1';
+export const RUBRIC_VERSION = 'source-v1';
 const dimensions = object({
   relevance: integer, authority: integer, evidence: integer,
   specificity: integer, freshness: integer, novelty: integer,
@@ -19,8 +19,11 @@ export function qualifiesAsLead(row) {
     && scores.reduce((sum, score) => sum + score, 0) >= 3 * scores.length;
 }
 
-export async function scoreSources(db, run, { limit = 18 } = {}) {
-  const rows = db.unassessedSources(RUBRIC_VERSION, limit);
+export async function scoreSources(db, run, { limit = 18, urls = null } = {}) {
+  // `urls` scores just those sources (e.g. one the editor added), if not already assessed.
+  const rows = urls
+    ? db.sourcesByUrl(urls).filter((row) => row.excerpts.length && !db.isAssessed(row.url, row.content_hash, RUBRIC_VERSION))
+    : db.unassessedSources(RUBRIC_VERSION, limit);
   let scored = 0;
   for (let offset = 0; offset < rows.length; offset += 6) {
     const batch = rows.slice(offset, offset + 6);

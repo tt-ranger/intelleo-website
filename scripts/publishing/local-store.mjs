@@ -35,6 +35,10 @@ create table if not exists runs (
   slug text, branch text, pr integer, draft text, reason text, cost_micros integer,
   started_at text not null, updated_at text not null);
 create index if not exists runs_day_idx on runs(editorial_day, kind, status);
+create table if not exists curated_briefs (
+  id integer primary key autoincrement, created_at text not null, updated_at text not null,
+  status text not null, lead_url text not null, source_urls text not null, notes text not null default '',
+  format text, run_id integer, reason text);
 `;
 
 const sourceRow = (row) => row && {
@@ -234,6 +238,11 @@ export class EditorialStore {
       .get(day, kind));
   }
 
+  /** Article runs holding a day's slot (pending, paused, opened or published). */
+  dayHolders(day) {
+    return this.db.prepare(`select * from runs where editorial_day = ? and kind = 'article' and status in ${HOLDS_DAY}`).all(day).map(runRow);
+  }
+
   /** Drafts waiting in the review window (pending or paused), soonest first. */
   pendingRuns() {
     return this.db.prepare("select * from runs where status in ('pending', 'paused') order by publish_at, id").all().map(runRow);
@@ -265,6 +274,46 @@ export class EditorialStore {
     return this.db.prepare(`
       select * from runs where status = 'published' and draft is not null and updated_at > ? order by updated_at desc limit 6
     `).all(ago(days, now)).map(runRow);
+  }
+
+  // Curated briefs -------------------------------------------------------
+
+  /** Saves the editor's selection. `status` is queued (for the next 09:00 draft) or generating (drafted now). */
+  addBrief({ leadUrl, sourceUrls, notes = '', format = null, status = 'queued' }, now = Date.now()) {
+    const { lastInsertRowid } = this.db.prepare(
+      'insert into curated_briefs (created_at, updated_at, status, lead_url, source_urls, notes, format) values (?,?,?,?,?,?,?)',
+    ).run(iso(now), iso(now), status, leadUrl, JSON.stringify(sourceUrls), notes, format);
+    return Number(lastInsertRowid);
+  }
+
+  getBrief(id) {
+    const row = this.db.prepare('select * from curated_briefs where id = ?').get(id);
+    return row && { ...row, source_urls: JSON.parse(row.source_urls) };
+  }
+
+  /** The oldest brief waiting for a scheduled draft. */
+  nextQueuedBrief() {
+    const row = this.db.prepare("select id from curated_briefs where status = 'queued' order by id limit 1").get();
+    return row ? this.getBrief(row.id) : null;
+  }
+
+  updateBrief(id, { status, runId, reason }, now = Date.now()) {
+    this.db.prepare('update curated_briefs set status = coalesce(?, status), run_id = coalesce(?, run_id), reason = ?, updated_at = ? where id = ?')
+      .run(status ?? null, runId ?? null, reason ?? null, iso(now), id);
+  }
+
+  recentBriefs(limit = 10) {
+    return this.db.prepare('select id from curated_briefs order by id desc limit ?').all(limit).map(({ id }) => this.getBrief(id));
+  }
+
+  /** Source rows by URL, with excerpts parsed; for scoring a single added source. */
+  sourcesByUrl(urls) {
+    const get = this.db.prepare('select * from sources where url = ?');
+    return urls.map((url) => sourceRow(get.get(url))).filter(Boolean);
+  }
+
+  isAssessed(url, contentHash, rubric) {
+    return Boolean(this.db.prepare('select 1 from assessments where url = ? and content_hash = ? and rubric = ?').get(url, contentHash, rubric));
   }
 
   /** Event IDs already drafted, published or nixed, so a retry never repeats (or revives) a story. */
