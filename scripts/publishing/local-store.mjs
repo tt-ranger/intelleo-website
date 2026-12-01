@@ -42,7 +42,13 @@ const sourceRow = (row) => row && {
   excerpts: JSON.parse(row.excerpts),
   ...(row.verdict !== undefined && { verdict: JSON.parse(row.verdict) }),
 };
-const runRow = (row) => row && { ...row, draft: row.draft ? JSON.parse(row.draft) : null };
+const runRow = (row) => row && {
+  ...row, draft: row.draft ? JSON.parse(row.draft) : null, blockers: row.blockers ? JSON.parse(row.blockers) : [],
+};
+// Columns added after the first release; `migrate` adds any an older database lacks.
+const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', blockers: 'text', origin: 'text' };
+// A day's article slot is taken by any of these. Failed, skipped and nixed runs leave it free.
+const HOLDS_DAY = "('pending', 'paused', 'opened', 'published')";
 
 /**
  * The editorial workstation's private ledger. Everything here can be rebuilt:
@@ -56,11 +62,19 @@ export class EditorialStore {
     this.db = new DatabaseSync(path);
     this.db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;');
     this.db.exec(SCHEMA);
+    this.migrate();
     this.dailyBudgetMicros = dailyBudgetMicros;
   }
 
   close() {
     this.db.close();
+  }
+
+  migrate() {
+    const present = new Set(this.db.prepare('pragma table_info(runs)').all().map(({ name }) => name));
+    for (const [column, type] of Object.entries(RUN_COLUMNS)) {
+      if (!present.has(column)) this.db.exec(`alter table runs add column ${column} ${type}`);
+    }
   }
 
   transaction(work) {
@@ -198,10 +212,11 @@ export class EditorialStore {
   }
 
   updateRun(id, fields, now = Date.now()) {
-    const allowed = ['status', 'slug', 'branch', 'pr', 'draft', 'reason', 'cost_micros'];
+    const allowed = ['status', 'slug', 'branch', 'pr', 'draft', 'reason', 'cost_micros', ...Object.keys(RUN_COLUMNS)];
     const entries = Object.entries(fields).filter(([key]) => allowed.includes(key));
     if (entries.length !== Object.keys(fields).length) throw new Error('Unknown run field.');
-    const values = entries.map(([key, value]) => (key === 'draft' && value ? JSON.stringify(value) : value ?? null));
+    const json = new Set(['draft', 'blockers']);
+    const values = entries.map(([key, value]) => (json.has(key) && value ? JSON.stringify(value) : value ?? null));
     this.db.prepare(`update runs set ${entries.map(([key]) => `${key} = ?`).join(', ')}, updated_at = ? where id = ?`)
       .run(...values, iso(now), id);
   }
@@ -210,10 +225,35 @@ export class EditorialStore {
     return runRow(this.db.prepare('select * from runs where id = ?').get(id));
   }
 
-  /** A day counts as done once its article PR is open or live. Failed and skipped runs may be retried. */
+  /**
+   * A day is taken once its article is drafted and waiting (pending or paused), open or live. Failed, skipped and
+   * nixed runs free it, so the day can be retried.
+   */
   succeededToday(day, kind) {
-    return Boolean(this.db.prepare("select 1 from runs where editorial_day = ? and kind = ? and status in ('opened', 'published')")
+    return Boolean(this.db.prepare(`select 1 from runs where editorial_day = ? and kind = ? and status in ${HOLDS_DAY}`)
       .get(day, kind));
+  }
+
+  /** Drafts waiting in the review window (pending or paused), soonest first. */
+  pendingRuns() {
+    return this.db.prepare("select * from runs where status in ('pending', 'paused') order by publish_at, id").all().map(runRow);
+  }
+
+  /** Pending drafts whose publish time has come. Paused drafts never fall due. */
+  dueRuns(now = Date.now()) {
+    return this.db.prepare("select * from runs where status = 'pending' and publish_at <= ? order by publish_at, id")
+      .all(iso(now)).map(runRow);
+  }
+
+  /** Recent runs of any status, newest first, for the desk. */
+  recentRuns(limit = 20) {
+    return this.db.prepare('select * from runs order by id desc limit ?').all(limit).map(runRow);
+  }
+
+  /** Paused drafts older than `days` are given up, so a forgotten pause cannot block the schedule forever. */
+  expirePaused(now = Date.now(), days = 7) {
+    return this.db.prepare("update runs set status = 'nixed', reason = 'Paused for too long.', updated_at = ? where status = 'paused' and updated_at < ?")
+      .run(iso(now), ago(days, now)).changes;
   }
 
   openRuns() {
@@ -227,9 +267,9 @@ export class EditorialStore {
     `).all(ago(days, now)).map(runRow);
   }
 
-  /** Event IDs already used by an article that is open or live, so a retry never repeats a story. */
+  /** Event IDs already drafted, published or nixed, so a retry never repeats (or revives) a story. */
   usedEvents() {
-    return this.db.prepare("select draft from runs where status in ('opened', 'published') and draft is not null").all()
+    return this.db.prepare("select draft from runs where status in ('pending', 'paused', 'opened', 'published', 'nixed') and draft is not null").all()
       .map(({ draft }) => JSON.parse(draft).eventId).filter(Boolean);
   }
 }

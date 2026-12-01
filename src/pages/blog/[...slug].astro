@@ -122,6 +122,7 @@ if (data.faq.length > 0) {
         <p class="muted">
           Produced and reviewed with Intelleo’s <a href={POLICY.editorial}>automated editorial workflow</a>,
           under our <a href={POLICY.editorialPolicy}>editorial policy</a>.
+          {data.reviewedBy && <> Reviewed and edited by <a href="/about#sandeep">{data.reviewedBy}</a>.</>}
         </p>
       )}
       {data.correction && <p class="muted"><a href={POLICY.corrections}>{data.correction}</a></p>}

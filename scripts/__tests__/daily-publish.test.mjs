@@ -149,3 +149,121 @@ test('the run lock rejects a live holder and reclaims a stale one', () => {
   writeFileSync(path, '999999999');
   acquireLock(path)();
 });
+
+// ---- Review window: draft at 09:00, publish at 14:30 unless nixed or paused ----
+import { digestOf } from '../publishing/article.mjs';
+import { overrideFactCheck } from '../publishing/review.mjs';
+
+const morning = Date.parse('2026-11-24T03:30:00Z'); // 09:00 IST
+const afternoon = Date.parse('2026-11-24T09:00:00Z'); // 14:30 IST
+function verifiedArtifact(slug = 'batch-or-streaming-start-with-the-deadline') {
+  const draft = {
+    slug, eventId: `event-${slug}`, format: 'analysis', image: 'aW1n', figures: [],
+    hero: { src: `/images/editorial/${slug}.webp` },
+    markdown: `---\ntitle: Batch or streaming? Start with the deadline\npublishDate: 2026-11-24T03:30:00.000Z\n---\nBody.`,
+    facts: { pass: true, blockers: [] }, editorial: { pass: true },
+    evidence: { brief: { template: 'scorecard', sources: [1, 2, 3] }, claims: [1] },
+  };
+  return { ...draft, digest: digestOf(draft) };
+}
+
+function windowFixture({ now, prStates = ['MERGED'], live = [true] } = {}) {
+  const base = fixture({ drafts: [verifiedArtifact()], prStates, live });
+  base.publisher.now = now;
+  base.snapshots = [];
+  base.publisher.snapshot = (id) => base.snapshots.push(['keep', id]);
+  base.publisher.unsnapshot = (id) => base.snapshots.push(['drop', id]);
+  return base;
+}
+
+test('the 09:00 run holds a validated draft for 14:30 without touching git, and notifies', async () => {
+  const { store, calls, publisher, snapshots } = windowFixture({ now: morning });
+  const outcome = await publisher.draftDaily();
+  assert.equal(outcome.article.status, 'pending');
+  assert.equal(outcome.article.publishAt, '2026-11-24T09:00:00.000Z');
+  assert.ok(!calls.some((line) => line.startsWith('git checkout --quiet -b') || line.startsWith('git push') || line.startsWith('gh pr')));
+  assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft ready: Batch or streaming?')));
+  assert.deepEqual(snapshots, [['keep', 1]]);
+  assert.deepEqual(store.pendingRuns().map(({ status, origin }) => [status, origin]), [['pending', 'automatic']]);
+  // The day is taken: a second 09:00 run (e.g. after a reboot) drafts nothing.
+  await publisher.draftDaily();
+  assert.equal(calls.filter((line) => line === 'draftArticle').length, 1);
+});
+
+test('a draft made after 14:30 waits for the next day', async () => {
+  const { publisher } = windowFixture({ now: Date.parse('2026-11-24T10:00:00Z') });
+  assert.equal((await publisher.draftDaily()).article.publishAt, '2026-11-25T09:00:00.000Z');
+});
+
+test('the 14:30 run publishes due drafts, redated, and never nixed or paused ones', async () => {
+  const { store, calls, publisher, snapshots } = windowFixture({ now: morning });
+  await publisher.draftDaily();
+  const [held] = store.pendingRuns();
+  publisher.now = held.publish_at && Date.parse(held.publish_at) - 60_000;
+  assert.deepEqual((await publisher.publishDue()).published, [], 'not due yet');
+
+  publisher.now = afternoon;
+  const outcome = await publisher.publishDue();
+  assert.deepEqual(outcome.published, [{ status: 'published', pr: 42, slug: held.slug }]);
+  assert.ok(calls.some((line) => line.startsWith('gh pr merge 42 --auto --squash')));
+  assert.match(store.getRun(held.id).draft.markdown, /publishDate: 2026-11-24T09:00:00.000Z/);
+  assert.deepEqual(snapshots.at(-1), ['drop', held.id]);
+
+  for (const status of ['nixed', 'paused']) {
+    const other = windowFixture({ now: morning });
+    await other.publisher.draftDaily();
+    const [run] = other.store.pendingRuns();
+    other.store.updateRun(run.id, { status });
+    other.publisher.now = afternoon;
+    assert.deepEqual((await other.publisher.publishDue()).published, []);
+    assert.ok(!other.calls.some((line) => line.startsWith('git push')), `${status} drafts never publish`);
+  }
+});
+
+test('nixing frees the day; paused drafts expire after a week', async () => {
+  const { store, publisher } = windowFixture({ now: morning });
+  await publisher.draftDaily();
+  const [run] = store.pendingRuns();
+  store.updateRun(run.id, { status: 'nixed' });
+  assert.equal(store.succeededToday('2026-11-24', 'article'), false);
+  assert.deepEqual(store.usedEvents(), [run.draft.eventId], 'a nixed story is not planned again');
+
+  const paused = windowFixture({ now: morning });
+  await paused.publisher.draftDaily();
+  const [held] = paused.store.pendingRuns();
+  paused.store.updateRun(held.id, { status: 'paused' }, morning);
+  assert.equal(paused.store.expirePaused(morning + 8 * 86_400_000), 1);
+  assert.equal(paused.store.getRun(held.id).status, 'nixed');
+});
+
+test('an edited draft with fact-check blockers is held until the editor overrides', async () => {
+  const { store, calls, publisher } = windowFixture({ now: morning });
+  await publisher.draftDaily();
+  const [run] = store.pendingRuns();
+  const blocked = { ...run.draft, facts: { pass: false, blockers: ['The latency figure is not in the source.'] } };
+  store.updateRun(run.id, { draft: { ...blocked, digest: digestOf(blocked) } });
+  publisher.now = afternoon;
+  assert.deepEqual((await publisher.publishDue()).published, []);
+  assert.match(store.getRun(run.id).reason, /fact-check blockers/);
+  assert.ok(!calls.some((line) => line.startsWith('git push')));
+
+  assert.throws(() => overrideFactCheck(blocked, { reason: 'no' }), /at least 10 characters/);
+  store.updateRun(run.id, { draft: overrideFactCheck(store.getRun(run.id).draft, { reason: 'The figure is in the second source.', now: morning }) });
+  const outcome = await publisher.publishDue();
+  assert.equal(outcome.published[0].status, 'published');
+  assert.ok(calls.some((line) => line.includes('published over its blockers by Sandeep Sudheendra')));
+});
+
+test('preview rebuilds a pending draft without requiring a verdict, and leaves the checkout clean', async () => {
+  const { store, calls, publisher, snapshots } = windowFixture({ now: morning });
+  await publisher.draftDaily();
+  const [run] = store.pendingRuns();
+  const staged = [];
+  publisher.stage = async (artifact, options) => { staged.push(options); };
+  await publisher.previewRun(run.id);
+  assert.deepEqual(staged, [{ verified: false }]);
+  assert.deepEqual(snapshots.at(-1), ['keep', run.id]);
+  assert.ok(calls.filter((line) => line === 'git checkout --quiet --force main').length >= 2);
+  store.updateRun(run.id, { status: 'published' });
+  await assert.rejects(publisher.previewRun(run.id), /not a draft in the review window/);
+});

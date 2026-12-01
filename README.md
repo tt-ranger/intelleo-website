@@ -14,8 +14,23 @@ npm run build      # -> dist/
 
 ## How publishing works
 
-Publishing runs once a day from this workstation (`scripts/daily-publish.mjs`),
-at 14:30 IST by default. Each run:
+Publishing runs from this workstation (`scripts/daily-publish.mjs`) in two
+steps a day, with a review window between them:
+
+- **09:00 IST `draft`**: steps 1–4 below. The validated draft is held, not
+  committed, with a preview of the built page.
+- **14:30 IST `publish`**: steps 5–7 for each held draft that nobody nixed or
+  paused. Untouched drafts publish on schedule, so no one has to act.
+
+The review window is optional. `npm run desk` opens the editor's desk at
+http://127.0.0.1:4400, where you can preview, **nix**, **pause** (resume later;
+expires after a week) or **edit** a draft. An edit re-runs the quality checks
+and the fact-check; if the fact-check objects you can fix it or publish anyway,
+and the override is recorded on the run and in the PR. Edited articles show
+"Reviewed and edited by …" (`reviewedBy` in frontmatter). A desktop notice
+(`notify-send`) says when a draft is ready.
+
+The steps:
 
 1. resolves any article PR left open by an earlier run (merged and live, or closed);
 2. collects publisher feeds, release notes, Hacker News, Bing News and You.com
@@ -63,7 +78,10 @@ citations.
 
 | Command | Purpose |
 |---|---|
-| `npm run publish:daily` | Run today's editorial job in this checkout (needs a clean `main`) |
+| `npm run desk` | Open the editor's desk (review window) at http://127.0.0.1:4400 |
+| `npm run publish:daily -- draft` | Draft the next article into the review window (the 09:00 timer) |
+| `npm run publish:daily -- publish` | Publish due drafts (the 14:30 timer) |
+| `npm run publish:daily` | One shot: draft and publish now, no review window (needs a clean `main`) |
 | `npm run publish:daily -- --dry-run` | Draft and validate, leave the files uncommitted |
 | `npm run publish:daily -- --no-push` | Commit to a local branch, no push or PR |
 | `npm run publish:daily -- --force` | Run even if today's article is already open or live |
@@ -86,8 +104,9 @@ citations.
 3. Once, in the repository settings: allow auto-merge, and protect `main` with
    required PRs (zero approvals) and the strict `content-quality` check.
 4. Try it: `scripts/daily-run.sh --dry-run`, then read `.editorial/logs/`.
-5. Schedule it: `scripts/cron-install.sh` (systemd user timer, or crontab where
-   systemd is unavailable; `--time=HH:MM` in IST, `--uninstall` to remove). For
+5. Schedule it: `scripts/cron-install.sh` (systemd user timers, or crontab where
+   systemd is unavailable; `--draft-time=HH:MM` and `--publish-time=HH:MM` in IST,
+   `--uninstall` to remove). For
    runs while logged out, enable lingering: `sudo loginctl enable-linger $USER`.
 
 The scheduled run (`scripts/daily-run.sh`) uses its own worktree at

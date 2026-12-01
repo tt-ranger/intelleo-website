@@ -100,6 +100,8 @@ const blog = defineCollection({
         alt: z.string().min(12).max(200),
         credit: z.string().min(1),
       }).optional(),
+      // Set when a named human reviewed and edited an automated draft in the editor's desk (scripts/publishing/review.mjs).
+      reviewedBy: z.string().min(3).optional(),
       // Set when the header stars Intelleo the lion; drives pose and shirt rotation (scripts/publishing/mascot.mjs).
       mascot: z.object({ pose: z.string().min(1), shirtBand: z.string().min(1) }).optional(),
       correction: z.string().min(10).optional(),

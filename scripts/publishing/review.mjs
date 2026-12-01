@@ -1,0 +1,57 @@
+/**
+ * Human edits from the editor's desk. An edited draft is re-checked before it
+ * can publish: the structural checks must pass, and the AI fact-check runs
+ * again. If the fact-check objects, the editor may still publish as the
+ * accountable human, and that override is recorded on the run.
+ */
+import { parseArticleText } from '../lib/articles.mjs';
+import { runPureChecks } from '../lib/checks.mjs';
+import { articleContext, digestOf, verifyFactually } from './article.mjs';
+
+// Mirrors AUTHOR.name in src/data/site.ts (checked by scripts/__tests__/mirrors.test.mjs).
+export const EDITOR = 'Sandeep Sudheendra';
+
+/** Adds (or keeps) `reviewedBy` in the frontmatter, so the page can credit the human edit. */
+export function markReviewed(markdown, editor = EDITOR) {
+  const end = markdown.indexOf('\n---', 4);
+  if (!markdown.startsWith('---\n') || end < 0) throw new Error('The article must start with its frontmatter.');
+  const front = markdown.slice(0, end).replace(/^reviewedBy: .*\n?/m, '');
+  return `${front.replace(/\n?$/, '\n')}reviewedBy: ${editor}${markdown.slice(end)}`;
+}
+
+/**
+ * Re-checks an edited draft. Returns `{ artifact, facts }`: the artifact
+ * carries the new Markdown, digest and fact-check verdict, and is ready to
+ * publish when `facts.pass`. Throws when the edit breaks the structure.
+ */
+export async function reviewEdit(run, artifact, markdown, {
+  corpus, registry, now = Date.now(), editor = EDITOR, factCheck = verifyFactually,
+}) {
+  const reviewed = markReviewed(markdown.replace(/\r\n/g, '\n'), editor);
+  let article;
+  try {
+    article = parseArticleText(reviewed, `${artifact.slug}.md`);
+  } catch (error) {
+    throw new Error(`The frontmatter could not be read: ${error.message}`);
+  }
+  if (article.data.hero?.src !== artifact.hero.src) throw new Error('Keep the hero image path; images cannot be changed in the desk.');
+  const context = articleContext(corpus.filter((entry) => entry.slug !== artifact.slug), registry, now);
+  const errors = runPureChecks(article, context).filter(({ level }) => level === 'error');
+  if (errors.length) throw new Error(errors.map(({ message }) => message).join(' '));
+
+  const { data, body } = article;
+  const facts = await factCheck(run, {
+    title: data.title, kicker: data.kicker, description: data.description, answer: data.answer, body,
+    infoboxes: data.infoboxes, figures: artifact.evidence?.figures ?? [], claims: artifact.evidence?.claims ?? [],
+  }, artifact.evidence.brief);
+  const { override, ...rest } = artifact;
+  const next = { ...rest, markdown: reviewed, facts, editorial: { ...artifact.editorial, pass: true, reviewedBy: editor } };
+  next.digest = digestOf(next);
+  return { artifact: next, facts };
+}
+
+/** Lets a draft publish despite fact-check blockers, recording who decided and why. */
+export function overrideFactCheck(artifact, { editor = EDITOR, now = Date.now(), reason }) {
+  if (!reason || reason.trim().length < 10) throw new Error('Say briefly why the blockers do not apply (at least 10 characters).');
+  return { ...artifact, override: { by: editor, at: new Date(now).toISOString(), reason: reason.trim() } };
+}

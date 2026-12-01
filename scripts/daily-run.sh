@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Launcher for the scheduled daily editorial run (installed by scripts/cron-install.sh).
+# Launcher for the editorial runs (draft, publish, preview), used by the timers from
+# scripts/cron-install.sh and by the desk. Arguments pass through to scripts/daily-publish.mjs.
 #
 # The run never touches your working copy: it uses a separate git worktree at
 # .editorial/worktree, reset to origin/main each time, so uncommitted work or a
@@ -16,9 +17,10 @@ LOG="$LOGS/$(date +%F).log"
 find "$LOGS" -name '*.log' -mtime +14 -delete
 
 exec 9>"$HOME_DIR/launcher.lock"
-if ! flock -n 9; then
-  echo "$(date -Is) another editorial run is active" >>"$LOG"
-  exit 0
+# Wait for a run already in progress (e.g. a desk preview during the 09:00 draft) rather than skipping.
+if ! flock -w 2400 9; then
+  echo "$(date -Is) another editorial run held the lock for 40 minutes; giving up" >>"$LOG"
+  exit 75
 fi
 
 {
