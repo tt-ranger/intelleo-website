@@ -20,8 +20,12 @@ at 14:30 IST by default. Each run:
 1. resolves any article PR left open by an earlier run (merged and live, or closed);
 2. collects publisher feeds, release notes, Hacker News, DuckDuckGo and You.com
    results, then scores new sources;
-3. plans up to two briefs, drafts the best, fact-checks it, reviews it, and
-   illustrates it only once it passes;
+3. plans up to two briefs, each with a template (`dispatch`, `teardown`,
+   `scorecard`, `mythbuster`, `playbook`; see `scripts/publishing/templates.mjs`),
+   a title style and a kicker style; the writer drafts the prose, the architect
+   adds info boxes and figures, then it is fact-checked and reviewed (at most
+   three rounds; prose problems go back to the writer, box or figure problems
+   only to the architect) and illustrated once it passes;
 4. writes the files and runs the quality gate and the Astro build;
 5. pushes `editorial/<day>-<slug>`, opens a PR and turns on auto-merge, so
    GitHub merges it once the required `content-quality` check passes;

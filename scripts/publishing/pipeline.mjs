@@ -41,7 +41,7 @@ export async function draftArticle(db, run, { now = Date.now(), illustrate, stag
   const briefs = await planCandidates(run, {
     sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now,
   });
-  log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, shape }) => ({ title, format, shape })) }));
+  log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, template, titleStyle }) => ({ title, format, template, titleStyle })) }));
   for (const brief of briefs) {
     const current = await refreshBriefSources(brief, now);
     if (!current) {

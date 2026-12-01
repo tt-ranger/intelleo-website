@@ -16,8 +16,12 @@ const registry = parseYaml(readFileSync('./src/data/subjects.yaml', 'utf8')) as 
   clusters: Record<string, { subjects: { id: string }[] }>;
 };
 
-// Mirrors SHAPES in scripts/publishing/shapes.mjs and the `shape` enum in src/content/config.ts.
+// Mirrors scripts/publishing/templates.mjs and src/content/config.ts (checked by scripts/__tests__/mirrors.test.mjs).
 const ARTICLE_SHAPES = ['what-changed', 'comparison', 'decision-guide', 'myth-vs-evidence', 'playbook', 'how-it-works', 'field-guide'];
+const ARTICLE_TEMPLATES = ['dispatch', 'teardown', 'scorecard', 'mythbuster', 'playbook'];
+// Mirrors scripts/publishing/headers.mjs and scripts/publishing/infoboxes.mjs.
+const TITLE_STYLES = ['casual', 'contrarian', 'versus', 'equation', 'question'];
+const INFOBOX_TYPES = ['tldr', 'metrics', 'steps', 'mythPairs', 'verdict', 'checklist', 'callout'];
 
 // The authoring template's section outline, minus its frontmatter and comments.
 const EXPERIENCE_BODY = readFileSync('./src/content/experience/_template.md', 'utf8')
@@ -107,9 +111,35 @@ export async function GET(_context: APIContext) {
             ],
           },
           {
-            name: 'shape', label: 'Article shape', widget: 'select', required: false,
+            name: 'template', label: 'Article template', widget: 'select', required: false,
             hint: 'Set by the writing pipeline; recorded so consecutive articles vary.',
+            options: ARTICLE_TEMPLATES.map((value) => ({ label: label(value), value })),
+          },
+          {
+            name: 'shape', label: 'Article shape (older articles)', widget: 'select', required: false,
             options: ARTICLE_SHAPES.map((value) => ({ label: label(value), value })),
+          },
+          {
+            name: 'headerStyle', label: 'Title style', widget: 'select', required: false,
+            options: TITLE_STYLES.map((value) => ({ label: label(value), value })),
+          },
+          { name: 'kicker', label: 'Kicker (line above the title, 8–60 characters)', widget: 'string', required: false },
+          {
+            name: 'infoboxes', label: 'Info boxes', widget: 'list', required: false, collapsed: true,
+            hint: 'Placed in the body with a line containing only {{box-N}}.',
+            fields: [
+              { name: 'type', label: 'Type', widget: 'select', options: INFOBOX_TYPES },
+              { name: 'title', label: 'Heading (optional)', widget: 'string', required: false },
+              {
+                name: 'items', label: 'Items', widget: 'list',
+                fields: [
+                  { name: 'label', label: 'Label', widget: 'string', required: false },
+                  { name: 'text', label: 'Text (at most 14 words)', widget: 'string' },
+                  { name: 'value', label: 'Value (metrics)', widget: 'string', required: false },
+                  { name: 'source', label: 'Source URL', widget: 'string', required: false },
+                ],
+              },
+            ],
           },
           { name: 'automated', label: 'Automated authorship', widget: 'boolean', required: false },
           { name: 'eventId', label: 'Editorial event ID', widget: 'string', required: false },

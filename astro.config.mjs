@@ -3,6 +3,7 @@ import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
+import remarkInfoboxes from './src/plugins/remark-infoboxes.mjs';
 
 const SITE = 'https://www.intelleo.in';
 
@@ -45,5 +46,6 @@ export default defineConfig({
       },
     }),
   ],
+  markdown: { remarkPlugins: [remarkInfoboxes] },
   build: { format: 'directory' },
 });

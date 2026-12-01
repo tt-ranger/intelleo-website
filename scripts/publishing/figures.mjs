@@ -4,6 +4,7 @@
  * source passage that states them, like the claim ledger.
  */
 import sharp from 'sharp';
+import { clean, numbersIn, quotedSource } from './quotes.mjs';
 
 export const FIGURE_KINDS = ['flow', 'decision', 'comparison', 'timeline', 'quadrant', 'chart', 'stat'];
 const SOURCED = new Set(['timeline', 'chart', 'stat']);
@@ -15,7 +16,6 @@ const C = {
 };
 const FONT = 'DejaVu Sans, sans-serif';
 
-const clean = (value = '') => String(value).replace(/\s+/g, ' ').trim();
 const xml = (value) => clean(value).replace(/[<>&"']/g, (c) =>
   ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
 
@@ -56,19 +56,9 @@ function fail(index, message) {
 }
 
 function checkQuote(item, sources, index) {
-  const source = sources.find(({ id }) => id === item.sourceId);
-  const quote = clean(item.excerpt);
-  if (!source || quote.length < 12 || !source.excerpts.some((line) => clean(line).includes(quote))) {
-    fail(index, 'each sourced value needs a source ID and an exact quote from that source.');
-  }
-  return quote;
+  if (!quotedSource(item, sources)) fail(index, 'each sourced value needs a source ID and an exact quote from that source.');
+  return clean(item.excerpt);
 }
-
-function numbersIn(quote) {
-  return (quote.replace(/(?<=\d),(?=\d)/g, '').match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-}
-
-/** Validate figure specs against their kind's rules. Throws a message the writer can act on. */
 export function validateFigures(figures, sources) {
   if (!Array.isArray(figures) || figures.length < 1 || figures.length > 3) {
     throw new Error('Supply one to three figures.');

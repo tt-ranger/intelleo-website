@@ -221,7 +221,7 @@ export class DailyPublisher {
     return [
       'Prepared by the Intelleo daily editorial run.',
       '',
-      `- Format: ${artifact.format}${brief.shape ? `, shape: ${brief.shape}` : ''}`,
+      `- Format: ${artifact.format}${brief.template ? `, template: ${brief.template}` : ''}${brief.titleStyle ? `, title style: ${brief.titleStyle}` : ''}`,
       `- Sources: ${brief.sources?.length ?? 0}, claims checked: ${artifact.evidence?.claims?.length ?? 0}`,
       `- Fact-check and editorial review: passed`,
       ...(artifact.correction ? [`- ${artifact.correction}`] : []),

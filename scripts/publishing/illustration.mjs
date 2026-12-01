@@ -28,13 +28,16 @@ const PROVIDERS = {
 // Reserved before each call and settled to the reported cost. MAI-Image-2.7-Flash costs about $0.01;
 // this covers the dearest models tried ($0.13).
 const MAX_IMAGE_MICROS = 150000;
-const ATTEMPTS = 2;
+// Each attempt costs about a cent, so a third try is cheaper than falling back to a title card.
+const ATTEMPTS = 3;
 const MAX_BYTES = 300000;
 
 const STYLE = `Full-bleed abstract editorial illustration for a technology publication, filling the frame edge to edge with
-no border, frame or margin. Deep navy background with copper and muted teal accents, geometric forms, soft gradients,
-calm and minimal composition. Visual metaphor:`;
-const FORBIDDEN = `Absolutely no text, letters, numbers, logos, people, faces, hands, screens, user interfaces, charts or diagrams.`;
+no border, frame or margin. Deep navy background with copper and muted teal accents, soft gradients, calm and minimal
+composition, built only from abstract elements: lines, arcs, planes, spheres, particles and light. Visual metaphor:`;
+// The image model tends to draw data visuals and documents for technical topics, so they are named explicitly.
+const FORBIDDEN = `Absolutely no text, letters, numbers, logos, people, human silhouettes, faces, hands, screens, user interfaces,
+documents, pages, cards, icons, charts, graphs, bar charts, plots, dashboards or diagrams.`;
 
 export function illustrationPrompt(concept) {
   return `${STYLE} ${concept.replace(/\s+/g, ' ').trim()} ${FORBIDDEN}`;
