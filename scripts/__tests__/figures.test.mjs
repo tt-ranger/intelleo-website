@@ -166,20 +166,21 @@ test('an illustration that passes inspection becomes a 1200×630 WebP and settle
   assert.deepEqual(settled, [['r0', 7000]]);
 });
 
-test('an illustration with text is regenerated, and two failures fall back to nothing', async () => {
-  const [a, b] = [await ok(), await ok()];
-  const { client, settled } = illustrationHarness({ responses: [() => a, () => b], checks: [{ ...clean, text: true }, { ...clean, border: true }] });
+test('an illustration with text is regenerated, and three failures fall back to nothing', async () => {
+  const [a, b, c] = [await ok(), await ok(), await ok()];
+  const { client, settled } = illustrationHarness({ responses: [() => a, () => b, () => c],
+    checks: [{ ...clean, text: true }, { ...clean, border: true }, { ...clean, charts: true }] });
   assert.equal(await client('Abstract geometric planes in teal and copper.'), null);
-  assert.equal(settled.length, 2);
+  assert.equal(settled.length, 3);
 });
 
 test('a provider error keeps the full reservation and falls back', async () => {
   const { client, settled } = illustrationHarness({
-    responses: [() => Response.json({ error: 'down' }, { status: 500 }), () => Response.json({ error: 'down' }, { status: 500 })],
+    responses: Array.from({ length: 3 }, () => () => Response.json({ error: 'down' }, { status: 500 })),
     checks: [],
   });
   assert.equal(await client('Abstract geometric planes in teal and copper.'), null);
-  assert.deepEqual(settled.map(([, micros]) => micros), [150000, 150000]);
+  assert.deepEqual(settled.map(([, micros]) => micros), [150000, 150000, 150000]);
 });
 
 test('illustrations are off without a key, when disabled, or out of budget', async () => {

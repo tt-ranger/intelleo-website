@@ -35,9 +35,6 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
   if (spec) {
     const missing = spec.boxes.required.filter((type) => !boxes.some((box) => box.type === type));
     if (missing.length) throw new Error(`The ${template} template requires these info boxes: ${missing.join(', ')}.`);
-    const allowed = [...spec.boxes.required, ...spec.boxes.optional];
-    const extra = boxes.filter(({ type }) => !allowed.includes(type) && type !== 'callout');
-    if (extra.length) throw new Error(`The ${template} template does not use ${extra.map(({ type }) => type).join(', ')} boxes.`);
   }
   const experience = sources.filter(({ kind }) => kind === EXPERIENCE_KIND);
   if (experience.length && !boxes.some((box) => box.type === 'callout' && box.title === EXPERIENCE_TITLE

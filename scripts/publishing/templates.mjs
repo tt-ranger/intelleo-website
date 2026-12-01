@@ -1,6 +1,7 @@
 /**
  * Article templates: the structure an article follows, the info boxes it must
- * carry and the figures that suit it. The planner picks one per brief,
+ * carry (`required`; `optional` lists the ones that suit it, but any type may be
+ * added) and the figures that suit it. The planner picks one per brief,
  * avoiding templates used in the most recent articles, so consecutive
  * articles read and look different.
  *

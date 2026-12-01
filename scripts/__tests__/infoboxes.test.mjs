@@ -37,8 +37,9 @@ test('a metric must be quoted, and its value must appear in the quote', () => {
 
 test('templates require their boxes; items stay short; placements stay in range', () => {
   assert.throws(() => validateInfoboxes(scorecard.slice(0, 1), { template: 'scorecard', sources: external, sections: 2 }), /requires these info boxes: verdict/);
-  assert.throws(() => validateInfoboxes([...scorecard, { type: 'steps', title: '', placement: 0, items: [] }],
-    { template: 'scorecard', sources: external, sections: 2 }), /does not use steps/);
+  // Beyond the required boxes, any type may be added.
+  const tldr = { type: 'tldr', title: '', placement: 0, items: [{ label: '', text: 'The new index is faster.', ...none }, { label: '', text: 'Batch jobs can wait.', ...none }] };
+  assert.equal(validateInfoboxes([tldr, ...scorecard], { template: 'scorecard', sources: external, sections: 2 }).length, 3);
   const wordy = structuredClone(scorecard);
   wordy[1].items[0].text = 'Take the new index because it is faster and cheaper for nearly every interactive workload we tried.';
   assert.throws(() => validateInfoboxes(wordy, { template: 'scorecard', sources: external, sections: 2 }), /2–14 words/);
