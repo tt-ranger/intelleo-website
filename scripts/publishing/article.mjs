@@ -80,9 +80,29 @@ export function validEvent(candidate, lead, now = Date.now()) {
     && quote.length >= 12 && lead.excerpts.some((text) => clean(text).includes(quote));
 }
 
-export async function planCandidates(run, { sources, corpus, registry, formats, excludedEvents = [], now = Date.now() }) {
-  const available = rankedPool(sources, now);
-  if (available.length < 3) return [];
+/** The editor's chosen sources, lead first, in the shape the planner uses. Unknown URLs are an error. */
+function curatedPool(sources, { leadUrl, sourceUrls }) {
+  const urls = [leadUrl, ...sourceUrls.filter((url) => url !== leadUrl)];
+  return urls.map((url) => {
+    const row = sources.find((source) => source.url === url);
+    if (!row) throw new Error(`A chosen source is not in the scored pool (it may have expired): ${url}`);
+    return row;
+  });
+}
+
+/**
+ * Plans briefs from the scored source pool. With `curated` (the editor's
+ * desk), it plans exactly one brief from the chosen sources, keeps the chosen
+ * lead and follows the editor's notes; it throws with the reasons if the
+ * selection cannot make a sound article.
+ */
+export async function planCandidates(run, { sources, corpus, registry, formats, excludedEvents = [], now = Date.now(), curated = null }) {
+  if (curated?.format) formats = [curated.format];
+  const available = curated ? curatedPool(sources, curated) : rankedPool(sources, now);
+  if (available.length < 3) {
+    if (curated) throw new Error('Choose at least three sources.');
+    return [];
+  }
   const rolling = articlesInWindow(corpus, registry.balance.subjectWindowDays, now);
   const counts = subjectCounts(rolling);
   const subjects = registry.subjects.filter((subject) => (counts[subject.id] ?? 0) < subject.cap);
@@ -105,34 +125,54 @@ State who the reader is, what they need to decide, and which comparison, example
 Choose the template from the listed templates that best fits the material and the reader's decision; prefer a
 template different from the other brief. A scorecard needs at least three numbers quoted from the sources.
 In the dossier, list up to six specific numbers the article could use (a metric, price, latency, share or count), each
-with a short label, the value as written, its source ID and the exact passage containing it. Leave it empty if none.`,
+with a short label, the value as written, its source ID and the exact passage containing it. Leave it empty if none.${curated ? `
+The editor chose these sources: prepare exactly one brief that uses all of them, with source 0 as the lead.
+Follow the editor's notes for the angle, reader and emphasis; they are guidance, not evidence.` : ''}`,
     data: {
       now: new Date(now).toISOString(), formats, subjects, clustersToday,
       templates: Object.fromEntries(templates.map((name) => [name, { formats: TEMPLATES[name].formats, structure: TEMPLATES[name].structure }])),
       clusterMix: clusterCounts(recent), newsShare, newsTarget: registry.balance.minNewsHookShare,
       priorCoverage: latest.map(({ data }) => ({ title: data.title, subject: data.subject, event: data.eventId })),
-      sources: available.map((source, id) => sourceInput(source, id)),
+      sources: available.map((source, id) => sourceInput(source, id, Boolean(curated))),
+      ...(curated && { editorNotes: curated.notes ?? '' }),
     },
   });
   const chosen = [];
-  for (const candidate of plan.candidates.slice(0, 2)) {
+  const rejected = [];
+  for (const candidate of plan.candidates.slice(0, curated ? 1 : 2)) {
     const subject = subjects.find(({ id }) => id === candidate.subject);
     const lead = available[candidate.leadId];
     const selected = [...new Set(candidate.sourceIds)].map((id) => ({ id, row: available[id] }));
-    if (!formats.includes(candidate.format) || !subject || !lead?.verdict.qualifies || forbidden.has(lead.event_id)
-      || !templates.includes(candidate.template) || !TEMPLATES[candidate.template].formats.includes(candidate.format)
-      || (candidate.format === 'news' && lead.source_type !== 'primary') || !validEvent(candidate, lead, now)
-      || selected.length < 3 || selected.length > 6 || selected.some(({ row }) => !row)
-      || !selected.some(({ id }) => id === candidate.leadId)
-      || !selected.some(({ row }) => row.source_type === 'primary')
-      || new Set(selected.map(({ row }) => row.publisher.toLowerCase())).size < 2) continue;
+    // A human-chosen lead may override the source scorer's verdict; every other rule still applies.
+    const problems = [
+      [!formats.includes(candidate.format), `format ${candidate.format} is not allowed`],
+      [!subject, `subject ${candidate.subject} is unknown or at its cap`],
+      [!curated && !lead?.verdict.qualifies, 'the lead does not qualify'],
+      [curated && candidate.leadId !== 0, 'the planner changed the chosen lead'],
+      [lead && forbidden.has(lead.event_id), 'this story has already been drafted or published'],
+      [!templates.includes(candidate.template) || !TEMPLATES[candidate.template]?.formats.includes(candidate.format), 'the template does not fit the format'],
+      [candidate.format === 'news' && lead?.source_type !== 'primary', 'news needs a primary source as the lead'],
+      [lead && !validEvent(candidate, lead, now), 'news needs a dated event in the last 72 hours'],
+      [selected.length < 3 || selected.length > 6 || selected.some(({ row }) => !row), 'it needs three to six of the listed sources'],
+      [!selected.some(({ id }) => id === candidate.leadId), 'the lead is not among the sources'],
+      [!selected.some(({ row }) => row?.source_type === 'primary'), 'no primary source was included'],
+      [new Set(selected.map(({ row }) => row?.publisher.toLowerCase())).size < 2, 'it needs at least two publishers'],
+    ].filter(([failed]) => failed).map(([, reason]) => reason);
+    if (problems.length) {
+      rejected.push(problems.join('; '));
+      continue;
+    }
     forbidden.add(lead.event_id);
     const sourcesFull = selected.map(({ row, id }) => sourceInput(row, id, true));
     const dossier = candidate.dossier.filter((item) => quotedSource(item, sourcesFull) && valueInQuote(item.value, item.excerpt));
     const template = fitTemplate(candidate.template, candidate.format, dossier.length);
     chosen.push({ ...candidate, template, dossier, cluster: subject.cluster, eventId: lead.event_id,
       titleStyle: chooseTitleStyle(template, corpus, now), kickerStyle: chooseKickerStyle(now),
-      lead: sourceInput(lead, candidate.leadId, true), sources: sourcesFull });
+      lead: sourceInput(lead, candidate.leadId, true), sources: sourcesFull,
+      ...(curated && { origin: 'curated', editorNotes: curated.notes ?? '' }) });
+  }
+  if (curated && !chosen.length) {
+    throw new Error(`The planner could not make a sound brief from this selection: ${rejected.join(' | ') || 'it returned none'}.`);
   }
   return chosen;
 }
@@ -294,6 +334,8 @@ Clearly distinguish what the primary source announced, what independent sources 
 Sources of kind "intelleo" are Intelleo's own published project experience. Where one is relevant, cite it inline and
 attribute it plainly ("In Intelleo's work on …"). Make first-hand or "we" claims only from those sources.
 Label illustrative examples as hypothetical and give readers a concrete decision or comparison they can apply.
+If the brief has editor's notes, follow them for angle and emphasis. They are not a source: state no fact from them
+unless a supplied source supports it, and phrase any view in them as Intelleo's analysis.
 Headline: write the title (10–60 characters) in the supplied title style. Write a kicker (8–60 characters), a short line
 shown above the title, in the supplied kicker style; it must not repeat the title. Keep jokes out of the title.
 Use 50–155 characters for the description and 120–400 for the direct opening answer. Use at least two meaningful H2s,
@@ -337,6 +379,7 @@ Place each at a section from 1 upward, next to the text it supports. Figure kind
 Timeline, chart and stat items need a source ID and an exact quote containing the date or value; for other kinds use
 sourceId -1, empty excerpts and value 0. Leave unused fields empty. Give each figure a title (4–80 characters), a
 caption (20–220) saying what to take from it, and alt text (12–200) stating its content for a screen reader.
+Follow any editor's notes about what to highlight, but box only what the prose and sources support.
 When revising, apply the feedback and keep what was not criticised.`;
 
 const titleCardHero = (draft) => ({ alt: `Title card: ${draft.title}`, credit: 'Title card by Intelleo Editorial.' });
@@ -392,7 +435,7 @@ async function designVisuals(run, prose, brief, template, { feedback, prior, exi
     data: {
       template: template && { name: template, boxes: TEMPLATES[template].boxes, figures: TEMPLATES[template].figures },
       sections: prose.body.split('\n').filter((line) => /^##\s/.test(line)).map((line, index) => `${index + 1}. ${line.slice(3)}`),
-      body: prose.body, dossier: brief.dossier ?? [], sources: brief.sources, feedback, prior,
+      body: prose.body, dossier: brief.dossier ?? [], sources: brief.sources, feedback, prior, editorNotes: brief.editorNotes,
       existingBoxes: existing?.data.infoboxes,
     },
   });

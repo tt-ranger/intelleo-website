@@ -112,3 +112,41 @@ test('the preview serves only the chosen draft snapshot, never files outside it'
   assert.notEqual(escape.text, 'private');
   assert.notEqual((await call(previewPort, 'GET', '/%2e%2e/%2e%2e/secret.txt')).text, 'private');
 });
+
+test('the Sources API lists the pool, adds a URL, validates and saves briefs, and starts a draft', async (t) => {
+  const row = (n, type = 'independent') => ({ url: `https://example${n}.org/a`, title: `Article ${n}`, publisher: `P${n}`, source_type: type,
+    event_id: 'e1', published_at: '2026-11-23T10:00:00.000Z', excerpts: ['An excerpt.'], verdict: { qualifies: n === 1, scores: { relevance: 3 } } });
+  const pool = [row(1, 'primary'), row(2), row(3)];
+  const added = [];
+  const { port, token, jobs, store } = await setup(t, {
+    pool: () => pool,
+    addSource: async (body) => { added.push(body); return { ...row(9), url: body.url, verdict: { qualifies: false } }; },
+  });
+  const host = '127.0.0.1:0';
+  const listing = (await call(port, 'GET', '/api/sources', { host })).json();
+  assert.equal(listing.groups[0].sources.length, 3);
+
+  assert.equal((await call(port, 'POST', '/api/sources', { host, body: { url: 'https://new.example/x' } })).status, 403);
+  assert.equal((await call(port, 'POST', '/api/sources', { host, token, body: { url: 'not a url' } })).status, 400);
+  const add = await call(port, 'POST', '/api/sources', { host, token, body: { url: 'https://new.example/x', primary: true } });
+  assert.equal(add.status, 200);
+  assert.deepEqual(added, [{ url: 'https://new.example/x', primary: true }]);
+
+  const bad = await call(port, 'POST', '/api/briefs', { host, token, body: { leadUrl: pool[1].url, sourceUrls: [pool[2].url] } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json().error, /three to six/);
+
+  const queued = (await call(port, 'POST', '/api/briefs', { host, token, body: { leadUrl: pool[0].url, sourceUrls: [pool[1].url, pool[2].url, pool[0].url], notes: '  Cost first. ' } })).json();
+  assert.deepEqual(store.getBrief(queued.id).source_urls, [pool[1].url, pool[2].url]);
+  assert.equal(store.getBrief(queued.id).notes, 'Cost first.');
+  assert.equal(store.getBrief(queued.id).status, 'queued');
+  assert.deepEqual(jobs, []);
+
+  const generated = (await call(port, 'POST', '/api/briefs', { host, token, body: { leadUrl: pool[0].url, sourceUrls: [pool[1].url, pool[2].url], generate: true, format: 'analysis' } })).json();
+  assert.equal(store.getBrief(generated.id).status, 'generating');
+  assert.deepEqual(jobs, [['draft', '--brief', String(generated.id)]]);
+
+  assert.equal((await call(port, 'POST', `/api/briefs/${queued.id}/discard`, { host, token })).status, 200);
+  assert.equal(store.getBrief(queued.id).status, 'discarded');
+  assert.equal((await call(port, 'POST', `/api/briefs/${generated.id}/discard`, { host, token })).status, 409);
+});

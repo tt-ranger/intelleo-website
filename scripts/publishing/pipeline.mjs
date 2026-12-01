@@ -35,11 +35,11 @@ export async function refreshBriefSources(brief, now) {
  * prove the article builds and passes the gate; the first draft it accepts is
  * returned. Returns null when nothing qualifies: a missed day beats a weak article.
  */
-export async function draftArticle(db, run, { now = Date.now(), illustrate, drawMascot, stage, log = console.log } = {}) {
+export async function draftArticle(db, run, { now = Date.now(), illustrate, drawMascot, stage, curated = null, log = console.log } = {}) {
   const corpus = listPublished();
   const registry = loadRegistry();
   const briefs = await planCandidates(run, {
-    sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now,
+    sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now, curated,
   });
   log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, template, titleStyle }) => ({ title, format, template, titleStyle })) }));
   for (const brief of briefs) {
@@ -53,6 +53,7 @@ export async function draftArticle(db, run, { now = Date.now(), illustrate, draw
       onRejection: ({ stage: step, attempt, feedback }) => log(JSON.stringify({ stage: step, attempt, rejected: feedback })),
     });
     if (!artifact) continue;
+    artifact.origin = curated ? 'curated' : 'automatic';
     try {
       await stage(artifact);
       if (artifact.format === 'news') db.setEventTime(artifact.eventId, current.eventAt);

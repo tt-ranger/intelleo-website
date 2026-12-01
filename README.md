@@ -30,6 +30,16 @@ and the override is recorded on the run and in the PR. Edited articles show
 "Reviewed and edited by …" (`reviewedBy` in frontmatter). A desktop notice
 (`notify-send`) says when a draft is ready.
 
+The desk's **Sources** tab separates choosing material from writing it. Browse
+the scored source pool by story, paste a URL to add (fetched, filed under its
+story and scored), choose a lead and two to five supporting sources, and add
+editor's notes (angle, reader, emphasis; guidance only, never a source of
+facts). **Queue** the brief for the next 09:00 draft, or **Generate now** to
+draft it straight into the review window. A curated draft replaces an
+automatic one waiting for the same slot, or else takes the next free day. The
+planner still enforces the source rules (a primary source, two publishers, a
+primary lead for news) and explains a refusal on the brief.
+
 The steps:
 
 1. resolves any article PR left open by an earlier run (merged and live, or closed);

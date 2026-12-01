@@ -267,3 +267,55 @@ test('preview rebuilds a pending draft without requiring a verdict, and leaves t
   store.updateRun(run.id, { status: 'published' });
   await assert.rejects(publisher.previewRun(run.id), /not a draft in the review window/);
 });
+
+// ---- Curated briefs from the desk ----
+test('the 09:00 draft uses a queued brief, skips the source refresh, and records the run on the brief', async () => {
+  const { store, calls, publisher } = windowFixture({ now: morning });
+  let passed;
+  publisher.pipeline.draftArticle = async (_db, _run, options) => {
+    passed = options.curated;
+    const draft = { ...verifiedArtifact(), origin: 'curated' };
+    await options.stage(draft);
+    return draft;
+  };
+  const id = store.addBrief({ leadUrl: 'https://a.example/1', sourceUrls: ['https://b.example/2', 'https://c.example/3'], notes: 'Lead with cost.', format: 'analysis' });
+  const outcome = await publisher.draftDaily();
+  assert.equal(outcome.brief, id);
+  assert.deepEqual(passed, { leadUrl: 'https://a.example/1', sourceUrls: ['https://b.example/2', 'https://c.example/3'], notes: 'Lead with cost.', format: 'analysis' });
+  assert.ok(!calls.includes('refreshSources'));
+  assert.equal(store.getBrief(id).status, 'drafted');
+  assert.equal(store.getBrief(id).run_id, outcome.article.run);
+  assert.equal(store.getRun(outcome.article.run).origin, 'curated');
+});
+
+test("a curated draft replaces an automatic one waiting for the slot, and otherwise takes the next free day", async () => {
+  const { store, publisher, snapshots } = windowFixture({ now: morning });
+  await publisher.draftDaily();
+  const [automatic] = store.pendingRuns();
+  const curatedDraft = async (_db, _run, options) => { const draft = { ...verifiedArtifact('curated-pick-for-the-day'), origin: 'curated' }; await options.stage(draft); return draft; };
+  publisher.pipeline.draftArticle = curatedDraft;
+  const first = store.addBrief({ leadUrl: 'a', sourceUrls: ['b', 'c'], status: 'generating' });
+  const replaced = await publisher.draftDaily({ briefId: first });
+  assert.equal(replaced.day, '2026-11-24');
+  assert.equal(store.getRun(automatic.id).status, 'nixed');
+  assert.match(store.getRun(automatic.id).reason, /Replaced by the editor/);
+  assert.deepEqual(snapshots.at(-1), ['drop', automatic.id]);
+
+  // Today now holds a curated draft, so the next pick goes to tomorrow.
+  const second = store.addBrief({ leadUrl: 'd', sourceUrls: ['e', 'f'], status: 'generating' });
+  publisher.pipeline.draftArticle = async (_db, _run, options) => { const draft = { ...verifiedArtifact('second-curated-pick-here'), origin: 'curated' }; await options.stage(draft); return draft; };
+  const next = await publisher.draftDaily({ briefId: second });
+  assert.equal(next.day, '2026-11-25');
+  assert.equal(next.article.publishAt, '2026-11-25T09:00:00.000Z');
+  await assert.rejects(publisher.draftDaily({ briefId: second }), /not waiting to be drafted/);
+});
+
+test('a curated brief that cannot be drafted is marked failed with the reason', async () => {
+  const { store, publisher } = windowFixture({ now: morning });
+  publisher.pipeline.draftArticle = async () => { throw new Error('The planner could not make a sound brief from this selection: no primary source was included.'); };
+  const id = store.addBrief({ leadUrl: 'a', sourceUrls: ['b', 'c'], status: 'generating' });
+  await assert.rejects(publisher.draftDaily({ briefId: id }), /no primary source/);
+  assert.equal(store.getBrief(id).status, 'failed');
+  assert.match(store.getBrief(id).reason, /no primary source/);
+  assert.equal(store.succeededToday('2026-11-24', 'article'), false, 'the day stays free for the automatic draft');
+});

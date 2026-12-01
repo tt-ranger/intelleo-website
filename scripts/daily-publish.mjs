@@ -2,7 +2,7 @@
 /**
  * Daily editorial run, from this workstation.
  *
- *   npm run publish:daily -- draft [--force]   09:00: draft today's article into the review window
+ *   npm run publish:daily -- draft [--brief <id>] [--force]   09:00: draft the next article into the review window
  *   npm run publish:daily -- publish           14:30: publish due drafts nobody nixed or paused
  *   npm run publish:daily -- preview <run-id>  rebuild a draft's preview after an edit in the desk
  *   npm run publish:daily [-- --dry-run | --no-push | --force]   one shot: draft and publish now
@@ -84,25 +84,63 @@ export class DailyPublisher {
     this.day = editorialDay(now);
   }
 
-  /** 09:00: drafts the article for the next publish slot and holds it in the review window. */
-  async draftDaily({ force = false } = {}) {
+  /**
+   * The publish slot for a new draft. An automatic draft takes the next slot only if it is free. A curated draft
+   * (the editor's pick) may replace an automatic draft still waiting there, or else takes the next free day.
+   */
+  chooseSlot(curated) {
+    const first = publishSlot(this.now);
+    for (let offset = 0; offset < (curated ? 7 : 1); offset++) {
+      const publishAt = first + offset * DAY_MS;
+      const holders = this.store.dayHolders(editorialDay(publishAt));
+      if (!holders.length) return { publishAt, replace: [] };
+      const replaceable = holders.every((run) => ['pending', 'paused'].includes(run.status) && run.origin !== 'curated');
+      if (curated && replaceable) return { publishAt, replace: holders };
+    }
+    return null;
+  }
+
+  /** 09:00 (or the desk's "Generate now"): drafts the next article and holds it in the review window. */
+  async draftDaily({ force = false, briefId = null } = {}) {
     this.mode = { dryRun: false, noPush: false };
     await this.checkOpenRuns();
     this.store.expirePaused(this.now);
-    const publishAt = publishSlot(this.now);
-    const day = editorialDay(publishAt);
-    const outcome = { day };
-    if (!force && this.store.succeededToday(day, 'article')) {
-      this.log(JSON.stringify({ day, article: 'already drafted or published' }));
+    const brief = briefId ? this.store.getBrief(briefId) : this.store.nextQueuedBrief();
+    if (briefId && (!brief || !['queued', 'generating'].includes(brief.status))) throw new Error(`Brief ${briefId} is not waiting to be drafted.`);
+    const slot = force ? { publishAt: publishSlot(this.now), replace: [] } : this.chooseSlot(Boolean(brief));
+    const outcome = { day: slot ? editorialDay(slot.publishAt) : null, ...(brief && { brief: brief.id }) };
+    if (!slot) {
+      this.log(JSON.stringify({ article: 'already drafted or published', day: editorialDay(publishSlot(this.now)) }));
+      if (brief) this.store.updateBrief(brief.id, { status: 'queued', reason: 'No free slot in the next 7 days; still queued.' });
       return outcome;
     }
+    const curated = brief && { leadUrl: brief.lead_url, sourceUrls: brief.source_urls, notes: brief.notes, format: brief.format };
     this.prepareCheckout();
-    outcome.article = await this.attempt('article', async () => {
-      await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
-      return this.pipeline.draftArticle(this.store, this.run, {
-        now: this.now, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, stage: (artifact) => this.stage(artifact),
-      });
-    }, { day, finish: (id, _kind, artifact) => this.hold(id, artifact, publishAt) });
+    try {
+      outcome.article = await this.attempt('article', async () => {
+        // The editor already chose from the pool; refreshing it would only cost time.
+        if (!curated) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
+        return this.pipeline.draftArticle(this.store, this.run, {
+          now: this.now, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
+          stage: (artifact) => this.stage(artifact),
+        });
+      }, { day: outcome.day, finish: (id, _kind, artifact) => this.hold(id, artifact, slot.publishAt) });
+    } catch (error) {
+      if (brief) this.store.updateBrief(brief.id, { status: 'failed', reason: error.message });
+      throw error;
+    }
+    if (brief) {
+      const drafted = outcome.article.status === 'pending';
+      this.store.updateBrief(brief.id, drafted
+        ? { status: 'drafted', runId: outcome.article.run }
+        : { status: 'failed', reason: outcome.article.reason });
+      if (drafted) {
+        for (const run of slot.replace) {
+          this.store.updateRun(run.id, { status: 'nixed', reason: 'Replaced by the editor\'s curated draft.' });
+          this.unsnapshot(run.id);
+        }
+      }
+    }
     outcome.spentUsd = (this.store.spentMicros(this.day) / 1e6).toFixed(4);
     this.log(JSON.stringify({ summary: outcome }));
     return outcome;
@@ -405,6 +443,9 @@ async function main() {
   const command = ['draft', 'publish', 'preview'].includes(args[0]) ? args.shift() : 'once';
   const id = command === 'preview' ? Number(args.shift()) : null;
   if (command === 'preview' && !Number.isInteger(id)) throw new Error('Usage: publish:daily preview <run-id>');
+  const briefAt = args.indexOf('--brief');
+  const briefId = briefAt >= 0 ? Number(args.splice(briefAt, 2)[1]) : null;
+  if (briefAt >= 0 && (command !== 'draft' || !Number.isInteger(briefId))) throw new Error('Usage: publish:daily draft --brief <id>');
   const flags = new Set(args);
   const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [] }[command];
   const unknown = [...flags].filter((flag) => !allowed.includes(flag));
@@ -414,7 +455,7 @@ async function main() {
   try {
     const run = modelClient(store);
     const publisher = new DailyPublisher({ store, run, illustrate: illustrationClient(store, run), drawMascot: mascotClient(store, run) });
-    if (command === 'draft') await publisher.draftDaily({ force: flags.has('--force') });
+    if (command === 'draft') await publisher.draftDaily({ force: flags.has('--force'), briefId });
     else if (command === 'publish') await publisher.publishDue();
     else if (command === 'preview') await publisher.previewRun(id);
     else await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });

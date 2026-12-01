@@ -4,9 +4,12 @@
  *
  *   npm run desk     then open http://127.0.0.1:4400
  *
- * Lists drafts waiting to publish (09:00 draft, 14:30 publish) and lets the
- * editor preview, nix, pause, resume or edit them. Doing nothing is fine: an
- * untouched draft publishes on schedule. Listens on 127.0.0.1 only; every
+ * Drafts: lists drafts waiting to publish (09:00 draft, 14:30 publish) and
+ * lets the editor preview, nix, pause, resume or edit them. Doing nothing is
+ * fine: an untouched draft publishes on schedule.
+ * Sources: browse the scored source pool, add a URL, choose a lead and
+ * supporting sources, write notes, then queue the brief for 09:00 or
+ * generate the draft now. Curation is optional; uncurated days run as before. Listens on 127.0.0.1 only; every
  * change needs the token embedded in the page, so other sites cannot post to it.
  */
 import { createServer } from 'node:http';
@@ -19,6 +22,8 @@ import { listPublished, loadRegistry, parseArticleText } from './lib/articles.mj
 import { editorialHome, openStore } from './publishing/store.mjs';
 import { modelClient } from './publishing/models.mjs';
 import { reviewEdit, overrideFactCheck } from './publishing/review.mjs';
+import { scoredSources, scoreSources } from './publishing/editorial.mjs';
+import { fetchPublisher, groupEvent } from './publishing/sources.mjs';
 import { deskPage } from './desk-page.mjs';
 
 export const DESK_PORT = 4400;
@@ -39,6 +44,56 @@ function summary(run, home) {
     override: run.draft?.override ?? null, reviewedBy: article?.data.reviewedBy ?? null,
     hasPreview: existsSync(join(home, 'pending', String(run.id), 'site', 'index.html')),
   };
+}
+
+const FORMATS = [null, 'news', 'analysis', 'explainer'];
+
+/** The scored pool grouped by story (event), newest first, as the Sources page shows it. */
+export function sourceGroups(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const group = groups.get(row.event_id) ?? { event: row.event_id, sources: [] };
+    group.sources.push({
+      url: row.url, title: row.title, publisher: row.publisher, date: row.published_at, type: row.source_type,
+      qualifies: Boolean(row.verdict?.qualifies), scores: row.verdict?.scores ?? {}, evergreen: Boolean(row.verdict?.evergreen),
+      syndicated: Boolean(row.verdict?.syndicated), rationale: row.verdict?.rationale ?? '', excerpts: row.excerpts.slice(0, 4),
+    });
+    groups.set(row.event_id, group);
+  }
+  return [...groups.values()]
+    .map((group) => ({ ...group, latest: group.sources.map(({ date }) => date).sort().at(-1), qualifies: group.sources.some(({ qualifies }) => qualifies) }))
+    .sort((a, b) => String(b.latest).localeCompare(String(a.latest)));
+}
+
+/** The same rules the planner enforces, checked before a brief is saved so the editor gets an answer at once. */
+export function checkSelection(rows, { leadUrl, sourceUrls = [], notes = '', format = null }) {
+  const problems = [];
+  const urls = [...new Set([leadUrl, ...sourceUrls].filter(Boolean))];
+  const chosen = urls.map((url) => rows.find((row) => row.url === url));
+  if (!leadUrl) problems.push('Choose a lead source.');
+  if (chosen.some((row) => !row)) problems.push('A chosen source is no longer in the scored pool; reload.');
+  if (urls.length < 3 || urls.length > 6) problems.push(`Choose three to six sources (now ${urls.length}).`);
+  const found = chosen.filter(Boolean);
+  if (found.length && !found.some(({ source_type: type }) => type === 'primary')) problems.push('Include at least one primary source.');
+  if (new Set(found.map(({ publisher }) => publisher.toLowerCase())).size < 2) problems.push('Use at least two different publishers.');
+  if (format === 'news' && rows.find((row) => row.url === leadUrl)?.source_type !== 'primary') problems.push('News needs a primary source as the lead.');
+  if (!FORMATS.includes(format)) problems.push('Unknown format.');
+  if (notes.length > 2000) problems.push('Keep the notes under 2,000 characters.');
+  return { problems, sourceUrls: urls.filter((url) => url !== leadUrl) };
+}
+
+/** Fetches a URL the editor pasted, files it under its story, and scores it. */
+export async function addSourceUrl(store, run, { url, primary = false }, now = Date.now()) {
+  const source = await fetchPublisher({ url, primary }, now);
+  if (!source) throw Object.assign(new Error('That page could not be fetched as an article (blocked by robots.txt, not HTML, or unreachable).'), { status: 422 });
+  const events = store.recentEvents(now);
+  const previous = store.sourceEventId(source.url);
+  const event = events.find(({ id }) => id === previous) ?? groupEvent(source, events);
+  store.saveSource(source, event, now);
+  await scoreSources(store, run, { urls: [source.url] });
+  const row = scoredSources(store).find((candidate) => candidate.url === source.url);
+  if (!row) throw Object.assign(new Error('The page was saved but has no usable date or text, so it cannot be used as a source.'), { status: 422 });
+  return row;
 }
 
 /** Serves `root` as a static site, refusing paths that leave it. */
@@ -77,6 +132,7 @@ export function launcherJob(args, { repo = process.cwd() } = {}) {
 export function createDesk({
   store, home = editorialHome(), token = randomBytes(16).toString('hex'), run = null,
   review = reviewEdit, job = launcherJob, context = () => ({ corpus: listPublished(), registry: loadRegistry(), now: Date.now() }),
+  pool = () => scoredSources(store), addSource = (body) => addSourceUrl(store, run, body),
   deskPort = DESK_PORT, previewPort = PREVIEW_PORT,
 }) {
   const state = { preview: null, jobs: new Map() };
@@ -136,6 +192,30 @@ export function createDesk({
         const waiting = store.pendingRuns();
         const recent = store.recentRuns(12).filter(({ status, kind }) => kind === 'article' && !['pending', 'paused'].includes(status));
         return json(response, 200, { drafts: waiting.map((r) => summary(r, home)), recent: recent.map((r) => summary(r, home)), jobs: Object.fromEntries(state.jobs) });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/sources') {
+        return json(response, 200, { groups: sourceGroups(pool()), briefs: store.recentBriefs(10), jobs: Object.fromEntries(state.jobs) });
+      }
+      if (request.method === 'POST' && (['/api/sources', '/api/briefs'].includes(url.pathname) || /^\/api\/briefs\/\d+\/discard$/.test(url.pathname))) {
+        if (request.headers['x-desk-token'] !== token) return json(response, 403, { error: 'Missing or wrong desk token; reload the page.' });
+        const body = await readJson(request);
+        if (url.pathname === '/api/sources') {
+          if (typeof body.url !== 'string' || !/^https?:\/\//.test(body.url)) return json(response, 400, { error: 'Paste a full http(s) URL.' });
+          const row = await addSource({ url: body.url.trim(), primary: Boolean(body.primary) });
+          return json(response, 200, { ok: true, source: { url: row.url, title: row.title, qualifies: Boolean(row.verdict?.qualifies) } });
+        }
+        if (url.pathname === '/api/briefs') {
+          const format = body.format || null;
+          const { problems, sourceUrls } = checkSelection(pool(), { ...body, format });
+          if (problems.length) return json(response, 400, { error: problems.join(' ') });
+          const id = store.addBrief({ leadUrl: body.leadUrl, sourceUrls, notes: String(body.notes ?? '').trim(), format, status: body.generate ? 'generating' : 'queued' });
+          if (body.generate) startJob(`brief-${id}`, ['draft', '--brief', String(id)]);
+          return json(response, 200, { ok: true, id });
+        }
+        const id = Number(url.pathname.split('/')[3]);
+        if (store.getBrief(id)?.status !== 'queued') return json(response, 409, { error: 'Only a queued brief can be discarded.' });
+        store.updateBrief(id, { status: 'discarded' });
+        return json(response, 200, { ok: true });
       }
       const markdown = url.pathname.match(/^\/api\/drafts\/(\d+)\/markdown$/);
       if (request.method === 'GET' && markdown) return send(response, 200, draftRun(Number(markdown[1])).draft.markdown);
