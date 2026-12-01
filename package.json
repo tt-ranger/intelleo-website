@@ -12,10 +12,10 @@
     "plan": "node scripts/topic-planner.mjs",
     "stats": "node scripts/content-stats.mjs",
     "test:gate": "node --test scripts/__tests__/*.test.mjs",
-    "review": "node --env-file-if-exists=.env scripts/publisher.mjs review",
+    "review": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs review",
     "ci": "bash scripts/ci-local.sh",
-    "publisher": "node --env-file-if-exists=.env scripts/publisher.mjs",
-    "publish:daily": "node --env-file-if-exists=.env scripts/daily-publish.mjs"
+    "publisher": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs",
+    "publish:daily": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/daily-publish.mjs"
   },
   "dependencies": {
     "@astrojs/partytown": "^2.1.4",

@@ -39,7 +39,7 @@ fi
   fi
   cd "$WORKTREE"
   status=0
-  EDITORIAL_HOME="$HOME_DIR" node --env-file-if-exists="$REPO/.env" scripts/daily-publish.mjs "$@" || status=$?
+  EDITORIAL_HOME="$HOME_DIR" node --disable-warning=ExperimentalWarning --env-file-if-exists="$REPO/.env" scripts/daily-publish.mjs "$@" || status=$?
   echo "=== $(date -Is) finished with status $status"
   exit "$status"
 } >>"$LOG" 2>&1
