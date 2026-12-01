@@ -5,16 +5,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SHAPE_NAMES } from '../publishing/shapes.mjs';
+import { LEGACY_SHAPE_NAMES, TEMPLATE_NAMES } from '../publishing/templates.mjs';
+import { TITLE_STYLE_NAMES } from '../publishing/headers.mjs';
+import { INFOBOX_TYPES } from '../publishing/infoboxes.mjs';
+import { INFOBOX_LABELS } from '../../src/plugins/remark-infoboxes.mjs';
 
 const read = (path) => readFileSync(path, 'utf8');
 const quoted = (text) => [...text.matchAll(/'([a-z-]+)'/g)].map(([, value]) => value);
 
-test('article shapes match across the pipeline, content schema and CMS', () => {
-  const schema = read('src/content/config.ts').match(/shape: z\.enum\(\[([\s\S]*?)\]\)/)[1];
-  const cms = read('src/pages/admin/config.yml.ts').match(/const ARTICLE_SHAPES = \[([^\]]*)\]/)[1];
-  assert.deepEqual(quoted(schema), SHAPE_NAMES);
-  assert.deepEqual(quoted(cms), SHAPE_NAMES);
+test('templates, shapes, title styles and box types match across the pipeline, content schema and CMS', () => {
+  const config = read('src/content/config.ts');
+  const cms = read('src/pages/admin/config.yml.ts');
+  const list = (text, pattern) => quoted(text.match(pattern)[1]);
+  assert.deepEqual(list(config, /shape: z\.enum\(\[([\s\S]*?)\]\)/), LEGACY_SHAPE_NAMES);
+  assert.deepEqual(list(cms, /const ARTICLE_SHAPES = \[([^\]]*)\]/), LEGACY_SHAPE_NAMES);
+  assert.deepEqual(list(config, /template: z\.enum\(\[([^\]]*)\]\)/), TEMPLATE_NAMES);
+  assert.deepEqual(list(cms, /const ARTICLE_TEMPLATES = \[([^\]]*)\]/), TEMPLATE_NAMES);
+  assert.deepEqual(list(config, /headerStyle: z\.enum\(\[([^\]]*)\]\)/), TITLE_STYLE_NAMES);
+  assert.deepEqual(list(cms, /const TITLE_STYLES = \[([^\]]*)\]/), TITLE_STYLE_NAMES);
+  const boxTypes = (text) => [...text.match(/type: z\.enum\(\[([^\]]*)\]\)/)[1].matchAll(/'([A-Za-z]+)'/g)].map(([, v]) => v);
+  assert.deepEqual(boxTypes(config), INFOBOX_TYPES);
+  assert.deepEqual([...cms.match(/const INFOBOX_TYPES = \[([^\]]*)\]/)[1].matchAll(/'([A-Za-z]+)'/g)].map(([, v]) => v), INFOBOX_TYPES);
+  assert.deepEqual(Object.keys(INFOBOX_LABELS), INFOBOX_TYPES);
 });
 
 test('cluster labels in the pipeline match the site', () => {

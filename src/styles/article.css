@@ -133,3 +133,56 @@
   margin-top: 0.35rem;
   font-size: 0.875rem;
 }
+
+/* ---------- kicker (line above the title) ---------- */
+.kicker{font-family:var(--mono);font-size:13px;letter-spacing:.06em;color:var(--copper-bright);display:block;margin:6px 0 12px}
+
+/* ---------- info boxes (rendered from frontmatter by src/plugins/remark-infoboxes.mjs) ---------- */
+.infobox{
+  /* Warm paper: light cards that stand apart from the dark page, so skimmers land on them. */
+  --ib-bg:#F4EDE1;--ib-text:#1B1712;--ib-muted:#5E554A;--ib-accent:#B4622A;--ib-line:#E2D6C4;--ib-tile:#EADFCD;
+  background:var(--ib-bg);color:var(--ib-text);border:1px solid var(--ib-line);border-top:3px solid var(--ib-accent);
+  border-radius:10px;padding:20px 24px;margin:30px 0}
+.infobox .ib-k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--ib-accent);display:block;margin-bottom:12px}
+.prose .infobox ul,.prose .infobox ol{margin:0;padding:0;list-style:none}
+.prose .infobox li{margin:0;padding:7px 0;font-size:15.5px;line-height:1.55;border-top:1px solid var(--ib-line)}
+.prose .infobox li:first-child{border-top:0;padding-top:0}
+.infobox strong{color:var(--ib-text)}
+.ib-steps strong{display:block;margin-bottom:2px}
+.infobox .ib-src{font-family:var(--mono);font-size:11.5px;color:var(--ib-muted);text-decoration:none;white-space:nowrap}
+.infobox .ib-src::before{content:"↗ "}
+.infobox .ib-src:hover{color:var(--ib-accent)}
+
+.ib-tldr li,.ib-callout li{padding-left:18px!important;position:relative}
+.ib-tldr li::before,.ib-callout li::before{content:"";position:absolute;left:0;top:15px;width:7px;height:7px;border-radius:50%;background:var(--ib-accent)}
+.ib-tldr li:first-child::before,.ib-callout li:first-child::before{top:8px}
+
+.prose .ib-steps ol{counter-reset:step}
+.ib-steps li{counter-increment:step;display:grid;grid-template-columns:30px 1fr;gap:10px;align-items:start}
+.ib-steps li::before{content:counter(step);font-family:var(--mono);font-size:13px;font-weight:600;width:24px;height:24px;
+  border-radius:50%;border:1.5px solid var(--ib-accent);color:var(--ib-accent);display:grid;place-items:center;margin-top:1px}
+
+.ib-checklist li{display:grid;grid-template-columns:26px 1fr;gap:8px}
+.ib-checklist li::before{content:"";width:15px;height:15px;border:1.5px solid var(--ib-accent);border-radius:3px;margin-top:4px}
+
+.prose .ib-metrics ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.prose .ib-metrics li{border:0;padding:14px 16px;background:var(--ib-tile);border-radius:8px;display:flex;flex-direction:column;gap:6px}
+.ib-metrics .ib-value{font-family:var(--display);font-size:30px;font-weight:600;line-height:1;color:var(--ib-accent)}
+.ib-metrics .ib-label{font-size:14px;color:var(--ib-muted);line-height:1.45}
+
+.ib-mythPairs li{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.ib-mythPairs .ib-myth{color:var(--ib-muted)}
+.ib-mythPairs s{text-decoration-color:color-mix(in srgb,var(--ib-accent) 60%,transparent)}
+.ib-mythPairs .ib-tag{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--ib-accent);margin-bottom:4px}
+
+.ib-verdict li{display:grid;grid-template-columns:minmax(120px,40%) 1fr;gap:16px}
+.ib-verdict .ib-when{color:var(--ib-muted)}
+.ib-verdict .ib-pick{font-weight:600}
+
+@media(max-width:640px){
+  .infobox{padding:18px 18px}
+  .ib-mythPairs li,.ib-verdict li{grid-template-columns:1fr;gap:6px}
+}
+

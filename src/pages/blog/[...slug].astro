@@ -99,6 +99,7 @@ if (data.faq.length > 0) {
         <a href={`/topics/${data.cluster}`}>{cluster.label}</a>
       </nav>
 
+      {data.kicker && <span class="kicker">{data.kicker}</span>}
       <h1>{data.title}</h1>
 
       <div class="article-meta">

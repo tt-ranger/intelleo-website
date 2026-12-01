@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { FIGURE_KINDS, renderFigure, renderTitleCard, validateFigures, withUnits, wrap } from '../publishing/figures.mjs';
 import { placeFigures, digestOf } from '../publishing/article.mjs';
-import { availableShapes, recentShapes, SHAPES } from '../publishing/shapes.mjs';
+import { TEMPLATES, availableTemplates, fitTemplate, recentTemplates } from '../publishing/templates.mjs';
+import { chooseKickerStyle, chooseTitleStyle, headerProblems } from '../publishing/headers.mjs';
 import { illustrationClient, illustrationPrompt, toHero } from '../publishing/illustration.mjs';
 import { modelClient, MODELS, object, boolean } from '../publishing/models.mjs';
 
@@ -92,14 +93,36 @@ test('the digest covers every figure image', () => {
   assert.notEqual(digestOf(artifact), digestOf({ ...artifact, figures: [] }));
 });
 
-test('recently used shapes are avoided unless a format would be left without one', () => {
-  const at = (shape, day) => ({ data: { shape, publishDate: `2026-11-${day}` } });
-  const corpus = [at('comparison', 20), at('playbook', 22), at('decision-guide', 21), at('how-it-works', 10), { data: { publishDate: '2026-11-23' } }];
-  assert.deepEqual(recentShapes(corpus), ['playbook', 'decision-guide', 'comparison']);
-  const shapes = availableShapes(['analysis'], recentShapes(corpus));
-  assert.ok(!shapes.includes('comparison') && !shapes.includes('decision-guide'));
-  assert.ok(shapes.every((name) => SHAPES[name].formats.includes('analysis')));
-  assert.deepEqual(availableShapes(['news'], ['what-changed']), ['what-changed']);
+test('recent templates are avoided unless a format would be left without one; older shapes count as their template', () => {
+  const at = (data, day) => ({ data: { ...data, publishDate: `2026-11-${day}` } });
+  const corpus = [at({ shape: 'comparison' }, 20), at({ template: 'playbook' }, 22), at({ shape: 'myth-vs-evidence' }, 21),
+    at({ template: 'teardown' }, 10), { data: { publishDate: '2026-11-23' } }];
+  assert.deepEqual(recentTemplates(corpus), ['playbook', 'mythbuster', 'scorecard']);
+  assert.deepEqual(availableTemplates(['explainer'], recentTemplates(corpus)), ['teardown']);
+  // Every analysis template was used recently, so none is excluded rather than leaving analysis with nothing.
+  assert.deepEqual(availableTemplates(['analysis', 'explainer'], recentTemplates(corpus)), ['teardown', 'scorecard', 'mythbuster', 'playbook']);
+  assert.ok(availableTemplates(['analysis'], recentTemplates(corpus)).every((name) => TEMPLATES[name].formats.includes('analysis')));
+  assert.deepEqual(availableTemplates(['news'], ['dispatch']), ['dispatch']);
+});
+
+test('a scorecard without three quoted numbers falls back to a template with no data quota', () => {
+  assert.equal(fitTemplate('scorecard', 'analysis', 3), 'scorecard');
+  assert.equal(fitTemplate('scorecard', 'analysis', 2), 'playbook');
+  assert.equal(fitTemplate('scorecard', 'explainer', 0), 'teardown');
+  assert.equal(fitTemplate('dispatch', 'analysis', 9), 'playbook');
+});
+
+test('title styles suit the template and skip the last three used; kickers rotate daily', () => {
+  const at = (headerStyle, day) => ({ data: { headerStyle, publishDate: `2026-11-${day}` } });
+  const corpus = [at('versus', 20), at('equation', 21), at('question', 22)];
+  const day = Date.parse('2026-11-24T09:00:00Z');
+  assert.equal(chooseTitleStyle('scorecard', corpus, day), 'contrarian');
+  assert.ok(TEMPLATES.playbook.titleStyles.includes(chooseTitleStyle('playbook', corpus, day)));
+  const kickers = new Set([0, 1, 2].map((offset) => chooseKickerStyle(day + offset * 86_400_000)));
+  assert.equal(kickers.size, 3);
+  assert.deepEqual(headerProblems('A fine article title', 'For the teams on call'), []);
+  assert.equal(headerProblems('Short', 'Same').length, 2);
+  assert.equal(headerProblems('A fine article title', 'a fine article title').length, 1);
 });
 
 test('illustration prompts forbid text, people and brands', () => {

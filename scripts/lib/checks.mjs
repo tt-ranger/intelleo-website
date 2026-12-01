@@ -6,6 +6,7 @@
  * level: 'error' blocks publication, 'warn' is advisory.
  */
 import { wordCount, editorialDay } from './articles.mjs';
+import { TEMPLATES } from '../publishing/templates.mjs';
 
 const err = (code, message) => ({ level: 'error', code, message });
 const warn = (code, message) => ({ level: 'warn', code, message });
@@ -24,7 +25,9 @@ function prose(body) {
 
 export function checkSubstance(article) {
   const n = wordCount(article.body);
-  const minimum = article.data.format === 'news' ? 500 : MIN_WORDS;
+  // Templated articles carry boxes and figures, so their prose floor is the template's.
+  const template = TEMPLATES[article.data.template];
+  const minimum = template ? template.words[0] : article.data.format === 'news' ? 500 : MIN_WORDS;
   return n < minimum
     ? [err('thin-content', `${n} words; minimum is ${minimum}.`)]
     : [];
@@ -62,9 +65,39 @@ export function checkQuestionHeadings(article) {
   if (h2s.length < 2) return [err('too-few-sections', `${h2s.length} H2 sections; need at least 2.`)];
   const questions = h2s.filter((h) => h.trim().endsWith('?'));
   const ratio = questions.length / h2s.length;
+  // Templates set their own section style (steps, criteria), so question headings are advisory there.
+  const level = article.data.template ? warn : err;
   return ratio < 0.5
-    ? [err('headings-not-questions', `${questions.length}/${h2s.length} H2s are questions; need at least half. Question headings match how people query engines.`)]
+    ? [level('headings-not-questions', `${questions.length}/${h2s.length} H2s are questions; need at least half. Question headings match how people query engines.`)]
     : [];
+}
+
+const BOX_MARKER = /^\{\{box-(\d+)\}\}$/gm;
+const itemWords = (value = '') => value.trim().split(/\s+/).filter(Boolean).length;
+
+/** Templated articles must carry their required boxes, each placed exactly once and short enough to scan. */
+export function checkTemplateIntegrity(article) {
+  const out = [];
+  const boxes = article.data.infoboxes ?? [];
+  const markers = [...prose(article.body).matchAll(BOX_MARKER)].map(([, n]) => Number(n));
+  const expected = boxes.map((_, index) => index + 1);
+  if (markers.length !== expected.length || expected.some((n) => !markers.includes(n))) {
+    out.push(err('infobox-markers', `Place each of the ${boxes.length} info boxes exactly once with {{box-N}}; found ${markers.length} markers.`));
+  }
+  const template = TEMPLATES[article.data.template];
+  if (template) {
+    const missing = template.boxes.required.filter((type) => !boxes.some((box) => box.type === type));
+    if (missing.length) out.push(err('infobox-missing', `The ${article.data.template} template needs ${missing.join(', ')} boxes.`));
+  }
+  boxes.forEach((box, index) => box.items.forEach((item) => {
+    if (itemWords(item.text) > 14 || itemWords(item.label) > 8) {
+      out.push(err('infobox-wordy', `Info box ${index + 1} has an item over 14 words (or a label over 8).`));
+    }
+    if (box.type === 'metrics' && (!item.value || !item.source)) {
+      out.push(err('infobox-unsourced', `Info box ${index + 1}: each metric needs a value and a source.`));
+    }
+  }));
+  return out;
 }
 
 export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = [], published = [] } = {}) {
@@ -233,6 +266,7 @@ export function runPureChecks(article, ctx) {
     ...checkSources(article),
     ...checkAnswerFirst(article),
     ...checkQuestionHeadings(article),
+    ...checkTemplateIntegrity(article),
     ...checkInternalLinks(article, ctx),
     ...checkNewsFreshness(article, { maxAgeDays: ctx.registry.balance.newsHookMaxAgeDays, asOf: ctx.asOf }),
     ...checkSubjectCap(article, ctx),

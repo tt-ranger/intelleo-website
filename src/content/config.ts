@@ -73,10 +73,26 @@ const blog = defineCollection({
       originalData: z.boolean().default(false),
       draft: z.boolean().default(false),
       format: z.enum(['news', 'analysis', 'explainer']).optional(),
-      // Structural template, recorded so the planner can vary it. Mirrors SHAPES in scripts/publishing/shapes.mjs.
+      // Older articles' structure; superseded by `template`. Mirrors LEGACY_SHAPES in scripts/publishing/templates.mjs.
       shape: z.enum([
         'what-changed', 'comparison', 'decision-guide', 'myth-vs-evidence', 'playbook', 'how-it-works', 'field-guide',
       ]).optional(),
+      // Template the article was written to (supersedes `shape`). Mirrors TEMPLATES in scripts/publishing/templates.mjs.
+      template: z.enum(['dispatch', 'teardown', 'scorecard', 'mythbuster', 'playbook']).optional(),
+      // Title style, and a short line above the title. Mirrors scripts/publishing/headers.mjs.
+      headerStyle: z.enum(['casual', 'contrarian', 'versus', 'equation', 'question']).optional(),
+      kicker: z.string().min(8).max(60).optional(),
+      // Scannable boxes placed in the body with {{box-N}} markers; see src/plugins/remark-infoboxes.mjs.
+      infoboxes: z.array(z.object({
+        type: z.enum(['tldr', 'metrics', 'steps', 'mythPairs', 'verdict', 'checklist', 'callout']),
+        title: z.string().max(40).optional(),
+        items: z.array(z.object({
+          label: z.string().max(80).optional(),
+          text: z.string().min(2).max(140),
+          value: z.string().max(24).optional(),
+          source: z.string().url().optional(),
+        })).min(1).max(8),
+      })).max(4).default([]),
       automated: z.boolean().default(false),
       eventId: z.string().min(1).optional(),
       hero: z.object({

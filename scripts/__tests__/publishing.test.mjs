@@ -120,24 +120,37 @@ const brief = {
   title: 'How does the new test guide work?', format: 'news', reader: 'ML practitioners',
   cluster: 'ml', subject: 'model-evaluation', eventId: 'idevent12345678', lead, sources,
   eventAt: '2026-11-24T07:00:00Z', dateEvidence: lead.excerpts[0],
-  angle: 'Explain the reproduction protocol.', shape: 'what-changed',
+  angle: 'Explain the reproduction protocol.', template: 'dispatch', titleStyle: 'casual', kickerStyle: 'plain', dossier: [],
 };
 const claims = sources.map(({ id, excerpts }) => ({ claim: excerpts[0], consequential: false, evidence: [{ sourceId: id, excerpt: excerpts[0] }] }));
 const paragraphs = 'Set up an evaluation workspace with a controlled test corpus, then record configuration details near the experiment. ';
 const copy = {
   title: 'How does the new test guide work?',
+  kicker: 'For teams that rerun evaluations',
   description: 'The new guide outlines a reproducible approach for scoring model responses and documenting evaluation inputs.',
   answer: 'Start with the same reference examples and keep the measurement configuration fixed. Record the settings alongside the output so a second reviewer can reproduce the run.',
-  body: `## What changed in the guide?\n\n${paragraphs.repeat(23)}\n\nSee the [guide](${sources[0].url}) and [reproduction](${sources[1].url}).\n\n{{figure-1}}\n\n## How should teams reproduce results?\n\n${paragraphs.repeat(23)}\n\nRead the [measurement notes](${sources[2].url}) and our [ML topic hub](/topics/ml).`,
+  body: `## What changed in the guide?\n\n${paragraphs.repeat(23)}\n\nSee the [guide](${sources[0].url}) and [reproduction](${sources[1].url}).\n\n## How should teams reproduce results?\n\n${paragraphs.repeat(23)}\n\nRead the [measurement notes](${sources[2].url}) and our [ML topic hub](/topics/ml).`,
   tags: ['evaluation'], claims,
+  illustration: { concept: 'Two parallel beams of light aligned against a fixed reference grid.' },
+};
+const unsourced = { value: '', sourceId: -1, excerpt: '' };
+const visuals = {
+  infoboxes: [{
+    type: 'tldr', title: '', placement: 0,
+    items: [
+      { label: '', text: 'Fix the reference examples before comparing runs.', ...unsourced },
+      { label: '', text: 'Record the configuration next to every output.', ...unsourced },
+    ],
+  }],
   figures: [{
-    kind: 'flow', title: 'Evaluation workflow', units: '', columns: [], axes: { x: '', y: '' },
+    kind: 'flow', title: 'Evaluation workflow', units: '', columns: [], axes: { x: '', y: '' }, placement: 1,
     caption: 'Fix the reference examples first, then record the configuration with every run.',
     alt: 'Two steps for setting up and documenting an evaluation workflow.',
     items: ['Set up the reference', 'Record configuration'].map((label) => ({ label, detail: '', cells: [], value: 0, sourceId: -1, excerpt: '' })),
   }],
-  illustration: { concept: 'Two parallel beams of light aligned against a fixed reference grid.' },
 };
+const passed = { pass: true, blockers: [] };
+const blocked = (issue, target) => ({ pass: false, blockers: [{ issue, target }] });
 const goodEditorial = { scores: { answersQuestion: 4, substance: 3, originality: 3, clarity: 4 }, issues: [] };
 
 test('news freshness uses the event and enforces format-specific length', () => {
@@ -160,25 +173,32 @@ test('verified inline evidence is required and drafts cannot add hidden HTML', (
   assert.throws(() => verifyEvidence({ ...copy, claims: unsupported }, sources), /independent corroboration/);
 });
 
-test('Sol writes, Terra fact-checks and edits, and a failed fact-check forces a new draft', async () => {
+test('Sol writes, Terra designs boxes and figures, fact-checks and edits; a prose blocker forces a new draft', async () => {
   const calls = [];
   let checked = 0;
   const run = async ({ model, name }) => {
     calls.push([model, name]);
     if (name === 'write_article') return copy;
-    if (name === 'fact_check') return ++checked === 1 ? { pass: false, blockers: ['Verify the chronology.'] } : { pass: true, blockers: [] };
+    if (name === 'design_visuals') return visuals;
+    if (name === 'fact_check') return ++checked === 1 ? blocked('Verify the chronology.', 'prose') : passed;
     assert.equal(name, 'editorial_review');
     return goodEditorial;
   };
   const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
   assert.deepEqual(calls, [
-    [MODELS.sol, 'write_article'], [MODELS.terra, 'fact_check'],
-    [MODELS.sol, 'write_article'], [MODELS.terra, 'fact_check'], [MODELS.terra, 'editorial_review'],
+    [MODELS.sol, 'write_article'], [MODELS.terra, 'design_visuals'], [MODELS.terra, 'fact_check'],
+    [MODELS.sol, 'write_article'], [MODELS.terra, 'design_visuals'], [MODELS.terra, 'fact_check'], [MODELS.terra, 'editorial_review'],
   ]);
   const checkedArticle = parseArticleText(artifact.markdown, artifact.slug);
   assert.equal(checkedArticle.data.author, 'Intelleo Editorial');
   assert.equal(artifactPaths(artifact).length, 3);
-  assert.equal(checkedArticle.data.shape, 'what-changed');
+  assert.equal(checkedArticle.data.template, 'dispatch');
+  assert.equal(checkedArticle.data.headerStyle, 'casual');
+  assert.equal(checkedArticle.data.kicker, 'For teams that rerun evaluations');
+  assert.deepEqual(checkedArticle.data.infoboxes.map(({ type }) => type), ['tldr']);
+  // The lead box sits before the first section; the figure follows the first section's opening paragraph.
+  assert.ok(checkedArticle.body.indexOf('{{box-1}}') < checkedArticle.body.indexOf('## What changed'));
+  assert.ok(checkedArticle.body.indexOf('## What changed') < checkedArticle.body.indexOf('figure-1.webp'));
   assert.match(checkedArticle.body, /!\[Two steps[^\]]*\]\(\/images\/editorial\/[a-z0-9-]+-figure-1\.webp\)\n\n\*Figure 1: Fix the reference/);
   assert.equal(checkedArticle.data.hero.credit, 'Title card by Intelleo Editorial.');
   assert.throws(() => artifactPaths({ ...artifact, figures: [{ ...artifact.figures[0], image: 'dGFtcGVy' }] }), /intact/);
@@ -203,8 +223,8 @@ test('Sol writes, Terra fact-checks and edits, and a failed fact-check forces a 
 test('the hero illustration is generated once, only after a draft passes every check', async () => {
   let checked = 0;
   const illustrated = [];
-  const run = async ({ name }) => name === 'write_article' ? copy
-    : name === 'fact_check' ? (++checked === 1 ? { pass: false, blockers: ['Fix the date.'] } : { pass: true, blockers: [] })
+  const run = async ({ name }) => name === 'write_article' ? copy : name === 'design_visuals' ? visuals
+    : name === 'fact_check' ? (++checked === 1 ? blocked('Fix the date.', 'prose') : passed)
       : goodEditorial;
   const image = await sharp({ create: { width: 1200, height: 630, channels: 3, background: '#123456' } }).webp().toBuffer();
   const illustrate = async (concept) => { illustrated.push(concept); return { image, model: 'recraft/recraft-v4.1-flash' }; };
@@ -217,7 +237,49 @@ test('the hero illustration is generated once, only after a draft passes every c
   assert.doesNotThrow(() => artifactPaths(artifact));
 
   const fallback = await produceDraft(async ({ name }) => name === 'write_article' ? copy
-    : name === 'fact_check' ? { pass: true, blockers: [] } : goodEditorial,
+    : name === 'design_visuals' ? visuals : name === 'fact_check' ? passed : goodEditorial,
   brief, { corpus: [], registry: loadRegistry(), now, illustrate: async () => null });
   assert.equal(parseArticleText(fallback.markdown, fallback.slug).data.hero.credit, 'Title card by Intelleo Editorial.');
+});
+
+test('a blocker only in the boxes or figures re-runs the architect, not the writer', async () => {
+  const calls = [];
+  let checked = 0;
+  const run = async ({ name, data }) => {
+    calls.push(name);
+    if (name === 'write_article') return copy;
+    if (name === 'design_visuals') {
+      if (calls.filter((call) => call === 'design_visuals').length === 2) assert.deepEqual(data.feedback, ['The tldr overstates the guide.']);
+      return visuals;
+    }
+    if (name === 'fact_check') return ++checked === 1 ? blocked('The tldr overstates the guide.', 'visuals') : passed;
+    return goodEditorial;
+  };
+  assert.ok(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }));
+  assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'design_visuals', 'fact_check', 'editorial_review']);
+});
+
+test('invalid boxes go back to the architect with the reason, and three failed rounds give no article', async () => {
+  const feedback = [];
+  const run = async ({ name, data }) => {
+    if (name === 'write_article') return copy;
+    if (name === 'design_visuals') {
+      feedback.push(data.feedback);
+      return { ...visuals, infoboxes: [] };
+    }
+    assert.fail(`No ${name} call is expected for invalid boxes.`);
+  };
+  assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
+  assert.equal(feedback.length, 3);
+  assert.match(feedback[1][0], /requires these info boxes: tldr/);
+});
+
+test('a title or kicker outside the limits goes back to the writer', async () => {
+  const names = [];
+  const run = async ({ name }) => {
+    names.push(name);
+    return name === 'write_article' ? { ...copy, kicker: 'Short' } : assert.fail('The draft should not pass.');
+  };
+  assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
+  assert.deepEqual(names, ['write_article', 'write_article', 'write_article']);
 });
