@@ -123,7 +123,7 @@ function illustrationHarness({ responses, checks }) {
     return responses.shift()();
   };
   const client = illustrationClient(null, run, {
-    env: { OPEN_ROUTER_API_KEY: 'k' }, fetchImpl, log: () => {},
+    env: { ILLUSTRATION_PROVIDER: 'openrouter', OPEN_ROUTER_API_KEY: 'k' }, fetchImpl, log: () => {},
     reserve: async () => `r${calls.length}`, settle: async (_db, id, micros) => settled.push([id, micros]),
   });
   return { client, settled, calls };
@@ -162,30 +162,36 @@ test('a provider error keeps the full reservation and falls back', async () => {
 test('illustrations are off without a key, when disabled, or out of budget', async () => {
   const quiet = { log: () => {} };
   assert.equal(illustrationClient(null, null, { env: {}, ...quiet }), null);
+  assert.equal(illustrationClient(null, null, { env: { GPT_IMAGE_API_KEY: 'k' }, ...quiet }), null);
+  // The image model is billed to its own key; the text key is never used for it.
+  assert.equal(illustrationClient(null, null, { env: { LITELLM_URL: 'https://gateway.example.com', LITELLM_KEY: 'k' }, ...quiet }), null);
   assert.equal(illustrationClient(null, null, { env: { ILLUSTRATION_PROVIDER: 'none', OPEN_ROUTER_API_KEY: 'k' } }), null);
   assert.throws(() => illustrationClient(null, null, { env: { ILLUSTRATION_PROVIDER: 'other' } }), /Unknown/);
   const broke = illustrationClient(null, null, {
-    env: { OPEN_ROUTER_API_KEY: 'k' }, ...quiet, reserve: async () => null,
+    env: { LITELLM_URL: 'https://gateway.example.com', GPT_IMAGE_API_KEY: 'k' }, ...quiet, reserve: async () => null,
     fetchImpl: async () => assert.fail('no budget, no request'),
   });
   assert.equal(await broke('Abstract geometric planes in teal and copper.'), null);
 });
 
-test('the gateway provider uses its images endpoint and header-reported cost', async () => {
+test('by default the gateway serves MAI-Image-2.7-Flash with the image key and header-reported cost', async () => {
   const calls = [];
   const settled = [];
   const client = illustrationClient(null, async () => clean, {
-    env: { ILLUSTRATION_PROVIDER: 'litellm', LITELLM_URL: 'https://gateway.example.com/v1', LITELLM_KEY: 'k' },
+    env: { LITELLM_URL: 'https://gateway.example.com/v1', LITELLM_KEY: 'text-key', GPT_IMAGE_API_KEY: 'image-key' },
     log: () => {}, reserve: async () => 'r', settle: async (_db, _id, micros) => settled.push(micros),
-    fetchImpl: async (url) => {
-      calls.push(url);
+    fetchImpl: async (url, options) => {
+      calls.push({ url, auth: options.headers.authorization, body: JSON.parse(options.body) });
       return new Response(JSON.stringify({ data: [{ b64_json: (await png()).toString('base64') }] }),
-        { headers: { 'x-litellm-response-cost': '0.067' } });
+        { headers: { 'x-litellm-response-cost': '0.010164' } });
     },
   });
-  assert.ok(await client('Abstract geometric planes in teal and copper.'));
-  assert.deepEqual(calls, ['https://gateway.example.com/v1/images/generations']);
-  assert.deepEqual(settled, [67000]);
+  const result = await client('Abstract geometric planes in teal and copper.');
+  assert.equal(result.model, 'MAI-Image-2.7-Flash');
+  assert.equal(calls[0].url, 'https://gateway.example.com/v1/images/generations');
+  assert.equal(calls[0].auth, 'Bearer image-key');
+  assert.deepEqual([calls[0].body.model, calls[0].body.size, calls[0].body.aspect_ratio], ['MAI-Image-2.7-Flash', '1344x768', undefined]);
+  assert.deepEqual(settled, [10164]);
 });
 
 test('toHero crops any aspect ratio to the hero size', async () => {

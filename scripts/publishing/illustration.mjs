@@ -9,17 +9,24 @@ import { reserveModel, settleModel } from './store.mjs';
 import { MODELS, object, boolean } from './models.mjs';
 
 const PROVIDERS = {
-  openrouter: { url: () => 'https://openrouter.ai/api/v1/images', key: (env) => env.OPEN_ROUTER_API_KEY, model: 'recraft/recraft-v4.1-flash' },
+  // Default: the LiteLLM gateway. Image models require their own key, GPT_IMAGE_API_KEY.
   litellm: {
     url: (env) => {
       const endpoint = new URL(env.LITELLM_URL);
       endpoint.pathname = `${endpoint.pathname.replace(/\/$/, '').replace(/\/v1$/, '')}/v1/images/generations`;
       return endpoint.href;
     },
-    key: (env) => env.LITELLM_KEY, model: 'gemini-3.1-flash-image',
+    key: (env) => (env.LITELLM_URL ? env.GPT_IMAGE_API_KEY : undefined),
+    model: 'MAI-Image-2.7-Flash',
+    params: { size: '1344x768' },
+  },
+  openrouter: {
+    url: () => 'https://openrouter.ai/api/v1/images', key: (env) => env.OPEN_ROUTER_API_KEY,
+    model: 'recraft/recraft-v4.1-flash', params: { aspect_ratio: '16:9', usage: { include: true } },
   },
 };
-// Reserved before each call and settled to the reported cost. Covers the dearest models tried ($0.13).
+// Reserved before each call and settled to the reported cost. MAI-Image-2.7-Flash costs about $0.01;
+// this covers the dearest models tried ($0.13).
 const MAX_IMAGE_MICROS = 150000;
 const ATTEMPTS = 2;
 const MAX_BYTES = 300000;
@@ -63,13 +70,13 @@ export async function toHero(raw) {
 export function illustrationClient(db, run, {
   env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, log = console.log,
 } = {}) {
-  const name = env.ILLUSTRATION_PROVIDER ?? 'openrouter';
+  const name = env.ILLUSTRATION_PROVIDER || 'litellm';
   if (name === 'none') return null;
   const provider = PROVIDERS[name];
   if (!provider) throw new Error(`Unknown ILLUSTRATION_PROVIDER "${name}".`);
   const key = provider.key(env);
   if (!key) {
-    log(JSON.stringify({ illustration: 'disabled', reason: `${name} key is not set` }));
+    log(JSON.stringify({ illustration: 'disabled', reason: `${name === 'litellm' ? 'LITELLM_URL or GPT_IMAGE_API_KEY' : `${name} key`} is not set` }));
     return null;
   }
   const model = env.ILLUSTRATION_MODEL || provider.model;
@@ -82,7 +89,7 @@ export function illustrationClient(db, run, {
       const response = await fetchImpl(provider.url(env), {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model, prompt: illustrationPrompt(concept), n: 1, aspect_ratio: '16:9', usage: { include: true } }),
+        body: JSON.stringify({ model, prompt: illustrationPrompt(concept), n: 1, ...provider.params }),
       });
       const body = await response.json().catch(() => ({}));
       const reported = Number(body.usage?.cost ?? response.headers.get('x-litellm-response-cost'));
