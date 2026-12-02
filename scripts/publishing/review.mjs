@@ -19,6 +19,46 @@ export function markReviewed(markdown, editor = EDITOR) {
   return `${front.replace(/\n?$/, '\n')}reviewedBy: ${editor}${markdown.slice(end)}`;
 }
 
+/** Sets (or, with null, removes) a top-level frontmatter field. */
+export function setFrontmatter(markdown, key, value) {
+  const end = markdown.indexOf('\n---', 4);
+  if (!markdown.startsWith('---\n') || end < 0) throw new Error('The article must start with its frontmatter.');
+  const front = markdown.slice(0, end).replace(new RegExp(`^${key}: .*(\\n[ \\t]+.*)*\\n?`, 'm'), '').replace(/\n$/, '');
+  return `${front}${value === null ? '' : `\n${key}: ${value}`}${markdown.slice(end)}`;
+}
+
+/**
+ * Re-checks an edit to a published article. The structure must pass; an automated article is credited to the editor,
+ * and when its evidence is on file (the run that published it) the fact-check runs again. Hand-written articles have
+ * no evidence on file, so only the structural checks apply. Returns `{ markdown, facts }`, where facts is null when
+ * no fact-check ran.
+ */
+export async function reviewPublishedEdit(run, { slug, current, markdown, evidence = null }, {
+  corpus, registry, now = Date.now(), editor = EDITOR, factCheck = verifyFactually,
+}) {
+  const before = parseArticleText(current, `${slug}.md`);
+  let text = setFrontmatter(markdown.replace(/\r\n/g, '\n'), 'updatedDate', new Date(now).toISOString());
+  if (before.data.automated) text = markReviewed(text, editor);
+  let article;
+  try {
+    article = parseArticleText(text, `${slug}.md`);
+  } catch (error) {
+    throw new Error(`The frontmatter could not be read: ${error.message}`);
+  }
+  if (article.data.hero?.src !== before.data.hero?.src) throw new Error('Keep the hero image path; images cannot be changed in the desk.');
+  if (Boolean(article.data.draft) !== Boolean(before.data.draft)) throw new Error('Use Unpublish or Resume to change whether the article is live.');
+  const context = articleContext(corpus.filter((entry) => entry.slug !== slug), registry, now);
+  const errors = runPureChecks(article, context).filter(({ level }) => level === 'error');
+  if (errors.length) throw new Error(errors.map(({ message }) => message).join(' '));
+  if (!evidence?.brief) return { markdown: text, facts: null };
+  const { data, body } = article;
+  const facts = await factCheck(run, {
+    title: data.title, kicker: data.kicker, description: data.description, answer: data.answer, body,
+    infoboxes: data.infoboxes, figures: evidence.figures ?? [], claims: evidence.claims ?? [],
+  }, evidence.brief);
+  return { markdown: text, facts };
+}
+
 /**
  * Re-checks an edited draft. Returns `{ artifact, facts }`: the artifact
  * carries the new Markdown, digest and fact-check verdict, and is ready to

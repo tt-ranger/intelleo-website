@@ -5,6 +5,7 @@
  *   npm run publish:daily -- draft [--brief <id>] [--force]   09:00: draft the next article into the review window
  *   npm run publish:daily -- publish           14:30: publish due drafts nobody nixed or paused
  *   npm run publish:daily -- preview <run-id>  rebuild a draft's preview after an edit in the desk
+ *   npm run publish:daily -- apply <run-id>    ship a desk change to a published article (edit, unpublish, republish)
  *   npm run publish:daily [-- --dry-run | --no-push | --force]   one shot: draft and publish now
  *
  * A draft waits in the review window (see scripts/desk.mjs) until its publish
@@ -17,6 +18,7 @@
  *   --force    run even if today's article is already open or live
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,6 +31,7 @@ import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
 import { redateArtifact } from './publishing/article.mjs';
 import { findCorrection } from './publishing/corrections.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
+import { setFrontmatter } from './publishing/review.mjs';
 
 const MINUTE = 60_000;
 const DAY_MS = 86_400_000;
@@ -70,7 +73,25 @@ export function acquireLock(path) {
 }
 
 export const branchName = (day, slug, kind = 'article') =>
-  `editorial/${day}-${kind === 'correction' ? 'correction-' : ''}${slug}`.slice(0, 120);
+  `editorial/${day}-${kind === 'article' ? '' : `${kind}-`}${slug}`.slice(0, 120);
+
+export const contentHash = (text) => createHash('sha256').update(text).digest('hex');
+const CHANGE_LABELS = { edit: 'Edit', unpublish: 'Unpublish', republish: 'Republish' };
+
+/**
+ * The new text of a published article for a desk change. An edit must start from the text the editor opened
+ * (`base`), so it never overwrites a newer change on main; unpublishing sets `draft: true`, which takes the page
+ * off the site but keeps the file so it can be republished.
+ */
+export function changedArticle(current, { action, markdown, base }) {
+  if (action === 'edit') {
+    if (base !== contentHash(current)) throw new Error('The article changed on main after you opened it; reopen it in the desk and edit again.');
+    return markdown;
+  }
+  if (action === 'unpublish') return setFrontmatter(current, 'draft', 'true');
+  if (action === 'republish') return setFrontmatter(current, 'draft', null);
+  throw new Error(`Unknown change ${action}.`);
+}
 
 export class DailyPublisher {
   constructor({
@@ -219,6 +240,33 @@ export class DailyPublisher {
     this.log(JSON.stringify({ preview: 'rebuilt', run: id }));
   }
 
+  /** Ships a change the editor made to a published article in the desk, as its own PR with auto-merge. */
+  async applyChange(id) {
+    this.mode = { dryRun: false, noPush: false };
+    const run = this.store.getRun(id);
+    if (run?.kind !== 'change' || run.status !== 'queued') throw new Error(`Run ${id} is not a queued change.`);
+    this.store.updateRun(id, { status: 'running' });
+    let markdown;
+    try {
+      this.prepareCheckout();
+      const path = `src/content/blog/${run.slug}.md`;
+      if (!existsSync(path)) throw new Error(`There is no article ${run.slug} on main.`);
+      const current = readFileSync(path, 'utf8');
+      markdown = changedArticle(current, run.draft);
+      if (markdown === current) throw new Error('Nothing to change: the article on main already reads this way.');
+      writeFileSync(path, markdown);
+      this.validate([path]);
+      this.files = [path];
+    } catch (error) {
+      this.discardChanges();
+      this.store.updateRun(id, { status: 'failed', reason: error.message });
+      throw error;
+    }
+    const outcome = await this.ship(id, 'change', { ...run.draft, markdown });
+    this.log(JSON.stringify({ change: run.draft.action, slug: run.slug, ...outcome }));
+    return outcome;
+  }
+
   async publishDaily({ dryRun = false, noPush = false, force = false } = {}) {
     this.mode = { dryRun, noPush };
     const outcome = { day: this.day };
@@ -318,17 +366,22 @@ export class DailyPublisher {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, Buffer.from(encoded, 'base64'));
     }
+    this.validate(files.map(([path]) => path));
+    this.files = files.map(([path]) => path);
+  }
+
+  /** Runs the gate on the article (the first path) and builds the site; restores the files if either fails. */
+  validate(paths) {
     try {
-      this.sh(process.execPath, ['scripts/quality-gate.mjs', files[0][0]], { timeout: 3 * MINUTE });
+      this.sh(process.execPath, ['scripts/quality-gate.mjs', paths[0]], { timeout: 3 * MINUTE });
       this.sh('npm', ['run', 'build'], { timeout: 5 * MINUTE });
     } catch (error) {
-      for (const [path] of files) {
+      for (const path of paths) {
         try { this.git('checkout', '--quiet', 'HEAD', '--', path); } catch { rmSync(path, { force: true }); }
       }
       const detail = `${error.stdout ?? ''}${error.stderr ?? ''}`.split('\n').filter(Boolean).slice(-8).join(' | ');
       throw new Error(`The article failed the quality gate or build. ${detail}`.trim());
     }
-    this.files = files.map(([path]) => path);
   }
 
   // Publishing -----------------------------------------------------------
@@ -345,7 +398,8 @@ export class DailyPublisher {
     try {
       this.git('checkout', '--quiet', '-b', branch);
       this.git('add', '--', ...this.files);
-      this.git('commit', '--quiet', '-m', `${kind === 'correction' ? 'content: correct' : 'content: publish'} ${artifact.slug}`);
+      const verb = kind === 'change' ? `content: ${artifact.action}` : kind === 'correction' ? 'content: correct' : 'content: publish';
+      this.git('commit', '--quiet', '-m', `${verb} ${artifact.slug}`);
       this.store.updateRun(id, { branch });
       if (this.mode.noPush) {
         this.git('checkout', '--quiet', this.origin);
@@ -356,7 +410,8 @@ export class DailyPublisher {
       this.git('push', '--quiet', '-u', 'origin', branch);
       pushed = true;
       const url = this.sh('gh', ['pr', 'create', '--base', 'main', '--head', branch,
-        '--title', `${kind === 'correction' ? 'Correction' : 'Article'}: ${title}`, '--body', this.prBody(artifact)]);
+        '--title', `${kind === 'change' ? CHANGE_LABELS[artifact.action] : kind === 'correction' ? 'Correction' : 'Article'}: ${title}`,
+        '--body', kind === 'change' ? this.changeBody(artifact) : this.prBody(artifact)]);
       const pr = Number(url.match(/\/pull\/(\d+)/)?.[1]);
       if (!pr) throw new Error(`Could not read the PR number from: ${url}`);
       this.store.updateRun(id, { status: 'opened', pr });
@@ -393,6 +448,20 @@ export class DailyPublisher {
     ].join('\n');
   }
 
+  changeBody(change) {
+    return [
+      `${CHANGE_LABELS[change.action]} requested by ${change.by ?? 'the editor'} in the editor's desk.`,
+      '',
+      ...(change.action === 'edit' ? [change.facts
+        ? `- Fact-check of the edited text: ${change.facts.pass ? 'passed' : `objected; published anyway: ${change.note}`}`
+        : '- No evidence on file for this article, so only the quality gate checked the edit.'] : []),
+      ...(change.action === 'unpublish' ? ['- Sets `draft: true`: the page leaves the site, the file stays so it can be republished.'] : []),
+      ...(change.note && change.action !== 'edit' ? [`- Note: ${change.note}`] : []),
+      '',
+      'Auto-merge is on: GitHub merges this once `content-quality` passes.',
+    ].join('\n');
+  }
+
   prState(pr) {
     return JSON.parse(this.sh('gh', ['pr', 'view', String(pr), '--json', 'state,mergedAt']));
   }
@@ -406,6 +475,8 @@ export class DailyPublisher {
       state = this.prState(run.pr);
     }
     if (state.state !== 'MERGED') return this.settle(run, state);
+    // A change is done once merged; the live check is written for new articles.
+    if (run.kind === 'change') return this.settle(run, state, true);
     const liveDeadline = Date.now() + this.waits.live;
     while (!(await this.live(run.draft))) {
       if (Date.now() >= liveDeadline) return { status: 'opened', pr: run.pr, slug: run.slug, note: 'merged; not live yet' };
@@ -416,9 +487,10 @@ export class DailyPublisher {
 
   settle(run, state, live = false) {
     if (live) {
-      this.store.updateRun(run.id, { status: 'published', reason: null });
-      this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: 'published', slug: run.slug, pr: run.pr }));
-      return { status: 'published', pr: run.pr, slug: run.slug };
+      const status = run.kind === 'change' ? 'applied' : 'published';
+      this.store.updateRun(run.id, { status, reason: null });
+      this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: status, slug: run.slug, pr: run.pr }));
+      return { status, pr: run.pr, slug: run.slug };
     }
     if (state.state === 'CLOSED') {
       this.store.updateRun(run.id, { status: 'failed', reason: 'The PR was closed without merging (check content-quality).' });
@@ -432,7 +504,7 @@ export class DailyPublisher {
   async checkOpenRuns() {
     for (const run of this.store.openRuns()) {
       const state = this.prState(run.pr);
-      if (state.state === 'MERGED') this.settle(run, state, await this.live(run.draft));
+      if (state.state === 'MERGED') this.settle(run, state, run.kind === 'change' || await this.live(run.draft));
       else this.settle(run, state);
     }
   }
@@ -440,14 +512,14 @@ export class DailyPublisher {
 
 async function main() {
   const args = process.argv.slice(2);
-  const command = ['draft', 'publish', 'preview'].includes(args[0]) ? args.shift() : 'once';
-  const id = command === 'preview' ? Number(args.shift()) : null;
-  if (command === 'preview' && !Number.isInteger(id)) throw new Error('Usage: publish:daily preview <run-id>');
+  const command = ['draft', 'publish', 'preview', 'apply'].includes(args[0]) ? args.shift() : 'once';
+  const id = ['preview', 'apply'].includes(command) ? Number(args.shift()) : null;
+  if (['preview', 'apply'].includes(command) && !Number.isInteger(id)) throw new Error(`Usage: publish:daily ${command} <run-id>`);
   const briefAt = args.indexOf('--brief');
   const briefId = briefAt >= 0 ? Number(args.splice(briefAt, 2)[1]) : null;
   if (briefAt >= 0 && (command !== 'draft' || !Number.isInteger(briefId))) throw new Error('Usage: publish:daily draft --brief <id>');
   const flags = new Set(args);
-  const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [] }[command];
+  const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [], apply: [] }[command];
   const unknown = [...flags].filter((flag) => !allowed.includes(flag));
   if (unknown.length) throw new Error(`Unknown option ${unknown.join(', ')} for ${command}.`);
   const release = acquireLock(join(editorialHome(), 'run.lock'));
@@ -458,6 +530,7 @@ async function main() {
     if (command === 'draft') await publisher.draftDaily({ force: flags.has('--force'), briefId });
     else if (command === 'publish') await publisher.publishDue();
     else if (command === 'preview') await publisher.previewRun(id);
+    else if (command === 'apply') await publisher.applyChange(id);
     else await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });
   } finally {
     store.close();

@@ -4,24 +4,27 @@
  *
  *   npm run desk     then open http://127.0.0.1:4400
  *
- * Drafts: lists drafts waiting to publish (09:00 draft, 14:30 publish) and
- * lets the editor preview, nix, pause, resume or edit them. Doing nothing is
- * fine: an untouched draft publishes on schedule.
+ * Articles: one paginated table of drafts waiting to publish (09:00 draft,
+ * 14:30 publish) and every article on main. Drafts can be previewed, nixed,
+ * paused, resumed or edited; doing nothing is fine, an untouched draft
+ * publishes on schedule. Published articles can be edited or unpublished, and
+ * unpublished ones resumed: each change ships as its own PR with auto-merge.
  * Sources: browse the scored source pool, add a URL, choose a lead and
  * supporting sources, write notes, then queue the brief for 09:00 or
  * generate the draft now. Curation is optional; uncurated days run as before. Listens on 127.0.0.1 only; every
  * change needs the token embedded in the page, so other sites cannot post to it.
  */
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
+import { editorialDay, listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
 import { modelClient } from './publishing/models.mjs';
-import { reviewEdit, overrideFactCheck } from './publishing/review.mjs';
+import { EDITOR, reviewEdit, reviewPublishedEdit, overrideFactCheck } from './publishing/review.mjs';
+import { contentHash } from './daily-publish.mjs';
 import { scoredSources, scoreSources } from './publishing/editorial.mjs';
 import { fetchPublisher, groupEvent } from './publishing/sources.mjs';
 import { deskPage } from './desk-page.mjs';
@@ -47,6 +50,70 @@ function summary(run, home) {
 }
 
 const FORMATS = [null, 'news', 'analysis', 'explainer'];
+const SITE_URL = 'https://www.intelleo.in';
+const SLUG = /^[a-z0-9][a-z0-9-]{2,100}$/;
+
+/**
+ * The articles on origin/main, read with git so the list matches the live site even when this checkout is behind.
+ * Fetches at most once a minute, in the background; parsing is cached per tree.
+ */
+export function gitCatalog({ repo = process.cwd(), ref = 'origin/main', dir = 'src/content/blog' } = {}) {
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  let cache = { tree: null, articles: [] };
+  let fetchedAt = 0;
+  return {
+    list() {
+      if (Date.now() - fetchedAt > 60_000) {
+        fetchedAt = Date.now();
+        spawn('git', ['-C', repo, 'fetch', '--quiet', 'origin', 'main'], { stdio: 'ignore' }).on('error', () => {});
+      }
+      const tree = git('rev-parse', `${ref}:${dir}`).trim();
+      if (tree !== cache.tree) {
+        const names = git('ls-tree', '--name-only', tree).split('\n').filter((name) => name.endsWith('.md'));
+        cache = { tree, articles: names.map((name) => parseArticleText(git('show', `${tree}:${name}`), name)) };
+      }
+      return cache.articles;
+    },
+    markdown(slug) {
+      if (!SLUG.test(slug)) throw Object.assign(new Error('Unknown article.'), { status: 404 });
+      try {
+        return git('show', `${ref}:${dir}/${slug}.md`);
+      } catch {
+        throw Object.assign(new Error('That article is not on main.'), { status: 404 });
+      }
+    },
+  };
+}
+
+const iso = (value) => (value ? new Date(value).toISOString() : null);
+
+/**
+ * Every row of the desk's table: drafts in the review window first (soonest first), then articles on main and
+ * closed drafts, newest first. A change waiting to merge is attached to its article.
+ */
+export function deskRows({ store, catalog, home }) {
+  const changes = new Map();
+  for (const run of store.recentRuns(400)) if (run.kind === 'change' && !changes.has(run.slug)) changes.set(run.slug, run);
+  // The latest change to an article, while it is on its way or if it failed; a merged change needs no mention.
+  const lastChange = (slug) => {
+    const run = changes.get(slug);
+    if (!run || run.status === 'applied') return null;
+    return { id: run.id, action: run.draft?.action, status: run.status, pr: run.pr, reason: run.status === 'failed' ? run.reason : null };
+  };
+  const drafts = store.pendingRuns().map((run) => ({ type: 'draft', ...summary(run, home), date: run.publish_at }));
+  const articles = catalog.list().map(({ slug, data }) => ({
+    type: 'article', slug, status: data.draft ? 'unpublished' : 'published', title: data.title, kicker: data.kicker ?? null,
+    template: data.template ?? data.shape ?? data.format ?? null, origin: data.automated ? 'automated' : 'hand-written',
+    date: iso(data.publishDate), updated: iso(data.updatedDate), reviewedBy: data.reviewedBy ?? null,
+    url: `${SITE_URL}/blog/${slug}`, change: lastChange(slug), blockers: [],
+  }));
+  const onMain = new Set(articles.map(({ slug }) => slug));
+  const closed = store.recentRuns(200)
+    .filter(({ kind, status, slug }) => kind === 'article' && ['nixed', 'failed', 'opened'].includes(status) && slug && !onMain.has(slug))
+    .map((run) => ({ type: 'draft', ...summary(run, home), date: run.publish_at ?? run.updated_at }));
+  const newest = (a, b) => String(b.date).localeCompare(String(a.date));
+  return [...drafts, ...[...articles, ...closed].sort(newest)];
+}
 
 /** The scored pool grouped by story (event), newest first, as the Sources page shows it. */
 export function sourceGroups(rows) {
@@ -131,7 +198,7 @@ export function launcherJob(args, { repo = process.cwd() } = {}) {
 
 export function createDesk({
   store, home = editorialHome(), token = randomBytes(16).toString('hex'), run = null,
-  review = reviewEdit, job = launcherJob, context = () => ({ corpus: listPublished(), registry: loadRegistry(), now: Date.now() }),
+  review = reviewEdit, reviewPublished = reviewPublishedEdit, job = launcherJob, catalog = gitCatalog(), context = () => ({ corpus: listPublished(), registry: loadRegistry(), now: Date.now() }),
   pool = () => scoredSources(store), addSource = (body) => addSourceUrl(store, run, body),
   deskPort = DESK_PORT, previewPort = PREVIEW_PORT,
   // Network mode: also answer on this address (e.g. the LAN IP), but only with the access key.
@@ -206,6 +273,44 @@ export function createDesk({
     },
   };
 
+  /** Queues a change to a published article and starts the launcher job that ships it. */
+  function queueChange(slug, change) {
+    if (store.activeChanges().some((run) => run.slug === slug)) {
+      throw Object.assign(new Error('A change to this article is already on its way; wait for it to merge.'), { status: 409 });
+    }
+    const id = store.startRun(editorialDay(Date.now()), 'change');
+    store.updateRun(id, {
+      status: 'queued', slug, draft: { ...change, slug, by: EDITOR },
+      ...(change.action === 'edit' && { edited_by: EDITOR }), ...(change.note && { edit_note: change.note }),
+    });
+    startJob(`change-${id}`, ['apply', String(id)]);
+    return { id };
+  }
+
+  const articleActions = {
+    async edit(slug, body) {
+      if (typeof body.markdown !== 'string' || body.markdown.length < 200) throw Object.assign(new Error('Send the full article Markdown.'), { status: 400 });
+      const current = catalog.markdown(slug);
+      const evidence = store.articleRun(slug)?.draft?.evidence ?? null;
+      const { markdown, facts } = await reviewPublished(run, { slug, current, markdown: body.markdown, evidence }, context());
+      const reason = String(body.override ?? '').trim();
+      if (facts && !facts.pass && reason.length < 10) {
+        return { status: 409, body: { error: 'The fact-check objects to the edit. Fix it, or publish anyway with a reason.', blockers: facts.blockers } };
+      }
+      const note = facts && !facts.pass ? `Published over fact-check: ${reason}` : null;
+      return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note });
+    },
+    unpublish(slug, body) {
+      if (catalog.list().find((article) => article.slug === slug)?.data.draft) throw Object.assign(new Error('That article is already unpublished.'), { status: 409 });
+      catalog.markdown(slug);
+      return queueChange(slug, { action: 'unpublish', note: String(body.reason ?? '').trim().slice(0, 300) || null });
+    },
+    republish(slug) {
+      if (!catalog.list().find((article) => article.slug === slug)?.data.draft) throw Object.assign(new Error('That article is already live.'), { status: 409 });
+      return queueChange(slug, { action: 'republish' });
+    },
+  };
+
   const desk = createServer(async (request, response) => {
     try {
       if (!allowedHosts.has(request.headers.host)) return send(response, 421, 'Use http://127.0.0.1:4400');
@@ -216,6 +321,17 @@ export function createDesk({
         const waiting = store.pendingRuns();
         const recent = store.recentRuns(12).filter(({ status, kind }) => kind === 'article' && !['pending', 'paused'].includes(status));
         return json(response, 200, { drafts: waiting.map((r) => summary(r, home)), recent: recent.map((r) => summary(r, home)), jobs: Object.fromEntries(state.jobs) });
+      }
+      if (request.method === 'GET' && url.pathname === '/api/articles') {
+        return json(response, 200, { rows: deskRows({ store, catalog, home }), jobs: Object.fromEntries(state.jobs) });
+      }
+      const articleText = url.pathname.match(/^\/api\/articles\/([a-z0-9-]+)\/markdown$/);
+      if (request.method === 'GET' && articleText) return send(response, 200, catalog.markdown(articleText[1]));
+      const articleAction = url.pathname.match(/^\/api\/articles\/([a-z0-9-]+)\/(edit|unpublish|republish)$/);
+      if (request.method === 'POST' && articleAction) {
+        if (request.headers['x-desk-token'] !== token) return json(response, 403, { error: 'Missing or wrong desk token; reload the page.' });
+        const result = await articleActions[articleAction[2]](articleAction[1], await readJson(request));
+        return result.status ? json(response, result.status, result.body) : json(response, 200, { ok: true, ...result });
       }
       if (request.method === 'GET' && url.pathname === '/api/sources') {
         return json(response, 200, { groups: sourceGroups(pool()), briefs: store.recentBriefs(10), jobs: Object.fromEntries(state.jobs) });

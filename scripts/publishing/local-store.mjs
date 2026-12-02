@@ -269,6 +269,16 @@ export class EditorialStore {
     return this.db.prepare("select * from runs where status = 'opened' order by id").all().map(runRow);
   }
 
+  /** The run that published an article, for its evidence (sources, claims) when the article is edited later. */
+  articleRun(slug) {
+    return runRow(this.db.prepare("select * from runs where kind = 'article' and slug = ? and status in ('opened', 'published') order by id desc limit 1").get(slug));
+  }
+
+  /** Changes to published articles (edit, unpublish, republish) not yet merged, oldest first. */
+  activeChanges() {
+    return this.db.prepare("select * from runs where kind = 'change' and status in ('queued', 'running', 'opened') order by id").all().map(runRow);
+  }
+
   /** Recently published automated drafts, newest first, for the corrections check. */
   publishedDrafts(days = 30, now = Date.now()) {
     return this.db.prepare(`
