@@ -1,5 +1,5 @@
 /**
- * Intelleo the lion: the brand mascot on about one header in three.
+ * Intelleo the lion: the brand mascot on about every other header.
  *
  * Every mascot image is an edit of an approved reference image
  * (assets/character/intelleo/), so the character stays recognisable. A vision
@@ -48,7 +48,7 @@ export function loadBible() {
 }
 
 /** True on the days the mascot appears: one day in `every`, counted from the epoch, so the mix is steady. */
-export const mascotDay = (now = Date.now(), every = 3) => every > 0 && Math.floor(now / DAY) % every === 0;
+export const mascotDay = (now = Date.now(), every = 2) => every > 0 && Math.floor(now / DAY) % every === 0;
 
 function recent(corpus, field, count) {
   return [...corpus]
@@ -73,7 +73,7 @@ export function characterPrompt(bible, { pose, band }, concept, corrections = []
   return [
     `Keep this exact character: ${bible.anchors.filter((anchor) => !anchor.includes('t-shirt')).join(', ')}.`,
     `Replace the t-shirt graphic with ${band.shirtVisual}, printed only on his t-shirt and nowhere else, with no words or letters.`,
-    `New wide 16:9 scene: he is ${pose.scene}. The scene around him is a visual metaphor: ${concept.replace(/\s+/g, ' ').trim()}`,
+    `New wide 16:9 scene: he is ${pose.scene}. He plays the main person in this scene, and no other people appear: ${concept.replace(/\s+/g, ' ').trim()}`,
     'Any paper, card or screen in the scene is blank.',
     bible.style, bible.forbidden,
     ...(corrections.length ? [`Fix these problems from the previous attempt: ${corrections.join('; ')}.`] : []),
@@ -94,8 +94,9 @@ export async function inspectCharacterHero(run, reference, candidate, concept) {
     instructions: `The first image is the reference for Intelleo, a lion character. The second is a new illustration.
 Report: hasLion (the second image shows the same lion character); hasSpectacles (round copper-wire glasses);
 onePencil (exactly one pencil behind an ear, no extra pencils anywhere on him); shirtHasNoText (no letters, words, numbers or
-logos on his shirt); noStrayText (no legible or pseudo text, logos or brand marks anywhere); matchesTopic (the scene fits
-the described concept); consistencyScore from 0 to 5 for how recognisably it is the same character (face, mane, fur,
+logos on his shirt); noStrayText (no legible or pseudo text, logos or brand marks anywhere); matchesTopic (the setting
+and activity broadly fit the described concept, with the lion standing in for its people: other people being absent is
+expected, and his pose may differ); consistencyScore from 0 to 5 for how recognisably it is the same character (face, mane, fur,
 glasses, pendant, navy workshirt, chinos).`,
     data: { concept },
     images: [await preview(reference), await preview(candidate)],

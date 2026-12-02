@@ -49,7 +49,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       continue;
     }
     const artifact = await produceDraft(run, current, {
-      corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 3),
+      corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
       onRejection: ({ stage: step, attempt, feedback }) => log(JSON.stringify({ stage: step, attempt, rejected: feedback })),
     });
     if (!artifact) continue;

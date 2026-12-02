@@ -37,9 +37,10 @@ test('every shirt band is invented, unique and wordless on the shirt', () => {
   }
 });
 
-test('the mascot appears on one day in three, and never when disabled', () => {
+test('the mascot appears on every other day by default, and never when disabled', () => {
   const days = Array.from({ length: 30 }, (_, n) => mascotDay(n * 86_400_000));
-  assert.equal(days.filter(Boolean).length, 10);
+  assert.equal(days.filter(Boolean).length, 15);
+  assert.equal(Array.from({ length: 30 }, (_, n) => mascotDay(n * 86_400_000, 3)).filter(Boolean).length, 10);
   assert.equal(mascotDay(0, 0), false);
 });
 

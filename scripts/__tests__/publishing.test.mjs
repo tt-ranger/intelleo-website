@@ -234,8 +234,8 @@ test('the hero illustration is generated once, only after a draft passes every c
   const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, illustrate });
   assert.deepEqual(illustrated, [copy.illustration.concept]);
   const article = parseArticleText(artifact.markdown, artifact.slug);
-  assert.equal(article.data.hero.credit, 'Illustration generated with AI (recraft/recraft-v4.1-flash) for Intelleo Editorial.');
-  assert.match(article.data.hero.alt, /^Abstract illustration: Two parallel beams/);
+  assert.equal(article.data.hero.credit, 'Illustration generated with AI (recraft/recraft-v4.1-flash) for Intelleo Editorial. The people shown are fictional.');
+  assert.match(article.data.hero.alt, /^Illustration: Two parallel beams/);
   assert.equal(artifact.image, image.toString('base64'));
   assert.doesNotThrow(() => artifactPaths(artifact));
 
@@ -287,7 +287,7 @@ test('a title or kicker outside the limits goes back to the writer', async () =>
   assert.deepEqual(names, ['write_article', 'write_article', 'write_article']);
 });
 
-test('about one header in three stars the mascot, recorded for rotation, with an abstract fallback', async () => {
+test('every other header stars the mascot, recorded for rotation, with a people scene as the fallback', async () => {
   const { mascotDay } = await import('../publishing/mascot.mjs');
   const DAY = 86_400_000;
   const mascotNow = [0, 1, 2].map((offset) => now + offset * DAY).find((value) => mascotDay(value));
@@ -309,7 +309,7 @@ test('about one header in three stars the mascot, recorded for rotation, with an
 
   const fallback = parseArticleText((await produceDraft(run, freshBrief, { ...context, now: mascotNow, drawMascot: async () => null })).markdown, 's');
   assert.equal(fallback.data.mascot, undefined);
-  assert.match(fallback.data.hero.alt, /^Abstract illustration/);
+  assert.match(fallback.data.hero.alt, /^Illustration: /);
 
   const otherDay = parseArticleText((await produceDraft(run, { ...brief, eventAt: new Date(otherNow - 3600000).toISOString(), dateEvidence: brief.dateEvidence },
     { ...context, now: otherNow })).markdown, 's');

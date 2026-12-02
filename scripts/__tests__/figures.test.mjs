@@ -125,10 +125,11 @@ test('title styles suit the template and skip the last three used; kickers rotat
   assert.equal(headerProblems('A fine article title', 'a fine article title').length, 1);
 });
 
-test('illustration prompts forbid text, people and brands', () => {
-  const prompt = illustrationPrompt('  Layered   translucent planes  ');
-  assert.match(prompt, /Layered translucent planes/);
-  assert.match(prompt, /no text, letters, numbers, logos, people/i);
+test('illustration prompts ask for warm scenes of fictional people, and forbid text, brands and real people', () => {
+  const prompt = illustrationPrompt('  Two engineers   at a sunlit bench  ');
+  assert.match(prompt, /Two engineers at a sunlit bench/);
+  assert.match(prompt, /fictional people/);
+  assert.match(prompt, /no text, letters, numbers, logos, brand marks or real, recognisable people/i);
 });
 
 const png = async (width = 1344, height = 768) => sharp({ create: { width, height, channels: 3, background: '#123456' } }).png().toBuffer();
@@ -151,7 +152,7 @@ function illustrationHarness({ responses, checks }) {
   });
   return { client, settled, calls };
 }
-const clean = { text: false, logos: false, people: false, charts: false, border: false };
+const clean = { text: false, logos: false, people: true, malformed: false, charts: false, border: false };
 const ok = async (cost = 0.007) => Response.json({ data: [{ b64_json: (await png()).toString('base64') }], usage: { cost } });
 
 test('an illustration that passes inspection becomes a 1200×630 WebP and settles the reported cost', async () => {
@@ -169,7 +170,7 @@ test('an illustration that passes inspection becomes a 1200×630 WebP and settle
 test('an illustration with text is regenerated, and three failures fall back to nothing', async () => {
   const [a, b, c] = [await ok(), await ok(), await ok()];
   const { client, settled } = illustrationHarness({ responses: [() => a, () => b, () => c],
-    checks: [{ ...clean, text: true }, { ...clean, border: true }, { ...clean, charts: true }] });
+    checks: [{ ...clean, text: true }, { ...clean, people: false }, { ...clean, malformed: true }] });
   assert.equal(await client('Abstract geometric planes in teal and copper.'), null);
   assert.equal(settled.length, 3);
 });
