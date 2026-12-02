@@ -32,6 +32,15 @@ and the override is recorded on the run and in the PR. Edited articles show
 "Reviewed and edited by …" (`reviewedBy` in frontmatter). A desktop notice
 (`notify-send`) says when a draft is ready.
 
+The desk's **Articles** tab is one table (20, 50 or 100 a page, filterable) of
+drafts and every article on `origin/main`. Published articles can be **edited**
+(quality gate, plus the fact-check when the publishing run's evidence is on
+file; `updatedDate` is set) or **unpublished** (`draft: true`: the page leaves
+the site, the file stays), and unpublished ones **resumed**. Each change is a
+`change` run shipped by `publish:daily apply <id>` as its own PR with
+auto-merge; an edit is refused if the article changed on main since it was
+opened.
+
 The desk's **Sources** tab separates choosing material from writing it. Browse
 the scored source pool by story, paste a URL to add (fetched, filed under its
 story and scored), choose a lead and two to five supporting sources, and add
@@ -91,7 +100,7 @@ citations.
 
 | Command | Purpose |
 |---|---|
-| `npm run desk` | Open the editor's desk (review window) at http://127.0.0.1:4400 |
+| `npm run desk` | Open the editor's desk (drafts, published articles, sources) at http://127.0.0.1:4400 |
 | `npm run publish:daily -- draft` | Draft the next article into the review window (the 09:00 timer) |
 | `npm run publish:daily -- publish` | Publish due drafts (the 14:30 timer) |
 | `npm run publish:daily` | One shot: draft and publish now, no review window (needs a clean `main`) |
