@@ -1,8 +1,9 @@
 /**
- * AI hero illustrations. Abstract, text-free images only: they decorate, they
- * never carry information, so nothing in them needs fact-checking. Each one
- * is inspected by a vision model before use, and any failure falls back to a
- * code-drawn title card instead of failing the article.
+ * AI hero illustrations: warm, human-centred scenes of fictional people at
+ * work, text-free so they decorate and never carry information that would
+ * need fact-checking. Each one is inspected by a vision model before use, and
+ * any failure falls back to a code-drawn title card instead of failing the
+ * article.
  */
 import sharp from 'sharp';
 import { reserveModel, settleModel } from './store.mjs';
@@ -35,29 +36,35 @@ const MAX_IMAGE_MICROS = 150000;
 const ATTEMPTS = 3;
 const MAX_BYTES = 300000;
 
-const STYLE = `Full-bleed abstract editorial illustration for a technology publication, filling the frame edge to edge with
-no border, frame or margin. Deep navy background with copper and muted teal accents, soft gradients, calm and minimal
-composition, built only from abstract elements: lines, arcs, planes, spheres, particles and light. Visual metaphor:`;
+const STYLE = `Full-bleed warm editorial illustration for a technology publication, filling the frame edge to edge with
+no border, frame or margin. Human-centred and inviting: one to three fictional people of varied ages and backgrounds,
+with friendly, expressive faces and natural hands, caught in a candid moment of work or conversation. Hand-inked lines
+with rich watercolor and gouache, sunlit golden-hour light, a warm palette of amber, coral, cream and copper with teal
+accents, lively but uncluttered composition. The scene:`;
 // The image model tends to draw data visuals and documents for technical topics, so they are named explicitly.
-const FORBIDDEN = `Absolutely no text, letters, numbers, logos, people, human silhouettes, faces, hands, screens, user interfaces,
-documents, pages, cards, icons, charts, graphs, bar charts, plots, dashboards or diagrams.`;
+const FORBIDDEN = `Absolutely no text, letters, numbers, logos, brand marks or real, recognisable people. Any screen, page,
+whiteboard or sticky note is blank or shows only soft colour. No charts, graphs, bar charts, plots, dashboards, diagrams
+or user interfaces.`;
 
 export function illustrationPrompt(concept) {
   return `${STYLE} ${concept.replace(/\s+/g, ' ').trim()} ${FORBIDDEN}`;
 }
 
-const checkSchema = object({ text: boolean, logos: boolean, people: boolean, charts: boolean, border: boolean });
+const checkSchema = object({ text: boolean, logos: boolean, people: boolean, malformed: boolean, charts: boolean, border: boolean });
 
 export async function inspectIllustration(run, image) {
   const preview = await sharp(image).resize(512).jpeg({ quality: 70 }).toBuffer();
   const verdict = await run({
     model: MODELS.luna, name: 'illustration_check', schema: checkSchema, maxOutput: 600,
     instructions: `Inspect the image. Report whether it contains any legible or pseudo text, letters or numbers; logos or brand
-marks; human figures, faces or hands; charts, diagrams or user-interface screenshots; and a visible border or frame.`,
+marks; at least one person (people); malformed anatomy such as extra or fused fingers, distorted faces or missing limbs
+(malformed); charts, diagrams or user-interface screenshots; and a visible border or frame.`,
     data: { task: 'Check this illustration.' },
     images: [`data:image/jpeg;base64,${preview.toString('base64')}`],
   });
-  return { ...verdict, pass: !Object.values(verdict).some(Boolean) };
+  const { people, ...faults } = verdict;
+  // The scene must show people, and nothing else may be wrong.
+  return { ...verdict, pass: people && !Object.values(faults).some(Boolean) };
 }
 
 /** 1200×630 WebP under the gate's size limit. */
