@@ -100,12 +100,12 @@ test('the evidence check reports every problem at once, so one rewrite can fix t
   const sources = [google, elastic];
   const claim = (text, sourceId, excerpt, consequential = false) => ({ claim: text, consequential, evidence: [{ sourceId, excerpt }] });
   const draft = { claims: [
-    claim('Managed ingestion handles parsing and embedding.', 12, 'handles parsing, segmentation and embedding'),
-    claim('SearchDocuments returns page ranges for PDFs.', 12, 'SearchDocuments returns page ranges or video timestamps', true),
+    claim('Google wrote a guide to managed ingestion.', 12, 'A guide to the new managed ingestion features'),
+    claim('Agents need a pipeline before answering about PDFs.', 12, 'Before an agent can answer a question about your PDFs', true),
     claim('Elastic sits at the center of the agent stack.', 2, 'a sentence the source never said'),
   ] };
   assert.throws(() => verifyEvidence(draft, sources), (error) => {
-    assert.match(error.message, /^Fix all of these: \(1\) The consequential claim "SearchDocuments/);
+    assert.match(error.message, /^Fix all of these: \(1\) The consequential claim "Agents need a pipeline/);
     assert.match(error.message, /\(2\) The evidence quote "a sentence the source never said" for the claim "Elastic sits/);
     return true;
   });
