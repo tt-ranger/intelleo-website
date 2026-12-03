@@ -116,7 +116,9 @@ export function illustrationClient(db, run, {
     }
   }
 
-  return async function illustrate(concept) {
+  // The last call's rejections (check names), so the desk can say why no image came back.
+  async function illustrate(concept) {
+    illustrate.rejections = [];
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       try {
         const raw = await generate(concept);
@@ -124,11 +126,13 @@ export function illustrationClient(db, run, {
         const image = await toHero(raw);
         const check = await inspectIllustration(run, image);
         if (check.pass) return { image, model };
+        illustrate.rejections.push(...Object.entries(check).filter(([name, value]) => name !== 'pass' && (name === 'people' ? !value : value)).map(([name]) => name));
         log(JSON.stringify({ illustration: 'rejected', attempt, check }));
       } catch (error) {
         log(JSON.stringify({ illustration: 'failed', attempt, reason: error.message }));
       }
     }
     return null;
-  };
+  }
+  return illustrate;
 }

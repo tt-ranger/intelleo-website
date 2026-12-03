@@ -28,6 +28,12 @@ import { contentHash } from './daily-publish.mjs';
 import { scoredSources, scoreSources } from './publishing/editorial.mjs';
 import { fetchPublisher, groupEvent } from './publishing/sources.mjs';
 import { deskPage } from './desk-page.mjs';
+import { editorPage } from './desk-editor.mjs';
+import { fromDoc, toDoc } from './publishing/edit-doc.mjs';
+import { figureSvg, validateFigures } from './publishing/figures.mjs';
+import { figureSrc, illustrationMeta } from './publishing/article.mjs';
+import { illustrationClient } from './publishing/illustration.mjs';
+import { chooseMascot, mascotClient } from './publishing/mascot.mjs';
 
 export const DESK_PORT = 4400;
 export const PREVIEW_PORT = 4401;
@@ -74,6 +80,14 @@ export function gitCatalog({ repo = process.cwd(), ref = 'origin/main', dir = 's
       }
       return cache.articles;
     },
+    /** A file on main as base64, or null (e.g. an image the article does not have). */
+    file(path) {
+      try {
+        return execFileSync('git', ['-C', repo, 'show', `${ref}:${path}`], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).toString('base64');
+      } catch {
+        return null;
+      }
+    },
     markdown(slug) {
       if (!SLUG.test(slug)) throw Object.assign(new Error('Unknown article.'), { status: 404 });
       try {
@@ -83,6 +97,27 @@ export function gitCatalog({ repo = process.cwd(), ref = 'origin/main', dir = 's
       }
     },
   };
+}
+
+const REJECTION_HINTS = {
+  text: 'lettering crept in: avoid signs, labels, lists, screens, notes or anything with writing',
+  charts: 'it drew a chart or diagram: describe people and objects, not data',
+  logos: 'a logo or brand mark appeared: avoid named products and branded items',
+  malformed: 'hands or faces came out malformed: try a simpler pose or fewer people',
+  people: 'no person was in the scene: say who is there and what they are doing',
+  border: 'it drew a frame or border: describe a full-bleed scene',
+  likeness: 'Intelleo did not look like himself: keep his pose simple',
+  hasSpectacles: 'Intelleo lost his glasses', onePencil: 'Intelleo had the wrong number of pencils',
+  shirtHasNoText: 'text appeared on Intelleo\'s shirt', noStrayText: 'lettering crept in: avoid signs, labels, lists or screens',
+  matchesTopic: 'the scene did not match the instructions: be more concrete',
+};
+
+/** Why the editor's "New image" came back empty, in words that suggest a fix. */
+export function rejectionAdvice(rejections) {
+  if (!rejections.length) return 'No image was made: the image service failed or today\'s budget is spent.';
+  const counts = rejections.reduce((map, name) => map.set(name, (map.get(name) ?? 0) + 1), new Map());
+  const reasons = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)).map((name) => REJECTION_HINTS[name] ?? name);
+  return `No image passed the checks: ${[...new Set(reasons)].join('; ')}. Change the instructions and try again.`;
 }
 
 const iso = (value) => (value ? new Date(value).toISOString() : null);
@@ -201,10 +236,14 @@ export function createDesk({
   review = reviewEdit, reviewPublished = reviewPublishedEdit, job = launcherJob, catalog = gitCatalog(), context = () => ({ corpus: listPublished(), registry: loadRegistry(), now: Date.now() }),
   pool = () => scoredSources(store), addSource = (body) => addSourceUrl(store, run, body),
   deskPort = DESK_PORT, previewPort = PREVIEW_PORT,
+  // The editor's "New image": people scenes and Intelleo, made on first use.
+  heroClients = () => ({ people: illustrationClient(store, run), intelleo: mascotClient(store, run) }),
+  styles = (name) => readFileSync(new URL(`../src/styles/${name}`, import.meta.url), 'utf8'),
+  scripts = { 'editor.js': new URL('./desk-editor.js', import.meta.url), 'doc-citations.mjs': new URL('./publishing/doc-citations.mjs', import.meta.url) },
   // Network mode: also answer on this address (e.g. the LAN IP), but only with the access key.
   networkHost = null, accessKey = null,
 }) {
-  const state = { preview: null, jobs: new Map() };
+  const state = { preview: null, jobs: new Map(), heroCandidates: new Map() };
   const allowedHosts = new Set([`127.0.0.1:${deskPort}`, `localhost:${deskPort}`, ...(networkHost ? [`${networkHost}:${deskPort}`] : [])]);
   const previewHosts = new Set([`127.0.0.1:${previewPort}`, `localhost:${previewPort}`, ...(networkHost ? [`${networkHost}:${previewPort}`] : [])]);
   if (networkHost && (!accessKey || accessKey.length < 16)) throw new Error('Network mode needs an access key of at least 16 characters.');
@@ -291,7 +330,7 @@ export function createDesk({
     async edit(slug, body) {
       if (typeof body.markdown !== 'string' || body.markdown.length < 200) throw Object.assign(new Error('Send the full article Markdown.'), { status: 400 });
       const current = catalog.markdown(slug);
-      const evidence = store.articleRun(slug)?.draft?.evidence ?? null;
+      const evidence = store.articleEvidence(slug);
       const { markdown, facts } = await reviewPublished(run, { slug, current, markdown: body.markdown, evidence }, context());
       const reason = String(body.override ?? '').trim();
       if (facts && !facts.pass && reason.length < 10) {
@@ -311,6 +350,111 @@ export function createDesk({
     },
   };
 
+  // ---- The article editor (scripts/desk-editor.mjs) ----
+
+  const webp = (base64) => (base64 ? `data:image/webp;base64,${base64}` : null);
+
+  /** What an editor document is made from: a draft's artifact, or a published article as it is on main. */
+  function editBase(kind, ref) {
+    if (kind === 'draft') {
+      const found = draftRun(Number(ref));
+      return { found, slug: found.slug, base: found.draft };
+    }
+    const markdown = catalog.markdown(ref);
+    const evidence = store.articleEvidence(ref);
+    const { data } = parseArticleText(markdown, `${ref}.md`);
+    const figures = (evidence?.figures ?? []).map((_figure, n) => ({ src: figureSrc(ref, n + 1), image: catalog.file(`public${figureSrc(ref, n + 1)}`) }));
+    return { slug: ref, base: { markdown, evidence, image: data.hero ? catalog.file(`public${data.hero.src}`) : null, figures } };
+  }
+
+  function editDoc(kind, ref) {
+    const { found, slug, base } = editBase(kind, ref);
+    const doc = toDoc({ slug, markdown: base.markdown, evidence: base.evidence, pool: (urls) => store.sourcesByUrl(urls) });
+    return {
+      kind, ref, doc, status: found?.status ?? 'published', publishAt: found?.publish_at ?? null,
+      blockers: found?.draft?.facts && !found.draft.facts.pass ? found.draft.facts.blockers : [],
+      images: { hero: webp(base.image), figures: (base.figures ?? []).map(({ image }) => webp(image)) },
+    };
+  }
+
+  const editor = {
+    async source(body) {
+      if (typeof body.url !== 'string' || !/^https?:\/\//.test(body.url.trim())) throw Object.assign(new Error('Paste a full http(s) URL.'), { status: 400 });
+      const row = await addSource({ url: body.url.trim(), primary: Boolean(body.primary) });
+      return { source: { url: row.url, title: row.title, publisher: row.publisher, date: row.published_at, kind: row.source_type, lead: false, excerpts: row.excerpts } };
+    },
+    figure(body) {
+      const figure = body.figure;
+      let problem = null;
+      try { validateFigures([figure], body.sources ?? []); } catch (error) { problem = error.message.replace(/^Figure 1: /, ''); }
+      let svg = null;
+      try { svg = figureSvg(figure); } catch { /* Too broken to draw; the problem says why. */ }
+      return { svg, problem };
+    },
+    async hero(body) {
+      const instructions = String(body.instructions ?? '').replace(/\s+/g, ' ').trim();
+      if (instructions.length < 20 || instructions.length > 400) throw Object.assign(new Error('Describe the image in 20–400 characters.'), { status: 400 });
+      const mascot = body.style === 'intelleo';
+      const client = heroClients()[mascot ? 'intelleo' : 'people'];
+      if (!client) throw Object.assign(new Error('Image generation is not configured (LITELLM_URL and GPT_IMAGE_API_KEY).'), { status: 503 });
+      let drawn;
+      let rotation;
+      if (mascot) {
+        const { pose, band } = chooseMascot(listPublished(), Date.now());
+        rotation = { pose: pose.id, shirtBand: band.id };
+        drawn = await client({ concept: instructions, pose, band });
+      } else {
+        drawn = await client(instructions);
+      }
+      if (!drawn) throw Object.assign(new Error(rejectionAdvice(client.rejections ?? [])), { status: 422 });
+      const id = randomBytes(9).toString('base64url');
+      const now = Date.now();
+      for (const [key, entry] of state.heroCandidates) if (now - entry.at > 3_600_000) state.heroCandidates.delete(key);
+      state.heroCandidates.set(id, { image: drawn.image.toString('base64'), mascot: rotation ?? null, at: now });
+      return { id, preview: webp(drawn.image.toString('base64')), ...illustrationMeta(instructions, drawn.model, { mascot }) };
+    },
+    async save(kind, ref, body) {
+      const { found, slug, base } = editBase(kind, ref);
+      const doc = body.doc;
+      if (!doc || doc.slug !== slug || !Array.isArray(doc.blocks) || !Array.isArray(doc.sources)) throw Object.assign(new Error('Reload the editor: the document does not match this article.'), { status: 400 });
+      const candidate = body.heroCandidate ? state.heroCandidates.get(body.heroCandidate) : null;
+      if (body.heroCandidate && !candidate) throw Object.assign(new Error('That new image has expired; generate it again.'), { status: 410 });
+      let out;
+      try {
+        out = await fromDoc(doc, base, { image: candidate?.image ?? base.image, ...(candidate && { mascot: candidate.mascot }) });
+      } catch (error) {
+        throw Object.assign(error, { status: 400 });
+      }
+      const reason = String(body.override ?? '').trim();
+      if (kind === 'draft') {
+        const artifact = { ...base, image: out.image, figures: out.figures, evidence: out.evidence ?? base.evidence, hero: { ...base.hero, ...out.hero } };
+        const result = await review(run, artifact, out.markdown, context());
+        let draft = result.artifact;
+        if (!result.facts.pass && reason.length >= 10) draft = overrideFactCheck(draft, { reason });
+        store.updateRun(found.id, {
+          draft, edited_by: draft.editorial.reviewedBy, reason: null,
+          ...(draft.override && { edit_note: `Published over fact-check: ${reason}` }),
+        });
+        if (candidate) state.heroCandidates.delete(body.heroCandidate);
+        startJob(`preview-${found.id}`, ['preview', String(found.id)]);
+        return { facts: result.facts, overridden: Boolean(draft.override) };
+      }
+      const current = base.markdown;
+      const { markdown, facts } = await reviewPublished(run, { slug, current, markdown: out.markdown, evidence: out.evidence }, context());
+      if (facts && !facts.pass && reason.length < 10) {
+        return { status: 409, body: { error: 'The fact-check objects to the edit. Fix it, or publish anyway with a reason.', blockers: facts.blockers } };
+      }
+      const files = [
+        ...(out.image && out.image !== base.image && out.hero ? [[`public${out.hero.src}`, out.image]] : []),
+        ...out.figures.filter(({ src, image }, n) => base.figures?.[n]?.src !== src || base.figures[n].image !== image).map(({ src, image }) => [`public${src}`, image]),
+        ...out.removedFigures.map((src) => [`public${src}`, null]),
+      ];
+      if (candidate) state.heroCandidates.delete(body.heroCandidate);
+      const note = facts && !facts.pass ? `Published over fact-check: ${reason}` : null;
+      return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note, files, evidence: out.evidence });
+    },
+  };
+
   const desk = createServer(async (request, response) => {
     try {
       if (!allowedHosts.has(request.headers.host)) return send(response, 421, 'Use http://127.0.0.1:4400');
@@ -321,6 +465,20 @@ export function createDesk({
         const waiting = store.pendingRuns();
         const recent = store.recentRuns(12).filter(({ status, kind }) => kind === 'article' && !['pending', 'paused'].includes(status));
         return json(response, 200, { drafts: waiting.map((r) => summary(r, home)), recent: recent.map((r) => summary(r, home)), jobs: Object.fromEntries(state.jobs) });
+      }
+      if (request.method === 'GET' && url.pathname === '/edit') return send(response, 200, editorPage(token), 'text/html; charset=utf-8');
+      const script = url.pathname.match(/^\/js\/(editor\.js|doc-citations\.mjs)$/);
+      if (request.method === 'GET' && script) return send(response, 200, readFileSync(scripts[script[1]], 'utf8'), 'text/javascript; charset=utf-8');
+      const sheet = url.pathname.match(/^\/site\/(tokens|article)\.css$/);
+      if (request.method === 'GET' && sheet) return send(response, 200, styles(`${sheet[1]}.css`), 'text/css; charset=utf-8');
+      const editGet = url.pathname.match(/^\/api\/edit\/(draft|article)\/([a-z0-9-]+)$/);
+      if (request.method === 'GET' && editGet) return json(response, 200, editDoc(editGet[1], editGet[2]));
+      const editPost = url.pathname.match(/^\/api\/edit\/(?:(source|figure|hero)|(draft|article)\/([a-z0-9-]+)\/save)$/);
+      if (request.method === 'POST' && editPost) {
+        if (request.headers['x-desk-token'] !== token) return json(response, 403, { error: 'Missing or wrong desk token; reload the page.' });
+        const body = await readJson(request);
+        const result = editPost[1] ? await editor[editPost[1]](body) : await editor.save(editPost[2], editPost[3], body);
+        return result.status ? json(response, result.status, result.body) : json(response, 200, { ok: true, ...result });
       }
       if (request.method === 'GET' && url.pathname === '/api/articles') {
         return json(response, 200, { rows: deskRows({ store, catalog, home }), jobs: Object.fromEntries(state.jobs) });

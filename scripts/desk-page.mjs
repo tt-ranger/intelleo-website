@@ -24,8 +24,6 @@ button.danger:hover{border-color:var(--red);color:var(--red)}button:disabled{opa
 .blockers{margin-top:12px;background:#2A1716;border:1px solid #5A2A26;border-radius:8px;padding:10px 14px;font-size:14px}
 .blockers ul{margin:6px 0 0;padding-left:18px}.note{margin-top:10px;font-size:13px;color:var(--teal)}
 .countdown{color:var(--bright);font-weight:600}
-dialog{width:min(1000px,96vw);height:min(86vh,900px);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:16px}
-dialog::backdrop{background:rgba(0,0,0,.6)}dialog form{display:flex;flex-direction:column;height:100%;gap:10px}
 textarea{flex:1;width:100%;background:var(--paper);color:var(--ink);border:0;border-radius:8px;padding:14px;font:13px/1.5 ui-monospace,monospace;resize:none}
 .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 #toast{position:fixed;bottom:18px;right:18px;max-width:420px;background:var(--panel);border:1px solid var(--copper);border-radius:8px;padding:12px 16px;display:none}
@@ -91,12 +89,6 @@ a.btn{font:inherit;border-radius:6px;border:1px solid var(--line);background:var
    </aside></div>
  </section>
 </main>
-<dialog id="editor"><form method="dialog">
-  <div class="row"><strong id="editor-title">Edit draft</strong><span class="muted" id="editor-note">Frontmatter and body. Quotes in the sources can't change; images can't be swapped here.</span></div>
-  <textarea id="markdown" spellcheck="true"></textarea>
-  <div class="row"><span class="muted" id="editor-help">Saving runs the quality checks and the fact-check again (~$0.05), then rebuilds the preview.</span>
-  <span><button value="cancel">Cancel</button> <button id="save" class="primary" value="default">Save and check</button></span></div>
-</form></dialog>
 <div id="toast"></div>
 <script>
 const TOKEN = ${JSON.stringify(token)};
@@ -193,22 +185,13 @@ $('#prev').addEventListener('click', () => { view.page--; render(); });
 $('#next').addEventListener('click', () => { view.page++; render(); });
 $('#search').addEventListener('input', () => { view.page = 0; render(); });
 $('#per-page').addEventListener('change', () => { view.page = 0; render(); });
-let editing = null;
-function openEditor(target, text) {
-  editing = target; $('#markdown').value = text;
-  $('#editor-title').textContent = target.kind === 'draft' ? 'Edit draft' : 'Edit published article';
-  $('#editor-help').textContent = target.kind === 'draft'
-    ? 'Saving runs the quality checks and the fact-check again (~$0.05), then rebuilds the preview.'
-    : 'Saving runs the quality checks (and the fact-check, when the article’s sources are on file), then opens a PR that merges itself. Live in about 5 minutes.';
-  $('#editor').showModal();
-}
 document.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-act]'); if (!button) return;
   const row = button.closest('tr'); const act = button.dataset.act;
   try {
     if (row.dataset.kind === 'article') {
       const slug = row.dataset.slug;
-      if (act === 'edit') { openEditor({ kind: 'article', slug }, await (await fetch('/api/articles/' + slug + '/markdown')).text()); return; }
+      if (act === 'edit') { location.href = '/edit?article=' + encodeURIComponent(slug); return; }
       let body = {};
       if (act === 'unpublish') {
         const reason = prompt('Unpublish this article? It leaves the site (the page will 404) once the PR merges, in about 5 minutes. You can resume it later.\\n\\nOptional note for the PR:');
@@ -220,34 +203,12 @@ document.addEventListener('click', async (event) => {
     }
     const id = row.dataset.id;
     if (act === 'preview') { const r = await post('/api/drafts/' + id + '/preview'); window.open(location.protocol + '//' + location.hostname + ':' + r.port + r.path, 'intelleo-preview'); return; }
-    if (act === 'edit') { openEditor({ kind: 'draft', id }, await (await fetch('/api/drafts/' + id + '/markdown')).text()); return; }
+    if (act === 'edit') { location.href = '/edit?draft=' + encodeURIComponent(id); return; }
     if (act === 'nix' && !confirm('Nix this draft? It will not publish, and its story will not be picked again.')) return;
     let body = {};
     if (act === 'override') { const reason = prompt('Publish over the fact-check objections. Why do they not apply? (recorded on the run and in the PR)'); if (!reason) return; body = { reason }; }
     button.disabled = true; await post('/api/drafts/' + id + '/' + act, body); toast({ nix: 'Nixed.', pause: 'Paused.', resume: 'Resumed.', override: 'Override recorded; it will publish at its slot.' }[act] || 'Done.'); load();
   } catch (error) { toast(error.message, 9000); button.disabled = false; }
-});
-async function saveArticle(slug, markdown, override) {
-  try {
-    await post('/api/articles/' + slug + '/edit', { markdown, ...(override && { override }) });
-    return true;
-  } catch (error) {
-    if (!error.data || !error.data.blockers) throw error;
-    const reason = prompt('The fact-check objects to the edit:\\n\\n- ' + error.data.blockers.join('\\n- ') + '\\n\\nCancel to keep editing, or say why they do not apply to publish anyway:');
-    return reason ? saveArticle(slug, markdown, reason) : false;
-  }
-}
-$('#save').addEventListener('click', async (event) => {
-  event.preventDefault(); const save = $('#save'); save.disabled = true; save.textContent = 'Checking…';
-  try {
-    if (editing.kind === 'article') {
-      if (await saveArticle(editing.slug, $('#markdown').value)) { $('#editor').close(); toast('Checked. The edit is on its way as a PR; live in about 5 minutes.', 9000); load(); }
-      return;
-    }
-    const r = await post('/api/drafts/' + editing.id + '/edit', { markdown: $('#markdown').value });
-    $('#editor').close(); toast(r.facts.pass ? 'Saved. Fact-check passed; rebuilding the preview.' : 'Saved, but the fact-check objects. See the row: fix it, or publish anyway.', 9000); load();
-  } catch (error) { toast(error.message, 12000); }
-  finally { save.disabled = false; save.textContent = 'Save and check'; }
 });
 // ---- Sources ----
 const pick = { lead: null, use: new Set() };
