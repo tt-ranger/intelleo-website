@@ -22,7 +22,35 @@ const LABELLED = new Set(['steps', 'mythPairs', 'verdict', 'callout', 'checklist
 const SOURCED_KINDS = new Set(['timeline', 'chart', 'stat']);
 
 function toast(text, ms = 6000) { const t = $('#ed-toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, ms); }
-function touch() { dirty = true; $('#ed-dirty').classList.add('on'); renderRail(); }
+// ---- Autosave: work in progress is kept on the desk (no checks, no cost); "Save and check" commits it. ----
+let autosaveTimer = null;
+let autosaving = null;     // the request in flight
+let autosaveFailed = false;
+function status(text, warn = false) { const el = $('#ed-saved'); el.textContent = text; el.classList.toggle('warn', warn); }
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function scheduleAutosave() {
+  clearTimeout(autosaveTimer);
+  status('Unsaved changes…');
+  autosaveTimer = setTimeout(autosave, 1500);
+}
+async function autosave() {
+  autosaveTimer = null;
+  if (!D) return;
+  status('Saving…');
+  autosaving = post(`/api/edit/${KIND}/${REF}/autosave`, { state: { doc: D, removed }, heroCandidate: chosen?.id ?? null });
+  try {
+    const r = await autosaving;
+    autosaveFailed = false;
+    status(`Saved ${clock(r.savedAt)} · not checked yet`);
+  } catch (error) {
+    autosaveFailed = true;
+    status(`Couldn't autosave: ${error.message}`, true);
+  } finally { autosaving = null; }
+}
+async function flushAutosave() {
+  if (autosaveTimer) { clearTimeout(autosaveTimer); await autosave(); } else if (autosaving) await autosaving.catch(() => {});
+}
+function touch() { dirty = true; $('#ed-dirty').classList.add('on'); renderRail(); scheduleAutosave(); }
 async function post(path, body = {}) {
   const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-desk-token': TOKEN }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
@@ -303,7 +331,12 @@ document.addEventListener('click', async (event) => {
     chosen = candidate; D.hero.alt = candidate.alt; D.hero.credit = candidate.credit; touch(); renderArticle(); return;
   }
   if (t.id === 'ed-dropcand') { candidate = null; $('#ed-cand').innerHTML = ''; return; }
-  if (t.id === 'ed-undoimg') { chosen = null; renderArticle(); return; }
+  if (t.id === 'ed-undoimg') { chosen = null; touch(); renderArticle(); return; }
+  if (t.id === 'ed-discard') {
+    if (!confirm('Discard all edits made since the last "Save and check"?')) return;
+    clearTimeout(autosaveTimer); autosaveTimer = null;
+    await post(`/api/edit/${KIND}/${REF}/discard`); await load(); toast('Discarded. Back to the saved article.'); return;
+  }
   if (t.id === 'ed-override') {
     const reason = prompt('Publish over the fact-check objections. Why do they not apply? (recorded on the run and in the PR)');
     if (!reason) return;
@@ -339,9 +372,11 @@ async function generate(button) {
 
 async function save(override = null) {
   const button = $('#ed-save'); button.disabled = true; button.textContent = 'Checking…';
+  await flushAutosave();
   try {
     const r = await post(`/api/edit/${KIND}/${REF}/save`, { doc: D, heroCandidate: chosen?.id ?? null, ...(override && { override }) });
     dirty = false; $('#ed-dirty').classList.remove('on'); removed = []; chosen = null; candidate = null;
+    clearTimeout(autosaveTimer); autosaveTimer = null;
     if (KIND === 'draft') {
       toast(r.facts.pass ? 'Saved. Fact-check passed; the preview is rebuilding.' : 'Saved, but the fact-check objects. See the objections on the right: fix them, or publish anyway.', 9000);
       await load();
@@ -371,18 +406,32 @@ $('#ed-rawsave').addEventListener('click', async (event) => {
   event.preventDefault();
   try {
     await post(KIND === 'draft' ? `/api/drafts/${REF}/edit` : `/api/articles/${REF}/edit`, { markdown: $('#ed-rawtext').value });
+    clearTimeout(autosaveTimer); autosaveTimer = null;
+    await post(`/api/edit/${KIND}/${REF}/discard`);
     $('#ed-rawdlg').close(); dirty = false; $('#ed-dirty').classList.remove('on');
     toast(KIND === 'draft' ? 'Saved and checked.' : 'The edit is on its way as a PR.'); if (KIND === 'draft') await load(); else location.href = '/';
   } catch (error) { toast(error.message, 12000); }
 });
 
-window.addEventListener('beforeunload', (event) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+// Leaving is safe once the autosave has landed; warn only while one is pending or after it failed.
+window.addEventListener('beforeunload', (event) => {
+  if (autosaveTimer || autosaving || autosaveFailed) { autosave(); event.preventDefault(); event.returnValue = ''; }
+});
 
 async function load() {
   const r = await fetch(`/api/edit/${KIND}/${REF}`);
   const data = await r.json();
   if (!r.ok) { $('#ed-article').innerHTML = `<div class="ed-warn">${esc(data.error || 'Could not load the article.')}</div>`; $('#ed-status').textContent = ''; return; }
   D = data.doc; IMAGES = data.images; blockers = data.blockers ?? []; SVG.clear();
+  removed = []; chosen = null; dirty = false; $('#ed-dirty').classList.remove('on');
+  const saved = data.autosave;
+  const restore = saved && (!saved.stale || confirm(`You have edits autosaved at ${clock(saved.savedAt)}, but the article has changed since (another save, or a change on main). Restore your edits anyway?\n\nOK restores them; Cancel discards them.`));
+  if (saved && !restore) await post(`/api/edit/${KIND}/${REF}/discard`);
+  if (restore) {
+    D = saved.state.doc; removed = saved.state.removed ?? []; chosen = saved.hero ?? null;
+    dirty = true; $('#ed-dirty').classList.add('on');
+    status(`Restored edits autosaved ${clock(saved.savedAt)} · not checked yet`);
+  } else status('No unsaved changes');
   $('#ed-status').textContent = KIND === 'draft'
     ? `Draft #${REF} · ${data.status}${data.publishAt ? ` · publishes ${new Date(data.publishAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} IST` : ''}`
     : `Published article · edits ship as a PR`;

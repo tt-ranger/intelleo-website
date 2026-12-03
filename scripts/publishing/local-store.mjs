@@ -39,6 +39,8 @@ create table if not exists curated_briefs (
   id integer primary key autoincrement, created_at text not null, updated_at text not null,
   status text not null, lead_url text not null, source_urls text not null, notes text not null default '',
   format text, run_id integer, reason text);
+create table if not exists edit_autosaves (
+  key text primary key, base_hash text not null, state text not null, hero text, saved_at text not null);
 `;
 
 const sourceRow = (row) => row && {
@@ -299,6 +301,28 @@ export class EditorialStore {
     return this.db.prepare(`
       select * from runs where status = 'published' and draft is not null and updated_at > ? order by updated_at desc limit 6
     `).all(ago(days, now)).map(runRow);
+  }
+
+  // Editor autosaves ------------------------------------------------------
+
+  /**
+   * Work in progress from the desk editor, one per article (`draft:<id>` or `article:<slug>`): the editor's state and
+   * any new header image chosen but not yet saved. `baseHash` is the article text it started from.
+   */
+  saveAutosave(key, { baseHash, state, hero = null }, now = Date.now()) {
+    this.db.prepare(`insert into edit_autosaves (key, base_hash, state, hero, saved_at) values (?, ?, ?, ?, ?)
+      on conflict(key) do update set base_hash = excluded.base_hash, state = excluded.state, hero = excluded.hero, saved_at = excluded.saved_at`)
+      .run(key, baseHash, JSON.stringify(state), hero ? JSON.stringify(hero) : null, iso(now));
+    return iso(now);
+  }
+
+  getAutosave(key) {
+    const row = this.db.prepare('select * from edit_autosaves where key = ?').get(key);
+    return row && { baseHash: row.base_hash, state: JSON.parse(row.state), hero: row.hero ? JSON.parse(row.hero) : null, savedAt: row.saved_at };
+  }
+
+  deleteAutosave(key) {
+    this.db.prepare('delete from edit_autosaves where key = ?').run(key);
   }
 
   // Curated briefs -------------------------------------------------------

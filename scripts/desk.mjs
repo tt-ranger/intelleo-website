@@ -347,10 +347,24 @@ export function createDesk({
     return { slug: ref, base: { markdown, evidence, image: data.hero ? catalog.file(`public${data.hero.src}`) : null, figures } };
   }
 
+  const autosaveKey = (kind, ref) => `${kind}:${ref}`;
+
+  /** The editor's autosaved work for this article, if any; a new header image in it is made usable again. */
+  function autosaved(kind, ref, base) {
+    const saved = store.getAutosave(autosaveKey(kind, ref));
+    if (!saved) return null;
+    if (saved.hero) state.heroCandidates.set(saved.hero.id, { image: saved.hero.image, mascot: saved.hero.mascot, alt: saved.hero.alt, credit: saved.hero.credit, at: Date.now() });
+    return {
+      state: saved.state, savedAt: saved.savedAt, stale: saved.baseHash !== contentHash(base.markdown),
+      hero: saved.hero && { id: saved.hero.id, preview: webp(saved.hero.image), alt: saved.hero.alt, credit: saved.hero.credit },
+    };
+  }
+
   function editDoc(kind, ref) {
     const { found, slug, base } = editBase(kind, ref);
     const doc = toDoc({ slug, markdown: base.markdown, evidence: base.evidence, pool: (urls) => store.sourcesByUrl(urls) });
     return {
+      autosave: autosaved(kind, ref, base),
       kind, ref, doc, status: found?.status ?? 'published', publishAt: found?.publish_at ?? null,
       blockers: found?.draft?.facts && !found.draft.facts.pass ? found.draft.facts.blockers : [],
       images: { hero: webp(base.image), figures: (base.figures ?? []).map(({ image }) => webp(image)) },
@@ -390,8 +404,21 @@ export function createDesk({
       const id = randomBytes(9).toString('base64url');
       const now = Date.now();
       for (const [key, entry] of state.heroCandidates) if (now - entry.at > 3_600_000) state.heroCandidates.delete(key);
-      state.heroCandidates.set(id, { image: drawn.image.toString('base64'), mascot: rotation ?? null, at: now });
-      return { id, preview: webp(drawn.image.toString('base64')), ...illustrationMeta(instructions, drawn.model, { mascot }) };
+      const meta = illustrationMeta(instructions, drawn.model, { mascot });
+      state.heroCandidates.set(id, { image: drawn.image.toString('base64'), mascot: rotation ?? null, ...meta, at: now });
+      return { id, preview: webp(drawn.image.toString('base64')), ...meta };
+    },
+    /** Keeps the editor's work in progress (no checks, no cost); "Save and check" commits it. */
+    autosave(kind, ref, body) {
+      const { slug, base } = editBase(kind, ref);
+      if (body.state?.doc?.slug !== slug) throw Object.assign(new Error('Reload the editor: the document does not match this article.'), { status: 400 });
+      const candidate = body.heroCandidate ? state.heroCandidates.get(body.heroCandidate) : null;
+      const hero = candidate && { id: body.heroCandidate, image: candidate.image, mascot: candidate.mascot, alt: candidate.alt, credit: candidate.credit };
+      return { savedAt: store.saveAutosave(autosaveKey(kind, ref), { baseHash: contentHash(base.markdown), state: body.state, hero }) };
+    },
+    discard(kind, ref) {
+      store.deleteAutosave(autosaveKey(kind, ref));
+      return {};
     },
     async save(kind, ref, body) {
       const { found, slug, base } = editBase(kind, ref);
@@ -416,6 +443,7 @@ export function createDesk({
           ...(draft.override && { edit_note: `Published over fact-check: ${reason}` }),
         });
         if (candidate) state.heroCandidates.delete(body.heroCandidate);
+        store.deleteAutosave(autosaveKey(kind, ref));
         startJob(`preview-${found.id}`, ['preview', String(found.id)]);
         return { facts: result.facts, overridden: Boolean(draft.override) };
       }
@@ -430,6 +458,7 @@ export function createDesk({
         ...out.removedFigures.map((src) => [`public${src}`, null]),
       ];
       if (candidate) state.heroCandidates.delete(body.heroCandidate);
+      store.deleteAutosave(autosaveKey(kind, ref));
       const note = facts && !facts.pass ? `Published over fact-check: ${reason}` : null;
       return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note, files, evidence: out.evidence });
     },
@@ -452,11 +481,11 @@ export function createDesk({
       if (request.method === 'GET' && sheet) return send(response, 200, styles(`${sheet[1]}.css`), 'text/css; charset=utf-8');
       const editGet = url.pathname.match(/^\/api\/edit\/(draft|article)\/([a-z0-9-]+)$/);
       if (request.method === 'GET' && editGet) return json(response, 200, editDoc(editGet[1], editGet[2]));
-      const editPost = url.pathname.match(/^\/api\/edit\/(?:(source|figure|hero)|(draft|article)\/([a-z0-9-]+)\/save)$/);
+      const editPost = url.pathname.match(/^\/api\/edit\/(?:(source|figure|hero)|(draft|article)\/([a-z0-9-]+)\/(save|autosave|discard))$/);
       if (request.method === 'POST' && editPost) {
         if (request.headers['x-desk-token'] !== token) return json(response, 403, { error: 'Missing or wrong desk token; reload the page.' });
         const body = await readJson(request);
-        const result = editPost[1] ? await editor[editPost[1]](body) : await editor.save(editPost[2], editPost[3], body);
+        const result = editPost[1] ? await editor[editPost[1]](body) : await editor[editPost[4]](editPost[2], editPost[3], body);
         return result.status ? json(response, result.status, result.body) : json(response, 200, { ok: true, ...result });
       }
       if (request.method === 'GET' && url.pathname === '/api/articles') {
