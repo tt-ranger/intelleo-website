@@ -159,6 +159,36 @@ test('apply writes and deletes only this article\'s images', async (t) => {
   assert.ok(calls.some((line) => line.startsWith('gh pr create') && line.includes('Images: updated `public/images/editorial/my-article.webp`, removed')));
 });
 
+test('edits autosave without checks, come back on reload with their new image, and clear on save or discard', async (t) => {
+  const { port, id, store, reviews } = await setup(t);
+  const hero = (await call(port, 'POST', '/api/edit/hero', { token: 'secret', body: { instructions: 'Two engineers at a sunlit bench sort plain folders.' } })).json();
+  const doc = (await call(port, 'GET', `/api/edit/draft/${id}`)).json().doc;
+  doc.front.title = 'A title still being written';
+  assert.equal((await call(port, 'POST', `/api/edit/draft/${id}/autosave`, { body: { state: { doc } } })).status, 403);
+  const kept = (await call(port, 'POST', `/api/edit/draft/${id}/autosave`, { token: 'secret', body: { state: { doc, removed: [{ url: 'https://x.example' }] }, heroCandidate: hero.id } })).json();
+  assert.match(kept.savedAt, /^\d{4}-/);
+  assert.equal(reviews.length, 0, 'autosave runs no checks');
+  assert.equal(store.getRun(id).draft.markdown.includes('A title still being written'), false, 'the draft itself is untouched');
+
+  const reopened = (await call(port, 'GET', `/api/edit/draft/${id}`)).json();
+  assert.equal(reopened.autosave.state.doc.front.title, 'A title still being written');
+  assert.deepEqual(reopened.autosave.state.removed, [{ url: 'https://x.example' }]);
+  assert.equal(reopened.autosave.stale, false);
+  assert.equal(reopened.autosave.hero.id, hero.id);
+  assert.match(reopened.autosave.hero.preview, /^data:image\/webp;base64,/);
+
+  const saved = await call(port, 'POST', `/api/edit/draft/${id}/save`, { token: 'secret', body: { doc: reopened.autosave.state.doc, heroCandidate: hero.id } });
+  assert.equal(saved.status, 200, 'the autosaved image is still usable');
+  assert.equal((await call(port, 'GET', `/api/edit/draft/${id}`)).json().autosave, null, 'a save clears the autosave');
+
+  await call(port, 'POST', `/api/edit/draft/${id}/autosave`, { token: 'secret', body: { state: { doc } } });
+  const draft = store.getRun(id).draft;
+  store.updateRun(id, { draft: { ...draft, markdown: `${draft.markdown}\nA later paragraph.\n` } });
+  assert.equal((await call(port, 'GET', `/api/edit/draft/${id}`)).json().autosave.stale, true, 'flagged when the article changed underneath');
+  await call(port, 'POST', `/api/edit/draft/${id}/discard`, { token: 'secret' });
+  assert.equal((await call(port, 'GET', `/api/edit/draft/${id}`)).json().autosave, null);
+});
+
 test('an empty "New image" says what to change', () => {
   assert.match(rejectionAdvice(['text', 'text', 'charts']), /^No image passed the checks: lettering crept in.*; it drew a chart/);
   assert.match(rejectionAdvice([]), /budget is spent/);

@@ -51,7 +51,10 @@ one-click unlink), or add a link (fetched, filed and scored). **New image**
 draws a header from your instructions, as people or as Intelleo, through the
 same checks (about $0.01 a try); it is saved only with the article. Saving runs
 the gate and the fact-check; a published article's edit, with any new images,
-ships as a PR. A Markdown mode edits the whole text at once.
+ships as a PR. A Markdown mode edits the whole text at once. Edits autosave
+to the desk (`edit_autosaves` in the local store) a moment after each change,
+with no checks or cost, and come back when the editor is reopened (flagged if
+the article changed since); **Discard edits** drops them.
 
 The desk's **Sources** tab separates choosing material from writing it. Browse
 the scored source pool by story, paste a URL to add (fetched, filed under its

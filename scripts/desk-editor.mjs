@@ -14,6 +14,7 @@ export function editorPage(token) {
 <style>
 .ed-bar{position:sticky;top:0;z-index:20;display:flex;gap:12px;align-items:center;padding:10px 20px;background:rgba(11,15,26,.96);border-bottom:1px solid var(--line);font-size:14px}
 .ed-bar a.back{color:var(--copper-bright);text-decoration:none}.ed-bar .st{color:var(--muted)}.ed-bar .sp{flex:1}
+.ed-saved{color:var(--muted);font-size:12.5px}.ed-saved.warn{color:#F0907F}
 .ed-dot{width:9px;height:9px;border-radius:50%;background:var(--copper);display:none}.ed-dot.on{display:inline-block}
 .ed-btn{font:500 13px var(--body);padding:7px 13px;border-radius:6px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);cursor:pointer}
 .ed-btn:hover{border-color:var(--copper)}.ed-btn.primary{background:var(--copper);border-color:var(--copper);color:#16100A}.ed-btn:disabled{opacity:.5;cursor:wait}
@@ -85,7 +86,8 @@ dialog.ed-raw textarea{flex:1;background:var(--panel-2);color:var(--text);border
 </style></head>
 <body>
 <header class="ed-bar"><a class="back" href="/">← Articles</a><span class="st" id="ed-status">Loading…</span><span class="sp"></span>
-<span class="ed-dot" id="ed-dirty" title="Unsaved changes"></span>
+<span class="ed-saved" id="ed-saved"></span><span class="ed-dot" id="ed-dirty" title="Edits not yet checked and saved"></span>
+<button class="ed-btn" id="ed-discard" title="Throw away edits since the last Save and check">Discard edits</button>
 <button class="ed-btn" id="ed-raw">Markdown</button><button class="ed-btn primary" id="ed-save">Save and check</button></header>
 <div class="ed-grid">
  <main class="article"><div class="article-inner" id="ed-article"></div></main>
