@@ -277,7 +277,7 @@ export function verifyEvidence(draft, sources) {
       independent ||= source.kind === 'independent';
     }
     if (record.consequential && (!independent || publishers.size < 2)) {
-      throw new Error('A consequential claim lacks independent corroboration.');
+      throw new Error(`The consequential claim "${clean(record.claim).slice(0, 140)}" lacks independent corroboration: cite a passage from a second, independent publisher, or present it as the vendor's own claim ("Ai2 reports…") and mark it not consequential.`);
     }
   }
   if (draft.figures) validateFigures(draft.figures, sources);
@@ -401,6 +401,8 @@ explicitly framed as analysis ("Our read:", "In practice this means") and derive
 hypothetical example, labelled as such, and only to illustrate a sourced point. Present steps, checklists and
 procedures as the sources describe them, or mark them clearly as Intelleo's recommendation; never invent scenarios,
 numbers or procedures and present them as fact.
+A company's own figures about its product (benchmarks, speed, cost) are its claims: attribute them to it ("Ai2
+reports…") and mark them not consequential unless an independent publisher in the sources corroborates them.
 The brief's composition says how the sources fit together: follow each source's role and use. The hero is the
 anchor and sets "now". Present only material current as of the hero as current; date anything older when you use
 it ("In March 2026, X reported…") and use "context" sources only as background. Never present two figures for the
