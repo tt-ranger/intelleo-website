@@ -96,18 +96,31 @@ test('the editor document carries the central question, coherence with quotes, a
   assert.equal(toDoc({ slug: 'x', markdown }).check, null);
 });
 
-test('the evidence check reports every problem at once, so one rewrite can fix them all', () => {
+test('the evidence check reports every quote problem at once, credits misattributed quotes, and lists single-source claims', () => {
   const sources = [google, elastic];
   const claim = (text, sourceId, excerpt, consequential = false) => ({ claim: text, consequential, evidence: [{ sourceId, excerpt }] });
   const draft = { claims: [
     claim('Google wrote a guide to managed ingestion.', 12, 'A guide to the new managed ingestion features'),
     claim('Agents need a pipeline before answering about PDFs.', 12, 'Before an agent can answer a question about your PDFs', true),
     claim('Elastic sits at the center of the agent stack.', 2, 'a sentence the source never said'),
+    claim('Data is scattered.', 7, 'something else nobody said'),
   ] };
   assert.throws(() => verifyEvidence(draft, sources), (error) => {
-    assert.match(error.message, /^Fix all of these: \(1\) The consequential claim "Agents need a pipeline/);
-    assert.match(error.message, /\(2\) The evidence quote "a sentence the source never said" for the claim "Elastic sits/);
+    assert.match(error.message, /^Fix all of these: \(1\) The evidence quote "a sentence the source never said" for the claim "Elastic sits/);
+    assert.match(error.message, /\(2\) The evidence quote "something else nobody said" .* is not in source 7 \(no such source\)/);
     return true;
   });
-  assert.doesNotThrow(() => verifyEvidence({ claims: draft.claims.slice(0, 1).concat([claim('Elastic moves to the center of the stack.', 2, 'Elasticsearch moves to the center of the AI agent stack'), claim('Google wrote a guide to managed ingestion.', 12, 'A guide to the new managed ingestion features')]) }, sources));
+  const misattributed = claim('Elastic moves to the center of the stack.', 12, 'Elasticsearch moves to the center of the AI agent stack');
+  const singleSource = verifyEvidence({ claims: [...draft.claims.slice(0, 2), misattributed] }, sources);
+  assert.equal(misattributed.evidence[0].sourceId, 2, 'the quote is credited to the source that contains it');
+  assert.deepEqual(singleSource, ['Agents need a pipeline before answering about PDFs.'], 'left to the fact-check, which reads the prose');
+});
+
+test('the fact-check is told which consequential claims rest on one publisher', async () => {
+  const run = async ({ data, instructions }) => {
+    assert.deepEqual(data.singleSourceClaims, ['Agents need a pipeline.']);
+    assert.match(instructions, /attributes it to its source/);
+    return { pass: true, blockers: [], grounding: [{ paragraph: 1, kind: 'sourced', sourceIds: [12] }], answerSupported: true };
+  };
+  assert.equal((await verifyFactually(run, { body: 'Sourced paragraph.', singleSource: ['Agents need a pipeline.'] }, brief)).pass, true);
 });

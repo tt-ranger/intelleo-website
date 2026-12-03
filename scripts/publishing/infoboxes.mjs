@@ -6,7 +6,7 @@
  * Numbers and belief-vs-evidence claims must be quoted from a source, like
  * figures and the claim ledger, because readers skim boxes more than prose.
  */
-import { clean, quotedSource, valueInQuote } from './quotes.mjs';
+import { clean, locateQuote, quotedSource, valueInQuote } from './quotes.mjs';
 import { EXPERIENCE_KIND } from './experience.mjs';
 import { TEMPLATES } from './templates.mjs';
 
@@ -61,7 +61,7 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
       if (['mythPairs', 'verdict'].includes(box.type) && words(label) < 2) fail(index, `${box.type} items need a label.`);
       let source = null;
       if (QUOTED.has(box.type) || item.sourceId >= 0) {
-        source = quotedSource(item, sources);
+        source = locateQuote(item, sources);
         if (!source) problems.push(`Info box ${index + 1}, item "${text}": ${unquotedReason(item, sources)}`);
       }
       if (box.type === 'metrics') {

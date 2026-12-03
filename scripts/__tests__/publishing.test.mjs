@@ -204,7 +204,7 @@ test('verified inline evidence is required and drafts cannot add hidden HTML', (
   assert.throws(() => validateMarkdown(copy.body.replace(sources[0].url, 'https://unverified.example.org'), sources, ['/topics/ml']), /unverified/);
   assert.doesNotThrow(() => verifyEvidence(copy, sources));
   const unsupported = [{ ...claims[0], consequential: true }, ...claims.slice(1)];
-  assert.throws(() => verifyEvidence({ ...copy, claims: unsupported }, sources), /independent corroboration/);
+  assert.deepEqual(verifyEvidence({ ...copy, claims: unsupported }, sources), [claims[0].claim.replace(/\s+/g, ' ').trim()], 'listed for the fact-check to judge the prose');
 });
 
 test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a prose blocker forces a new draft', async () => {
