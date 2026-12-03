@@ -89,15 +89,23 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     note({ stage: 'compose', hero: option.row.title, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
       dropped: composed.composition.dropped.map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
     const urls = composed.sources.map(({ url }) => url);
+    // News needs a primary hero with a dated event; otherwise (or if the news rules reject it) the piece is analysis.
+    const formats = [...new Set([option.row.source_type === 'primary' ? option.format : option.format === 'news' ? 'analysis' : option.format, 'analysis'])]
+      .filter((format) => !curated?.format || format === curated.format);
     let planned;
-    try {
-      [planned] = await planCandidates(run, {
-        sources: db.scoredByUrl(RUBRIC_VERSION, urls), corpus, registry, formats: [option.format], excludedEvents: usedEvents, now, log,
-        curated: { leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format: option.format },
-      });
-    } catch (error) {
-      note({ stage: 'plan', hero: option.row.title, rejected: error.message });
-      if (curated) throw error;
+    for (const format of formats) {
+      try {
+        [planned] = await planCandidates(run, {
+          sources: db.scoredByUrl(RUBRIC_VERSION, urls), corpus, registry, formats: [format], excludedEvents: usedEvents, now, log,
+          curated: { leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format },
+        });
+        break;
+      } catch (error) {
+        note({ stage: 'plan', hero: option.row.title, format, rejected: error.message });
+      }
+    }
+    if (!planned) {
+      if (curated) throw new Error(`The planner could not make a sound brief around "${option.row.title}"; see the log.`);
       continue;
     }
     const idOf = new Map(planned.sources.map(({ url, id }) => [url, id]));
