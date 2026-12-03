@@ -119,8 +119,10 @@ test('the evidence check reports every quote problem at once, credits misattribu
 test('the fact-check is told which consequential claims rest on one publisher', async () => {
   const run = async ({ data, instructions }) => {
     assert.deepEqual(data.singleSourceClaims, ['Agents need a pipeline.']);
+    assert.deepEqual(data.allowedInternal, ['/topics/ml']);
     assert.match(instructions, /attributes it to its source/);
+    assert.match(instructions, /navigation, not claims/);
     return { pass: true, blockers: [], grounding: [{ paragraph: 1, kind: 'sourced', sourceIds: [12] }], answerSupported: true };
   };
-  assert.equal((await verifyFactually(run, { body: 'Sourced paragraph.', singleSource: ['Agents need a pipeline.'] }, brief)).pass, true);
+  assert.equal((await verifyFactually(run, { body: 'Sourced paragraph.', singleSource: ['Agents need a pipeline.'] }, brief, { allowedInternal: ['/topics/ml'] })).pass, true);
 });
