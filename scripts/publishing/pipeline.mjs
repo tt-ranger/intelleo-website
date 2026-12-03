@@ -42,7 +42,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
   const corpus = listPublished();
   const registry = loadRegistry();
   const briefs = await planCandidates(run, {
-    sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now, curated,
+    sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now, curated, log,
   });
   log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, template, titleStyle }) => ({ title, format, template, titleStyle })) }));
   for (const planned of briefs) {
