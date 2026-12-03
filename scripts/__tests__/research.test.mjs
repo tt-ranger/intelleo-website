@@ -75,14 +75,14 @@ test('web research keeps only URLs from its own search results and continues a p
       content: [{ type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://allenai.org/blog/molmoweb2' }] }] },
     { id: 'm2', stop_reason: 'end_turn', usage: { input_tokens: 200, output_tokens: 50, server_tool_use: { web_search_requests: 1 } },
       content: [{ type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error', error_code: 'unavailable' } },
-        { type: 'text', text: JSON.stringify({ results: [{ url: 'https://allenai.org/blog/molmoweb2', why: 'the announcement' }, { url: 'https://invented.example/x', why: 'made up' }] }) }] },
+        { type: 'text', text: JSON.stringify({ results: [{ url: 'https://allenai.org/blog/molmoweb2', why: 'the announcement', kind: 'primary', published: '2026-12-02' }, { url: 'https://invented.example/x', why: 'made up', kind: 'independent', published: '' }] }) }] },
   ];
   const anthropic = { beta: { messages: { stream: (params) => { sent.push(structuredClone(params)); const reply = replies.shift(); return { finalMessage: async () => reply }; } } } };
   const settled = [];
   const run = modelClient(null, { env: { LITELLM_URL: 'https://gateway.example.com/v1', LITELLM_KEY: 'k' }, anthropic,
     reserve: async () => 'r', settle: async (_db, ...args) => settled.push(args) });
   const found = await run.webResearch({ instructions: 'Find.', data: { q: 1 }, maxUses: 2 });
-  assert.deepEqual(found, [{ url: 'https://allenai.org/blog/molmoweb2', why: 'the announcement' }]);
+  assert.deepEqual(found, [{ url: 'https://allenai.org/blog/molmoweb2', why: 'the announcement', kind: 'primary', published: '2026-12-02' }]);
   assert.equal(sent[0].tools[0].type, 'web_search_20260209');
   assert.equal(sent[1].messages.length, 2, 'the paused turn is sent back to continue');
   assert.equal(settled[0][1], 300 * 2 + 60 * 10 + 2 * 10000, 'tokens plus $0.01 per search');
@@ -100,9 +100,10 @@ test('support comes from history, Bing and web search, is fetched and filed, and
   const page = (url, extra = {}) => ({ url, title: `Page ${url}`, publisher: new URL(url).hostname, date: '2026-12-02T00:00:00Z', type: 'independent',
     hash: url, excerpts: [`${url} reports on MolmoWeb 2.`], passages: [`${url} reports on MolmoWeb 2.`], lang: 'en', ...extra });
   const fetched = [];
-  const fetchPage = async ({ url }) => { fetched.push(url); return url.includes('french') ? page(url, { lang: 'fr' }) : page(url); };
+  const hints = [];
+  const fetchPage = async (hint) => { hints.push(hint); const { url } = hint; fetched.push(url); return url.includes('french') ? page(url, { lang: 'fr' }) : page(url); };
   const search = async (query, { maxAgeHours }) => { assert.equal(maxAgeHours, 720); return [{ url: 'https://news.example/m2' }, { url: 'https://site.example/it/m2' }]; };
-  const webResearch = async ({ data }) => { assert.equal(data.hero.title, 'Introducing MolmoWeb 2'); return [{ url: 'https://arxiv.example/molmoweb2', why: 'the paper' }, { url: 'https://french.example/a', why: 'x' }]; };
+  const webResearch = async ({ data }) => { assert.equal(data.hero.title, 'Introducing MolmoWeb 2'); return [{ url: 'https://arxiv.example/molmoweb2', why: 'the paper', kind: 'primary', published: '2026-12-02' }, { url: 'https://french.example/a', why: 'x', kind: 'independent', published: '' }]; };
   const run = async ({ name, data }) => {
     if (name === 'source_quality') return { results: data.map((_item, id) => ({ id, scores: { relevance: 3, authority: 3, evidence: 3, specificity: 3, freshness: 3, novelty: 3 }, evergreen: false, syndicated: false, rationale: 'ok' })) };
     assert.equal(name, 'source_coherence');
@@ -113,6 +114,8 @@ test('support comes from history, Bing and web search, is fetched and filed, and
   assert.deepEqual(result.candidates.map(({ publisher, found }) => [publisher, found]),
     [['arxiv.example', 'web search'], ['The Decoder', 'history'], ['news.example', 'bing']]);
   assert.deepEqual(result.shortlist.map(({ publisher }) => publisher), ['arxiv.example', 'The Decoder']);
+  assert.deepEqual(hints.find(({ url }) => url.includes('arxiv')), { url: 'https://arxiv.example/molmoweb2', date: '2026-12-02T00:00:00.000Z', primary: true },
+    'web search says what is primary and dates pages that carry no date of their own');
   assert.equal(store.sourcesByUrl(['https://arxiv.example/molmoweb2'])[0].origin, 'research', 'web finds are filed, never as our own feed items');
 });
 

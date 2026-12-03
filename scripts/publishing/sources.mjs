@@ -207,7 +207,8 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
   const date = dateOrNull(
     meta('article:published_time') ?? meta('datePublished') ?? meta('citation_publication_date') ?? structured?.datePublished
       ?? $('article time[datetime], main time[datetime], relative-time[datetime]').first().attr('datetime')
-      ?? (hint.primary ? hint.date : null), now,
+      // Pages without a machine-readable date fall back to the date the feed or search reported for them.
+      ?? hint.date ?? null, now,
   );
   $('script, style, nav, header, footer, aside, form, .sr-only, [hidden]').remove();
   const root = $('article').first().length ? $('article').first() : $('main, [role="main"]').first();
@@ -232,7 +233,8 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
 export async function fetchPublisher(hint, now) {
   const url = canonicalUrl(hint.url);
   if (!await allowedByRobots(url)) return null;
-  const response = await fetchPublic(url);
+  // Some publisher pages (heavy announcement pages) exceed the default limit; 5 MB still bounds the download.
+  const response = await fetchPublic(url, { limit: 5_000_000 });
   if (!response.ok || !response.headers.get('content-type')?.includes('text/html')
       || RESTRICTED.test(response.headers.get('x-robots-tag') ?? '')) return null;
   if (new URL(response.url).origin !== new URL(url).origin && !await allowedByRobots(response.url)) return null;
