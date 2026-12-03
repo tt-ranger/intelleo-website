@@ -12,7 +12,7 @@ import { FIGURE_KINDS, renderFigure, renderTitleCard, validateFigures } from './
 import { TEMPLATES, TEMPLATE_NAMES, availableTemplates, fitTemplate, recentTemplates } from './templates.mjs';
 import { TITLE_STYLES, KICKER_STYLES, chooseKickerStyle, chooseTitleStyle, headerProblems } from './headers.mjs';
 import { EXPERIENCE_TITLE, INFOBOX_TYPES, placeMarkers, sectionCount, validateInfoboxes } from './infoboxes.mjs';
-import { quotedSource, valueInQuote } from './quotes.mjs';
+import { comparable, quotedSource, valueInQuote } from './quotes.mjs';
 import { chooseMascot, mascotDay } from './mascot.mjs';
 import { storyCoverage } from './stories.mjs';
 import { quotedIn } from './coherence.mjs';
@@ -269,9 +269,9 @@ export function verifyEvidence(draft, sources) {
     let independent = false;
     for (const { sourceId, excerpt } of record.evidence) {
       const source = sources.find(({ id }) => id === sourceId);
-      const passage = clean(excerpt);
-      if (!source || passage.length < 12 || !source.excerpts.some((line) => clean(line).includes(passage))) {
-        throw new Error('An evidence quote is missing from its source.');
+      const passage = comparable(excerpt);
+      if (!source || passage.length < 12 || !source.excerpts.some((line) => comparable(line).includes(passage))) {
+        throw new Error(`The evidence quote "${clean(excerpt).slice(0, 120)}" for the claim "${clean(record.claim).slice(0, 100)}" is not in source ${sourceId}${source ? '' : ' (no such source)'}: copy the exact words of one passage of that source, without joining passages or changing any wording.`);
       }
       publishers.add(source.publisher.toLowerCase());
       independent ||= source.kind === 'independent';
