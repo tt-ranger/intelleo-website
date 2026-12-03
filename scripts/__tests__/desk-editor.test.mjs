@@ -89,7 +89,7 @@ test('a new hero image is held until save; saving a draft re-reviews it with the
   assert.equal((await call(port, 'POST', '/api/edit/hero', { token: 'secret', body: { instructions: 'Intelleo by a sunlit shelf of plain boxes.', style: 'intelleo' } })).status, 503);
   const hero = (await call(port, 'POST', '/api/edit/hero', { token: 'secret', body: { instructions: 'Two engineers at a sunlit bench sort plain folders.', style: 'people' } })).json();
   assert.deepEqual(drawn, [['people', 'Two engineers at a sunlit bench sort plain folders.']]);
-  assert.match(hero.alt, /^Illustration: Two engineers/);
+  assert.match(hero.alt, /^AI-generated photo: Two engineers/);
   assert.equal(store.getRun(id).draft.image, base.image, 'nothing is written before save');
 
   const doc = (await call(port, 'GET', `/api/edit/draft/${id}`)).json().doc;

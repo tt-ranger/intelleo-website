@@ -78,8 +78,9 @@ The steps:
    lion, edited from the approved references in `assets/character/intelleo/`,
    wearing a t-shirt from an invented band in `src/data/shirt-bands.yaml`; a
    vision check compares each image with the reference. Other days show a
-   warm scene of fictional people (checked for text, logos and malformed
-   anatomy), which is also the fallback, then a title card;
+   photorealistic scene of fictional people (checked for text, logos and
+   malformed anatomy, captioned as AI-generated), which is also the
+   fallback, then a title card;
 4. writes the files and runs the quality gate and the Astro build;
 5. pushes `editorial/<day>-<slug>`, opens a PR and turns on auto-merge, so
    GitHub merges it once the required `content-quality` check passes;

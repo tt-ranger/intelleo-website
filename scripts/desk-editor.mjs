@@ -45,8 +45,9 @@ input.ed-f.kicker{font-family:var(--mono);font-size:13px;letter-spacing:.06em;co
 .ed-in{width:100%;font:inherit;font-size:14px;background:rgba(0,0,0,.18);color:inherit;border:1px solid transparent;border-radius:5px;padding:4px 7px}
 .ed-in:focus{outline:none;border-color:var(--copper)}.ed-in.lbl{font-weight:700}.ed-in.val{font:700 18px var(--display);width:140px}
 select.ed-in{font-size:12.5px;color:var(--muted)}
-.infobox .ed-in{background:transparent;border-color:transparent;color:inherit}.infobox .ed-in:hover{border-color:rgba(0,0,0,.15)}.infobox .ed-in:focus{border-color:var(--copper);background:rgba(255,255,255,.35)}
-.infobox select.ed-in{width:auto;max-width:100%;font-size:11.5px;opacity:.7;padding:1px 4px}.infobox .ed-x{border-color:rgba(0,0,0,.15)}
+.infobox .ed-in{background:transparent;border-color:transparent;color:inherit}.infobox .ed-in:hover{border-color:var(--line)}.infobox .ed-in:focus{border-color:var(--copper);background:rgba(224,147,90,.06)}
+.ed-in{resize:none}.infobox input.ib-k,.infobox input.ib-k::placeholder{color:var(--ib-accent);font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase}:root{color-scheme:dark}select.ed-in option{background:var(--panel);color:var(--text)}
+.infobox select.ed-in{width:auto;max-width:100%;font-size:11.5px;opacity:.7;padding:1px 4px}
 .ed-boxbar{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--muted)}
 .ed-fig{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:24px 0}
 .ed-fig .svg svg{width:100%;height:auto;display:block;border-radius:8px}
@@ -80,7 +81,7 @@ select.ed-in{font-size:12.5px;color:var(--muted)}
 #ed-toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);max-width:560px;background:var(--panel);border:1px solid var(--copper);border-radius:8px;padding:12px 16px;display:none;z-index:40;font-size:14px}
 dialog.ed-raw{width:min(1000px,96vw);height:min(86vh,900px);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:16px}
 dialog.ed-raw::backdrop{background:rgba(0,0,0,.6)}dialog.ed-raw form{display:flex;flex-direction:column;height:100%;gap:10px}
-dialog.ed-raw textarea{flex:1;background:#F4EDE1;color:#1B1712;border:0;border-radius:8px;padding:14px;font:13px/1.5 var(--mono);resize:none}
+dialog.ed-raw textarea{flex:1;background:var(--panel-2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:14px;font:13px/1.5 var(--mono);resize:none}
 </style></head>
 <body>
 <header class="ed-bar"><a class="back" href="/">← Articles</a><span class="st" id="ed-status">Loading…</span><span class="sp"></span>
