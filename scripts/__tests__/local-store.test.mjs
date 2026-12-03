@@ -46,7 +46,7 @@ test('sources upsert, are assessed once per content hash, and expire', () => {
   store.saveSource({ ...source, hash: 'newer' }, event, now);
   assert.equal(store.sourceEventId(source.url), 'test-event');
   assert.equal(store.sourceEventId('https://example.com/missing'), null);
-  assert.deepEqual(store.recentEvents(now), [{ id: 'test-event', title: 'Test event', keywords: ['test', 'event'] }]);
+  assert.deepEqual(store.recentEvents(now), [{ id: 'test-event', title: 'Test event', keywords: ['test', 'event'], summary: null }]);
   assert.deepEqual([...store.recentlyFetched([source.url, 'https://example.com/other'], now)], [source.url]);
   assert.equal(store.recentlyFetched([source.url], now + 13 * 3_600_000).size, 0);
 

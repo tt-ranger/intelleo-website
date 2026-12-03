@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { fetchPublic, publicUrl } from './public-fetch.mjs';
 import { hash, reserveSearch, saveSource } from './store.mjs';
 import { searchBingNews } from './bing-news.mjs';
+import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './stories.mjs';
 
 const HOUR = 3600000;
 const QUERIES = [
@@ -51,22 +52,13 @@ export function parseFeed(xml, source) {
   }).filter((row) => row.url);
 }
 
-async function rssSources() {
+/** Feeds from src/data/feeds.yaml, fetched with conditional requests (an unchanged feed costs a 304). */
+function rssSources(db, now) {
   const { feeds } = parse(readFileSync(new URL('../../src/data/feeds.yaml', import.meta.url), 'utf8'));
-  return feeds
-    .filter(({ publisher }) => publisher !== 'Hacker News')
-    .map((source) => [source.publisher, async () => parseFeed(await publicText(source.url.replace(/^http:/, 'https:'), 'application/xml,text/xml'), source)]);
-}
-
-const hnBase = 'https://hacker-news.firebaseio.com/v0';
-async function hackerNews() {
-  const ids = JSON.parse(await publicText(`${hnBase}/topstories.json`, 'application/json'));
-  const results = await Promise.allSettled(ids.slice(0, 12).map(async (id) => {
-    if (!Number.isInteger(id)) return null;
-    const item = JSON.parse(await publicText(`${hnBase}/item/${id}.json`, 'application/json'));
-    return item?.url ? { url: item.url, primary: false } : null;
-  }));
-  return results.flatMap((row) => row.status === 'fulfilled' && row.value ? [row.value] : []);
+  return feeds.map((source) => [source.publisher, async () => {
+    const { body } = await cachedText(db, source.url.replace(/^http:/, 'https:'), 'application/xml,text/xml,application/atom+xml,application/rss+xml', { now });
+    return parseFeed(body, source);
+  }]);
 }
 
 async function releases(repo) {
@@ -246,8 +238,45 @@ export function groupEvent(source, events) {
   return { id: hash(words.join(' ') || source.url).slice(0, 32), title: source.title, keywords: words };
 }
 
-export async function ingestSources(db, { searchWindow, now = Date.now(), env = process.env, fetchImpl = fetch } = {}) {
-  const tasks = [...await rssSources(), ['Hacker News', hackerNews],
+/**
+ * Files fetched sources into stories. `cluster(items, events)` (stories.mjs `clusterStories`) groups them by event in
+ * one model call; anything it leaves out, or everything when it fails or is absent, falls back to keyword grouping.
+ */
+export async function fileSources(fetched, events, cluster, now) {
+  let assigned = new Map();
+  if (cluster && fetched.length) {
+    try {
+      assigned = await cluster(fetched, events);
+    } catch (error) {
+      console.log(JSON.stringify({ clustering: 'failed', reason: error.message }));
+    }
+  }
+  const newStories = new Map();
+  return fetched.map((source) => {
+    const match = assigned.get(source.url);
+    if (match?.eventId) {
+      const event = events.find(({ id }) => id === match.eventId);
+      if (event) return { source: { ...source, role: match.role }, event };
+    }
+    if (match?.newKey) {
+      if (!newStories.has(match.newKey)) {
+        const event = { id: hash(`story ${match.summary} ${now}`).slice(0, 32), title: match.summary, summary: match.summary, keywords: keywords(match.summary) };
+        newStories.set(match.newKey, event);
+        events.push(event);
+      }
+      return { source: { ...source, role: match.role }, event: newStories.get(match.newKey) };
+    }
+    const event = groupEvent(source, events);
+    if (!events.some(({ id }) => id === event.id)) events.push(event);
+    return { source: { ...source, role: 'coverage' }, event };
+  });
+}
+
+export async function ingestSources(db, { searchWindow, now = Date.now(), env = process.env, fetchImpl = fetch, cluster = null } = {}) {
+  const tasks = [...rssSources(db, now),
+    ['Hacker News', () => hackerNewsAlgolia(db, { now })],
+    ['Hugging Face Papers', () => hfDailyPapers(db, { now })],
+    ['Anthropic', () => anthropicNews(db, { now })],
     ...RELEASE_REPOS.map((repo) => [repo, () => releases(repo)])];
   if (searchWindow !== null && searchWindow !== undefined) {
     tasks.push(...searchTasks(db, searchWindow, { now, env, fetchImpl }));
@@ -279,20 +308,22 @@ export async function ingestSources(db, { searchWindow, now = Date.now(), env = 
   const events = db.recentEvents(now);
   const recentlyFetched = db.recentlyFetched([...hints.keys()], now);
   const queue = [...hints.values()].filter((item) => !recentlyFetched.has(item.url)).slice(0, 100);
-  let saved = 0;
+  const refetched = [];
+  const fresh = [];
   for (let start = 0; start < queue.length; start += 10) {
     const pages = await Promise.allSettled(queue.slice(start, start + 10).map((hint) => fetchPublisher(hint, now)));
     for (const result of pages) {
       if (result.status !== 'fulfilled' || !result.value) continue;
       const source = result.value;
-      const previous = db.sourceEventId(source.url);
-      const oldEvent = events.find((event) => event.id === previous);
-      const event = oldEvent ?? groupEvent(source, events);
-      if (!events.some(({ id }) => id === event.id)) events.push(event);
-      await saveSource(db, source, event);
-      saved++;
+      // A source already filed keeps its story (and role); only new ones are clustered.
+      const event = events.find(({ id }) => id === db.sourceEventId(source.url));
+      if (event) refetched.push({ source: { ...source, role: db.sourceRole(source.url) }, event });
+      else fresh.push(source);
     }
   }
-  console.log(JSON.stringify({ discovery: hints.size, saved, providerFailures: [...failures] }));
+  const filed = [...refetched, ...await fileSources(fresh, events, cluster, now)];
+  for (const { source, event } of filed) await saveSource(db, source, event);
+  const saved = filed.length;
+  console.log(JSON.stringify({ discovery: hints.size, saved, clustered: fresh.length, providerFailures: [...failures] }));
   return { saved, failures: [...failures] };
 }

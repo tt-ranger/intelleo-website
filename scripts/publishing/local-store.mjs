@@ -39,6 +39,8 @@ create table if not exists curated_briefs (
   id integer primary key autoincrement, created_at text not null, updated_at text not null,
   status text not null, lead_url text not null, source_urls text not null, notes text not null default '',
   format text, run_id integer, reason text);
+create table if not exists feed_cache (
+  url text primary key, etag text, last_modified text, body text not null, fetched_at text not null);
 create table if not exists edit_autosaves (
   key text primary key, base_hash text not null, state text not null, hero text, saved_at text not null);
 `;
@@ -53,6 +55,9 @@ const runRow = (row) => row && {
 };
 // Columns added after the first release; `migrate` adds any an older database lacks.
 const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', blockers: 'text', origin: 'text' };
+// Story clustering (scripts/publishing/stories.mjs): an event's one-line summary, and whether a source covers its
+// story or only mentions it (round-ups, release lists).
+const EXTRA_COLUMNS = { events: { summary: 'text' }, sources: { role: "text not null default 'coverage'" } };
 // A day's article slot is taken by any of these. Failed, skipped and nixed runs leave it free.
 const HOLDS_DAY = "('pending', 'paused', 'opened', 'published')";
 
@@ -80,6 +85,12 @@ export class EditorialStore {
     const present = new Set(this.db.prepare('pragma table_info(runs)').all().map(({ name }) => name));
     for (const [column, type] of Object.entries(RUN_COLUMNS)) {
       if (!present.has(column)) this.db.exec(`alter table runs add column ${column} ${type}`);
+    }
+    for (const [table, columns] of Object.entries(EXTRA_COLUMNS)) {
+      const have = new Set(this.db.prepare(`pragma table_info(${table})`).all().map(({ name }) => name));
+      for (const [column, type] of Object.entries(columns)) {
+        if (!have.has(column)) this.db.exec(`alter table ${table} add column ${column} ${type}`);
+      }
     }
   }
 
@@ -140,28 +151,45 @@ export class EditorialStore {
 
   saveSource(source, event, now = Date.now()) {
     this.transaction(() => {
-      this.db.prepare('insert or ignore into events (id, title, keywords, first_seen) values (?,?,?,?)')
-        .run(event.id, event.title, JSON.stringify(event.keywords), iso(now));
+      this.db.prepare('insert or ignore into events (id, title, keywords, first_seen, summary) values (?,?,?,?,?)')
+        .run(event.id, event.title, JSON.stringify(event.keywords ?? []), iso(now), event.summary ?? null);
+      if (event.summary) this.db.prepare('update events set summary = coalesce(summary, ?) where id = ?').run(event.summary, event.id);
       this.db.prepare(`
-        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at)
-        values (?,?,?,?,?,?,?,?,?)
+        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role)
+        values (?,?,?,?,?,?,?,?,?,?)
         on conflict (url) do update set event_id=excluded.event_id, title=excluded.title, publisher=excluded.publisher,
           published_at=excluded.published_at, source_type=excluded.source_type, content_hash=excluded.content_hash,
-          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at
+          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at, role=excluded.role
       `).run(source.url, event.id, source.title, source.publisher, isoOrNull(source.date),
-        source.type, source.hash, JSON.stringify(source.excerpts), iso(now));
+        source.type, source.hash, JSON.stringify(source.excerpts), iso(now), source.role === 'mention' ? 'mention' : 'coverage');
     });
   }
 
   recentEvents(now = Date.now()) {
-    return this.db.prepare('select id, title, keywords from events where first_seen > ? order by first_seen desc limit 1500')
+    return this.db.prepare('select id, title, keywords, summary from events where first_seen > ? order by first_seen desc limit 1500')
       .all(ago(10, now)).map((row) => ({ ...row, keywords: JSON.parse(row.keywords) }));
+  }
+
+  // Conditional-request validators and the last body per feed or API URL (scripts/publishing/stories.mjs).
+  getFeedCache(url) {
+    const row = this.db.prepare('select etag, last_modified, body from feed_cache where url = ?').get(url);
+    return row && { etag: row.etag, lastModified: row.last_modified, body: row.body };
+  }
+
+  saveFeedCache(url, { etag, lastModified, body }, now = Date.now()) {
+    this.db.prepare(`insert into feed_cache (url, etag, last_modified, body, fetched_at) values (?,?,?,?,?)
+      on conflict(url) do update set etag = excluded.etag, last_modified = excluded.last_modified, body = excluded.body, fetched_at = excluded.fetched_at`)
+      .run(url, etag ?? null, lastModified ?? null, body, iso(now));
   }
 
   recentlyFetched(urls, now = Date.now()) {
     const fetched = this.db.prepare('select 1 from sources where url = ? and fetched_at > ?');
     const since = iso(now - 12 * 3_600_000);
     return new Set(urls.filter((url) => fetched.get(url, since)));
+  }
+
+  sourceRole(url) {
+    return this.db.prepare('select role from sources where url = ?').get(url)?.role ?? 'coverage';
   }
 
   sourceEventId(url) {

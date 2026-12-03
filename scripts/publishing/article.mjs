@@ -14,6 +14,7 @@ import { TITLE_STYLES, KICKER_STYLES, chooseKickerStyle, chooseTitleStyle, heade
 import { EXPERIENCE_TITLE, INFOBOX_TYPES, placeMarkers, sectionCount, validateInfoboxes } from './infoboxes.mjs';
 import { quotedSource, valueInQuote } from './quotes.mjs';
 import { chooseMascot, mascotDay } from './mascot.mjs';
+import { storyCoverage } from './stories.mjs';
 
 const HOUR = 3600000;
 const candidateSchema = object({
@@ -51,15 +52,22 @@ const CLUSTER_LABELS = { ai: 'Artificial Intelligence', ml: 'Machine Learning', 
   'software-for-ai': 'Software for AI', geo: 'Generative Engine Optimization' };
 const FORMAT_LABELS = { news: 'News', analysis: 'Analysis', explainer: 'Explainer' };
 
-function rankedPool(sources, now) {
+/**
+ * The planner's pool, story first: stories with a qualifying lead, ranked by how many publishers cover them
+ * (round-ups and passing mentions don't count, nor can they lead), then their sources, then the newest rest.
+ */
+export function rankedPool(sources, now) {
   const seen = new Set();
   const rows = sources.filter((source) => {
     if (!source.content_hash || seen.has(source.content_hash) || source.verdict.syndicated) return false;
     seen.add(source.content_hash);
     return true;
   });
-  const leaders = rows.filter((row) => row.verdict.qualifies && now - new Date(row.published_at).valueOf() <= 14 * 24 * HOUR);
-  const leadersByEvent = [...new Map(leaders.map((row) => [row.event_id, row])).values()].slice(0, 18);
+  const coverage = storyCoverage(rows);
+  const leaders = rows.filter((row) => row.verdict.qualifies && row.role !== 'mention' && now - new Date(row.published_at).valueOf() <= 14 * 24 * HOUR);
+  const leadersByEvent = [...new Map(leaders.map((row) => [row.event_id, row])).values()]
+    .sort((a, b) => (coverage.get(b.event_id) ?? 0) - (coverage.get(a.event_id) ?? 0))
+    .slice(0, 18);
   const candidates = rows.filter((row) => leadersByEvent.some((lead) => lead.event_id === row.event_id)).slice(0, 35);
   return [...new Set([...leadersByEvent, ...candidates, ...rows.slice(0, 36)])].slice(0, 52);
 }

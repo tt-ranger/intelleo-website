@@ -1,22 +1,21 @@
-# Free RSS sources for the recency axis of topic planning.
-# No API keys, no paid tiers. Add or remove freely.
+# Free RSS/Atom sources for the recency axis of topic planning.
+# No API keys, no paid tiers. Add or remove freely. `primary: false` marks commentary and newsletters (default:
+# primary, the original publisher). Hacker News (Algolia), Hugging Face Daily Papers and Anthropic's news sitemap
+# have their own adapters in scripts/publishing/stories.mjs.
 feeds:
-  - url: http://export.arxiv.org/rss/cs.AI
+  - url: https://rss.arxiv.org/rss/cs.AI
     publisher: arXiv cs.AI
     clusters: [ai, ml]
-  - url: http://export.arxiv.org/rss/cs.LG
+  - url: https://rss.arxiv.org/rss/cs.LG
     publisher: arXiv cs.LG
     clusters: [ml]
-  - url: http://export.arxiv.org/rss/cs.IR
+  - url: https://rss.arxiv.org/rss/cs.IR
     publisher: arXiv cs.IR
     clusters: [software-for-ai, geo]
-  - url: http://export.arxiv.org/rss/cs.DB
+  - url: https://rss.arxiv.org/rss/cs.DB
     publisher: arXiv cs.DB
     clusters: [data]
-  - url: https://hnrss.org/frontpage?points=150
-    publisher: Hacker News
-    clusters: [ai, ml, data, software-for-ai, geo]
-  - url: https://openai.com/blog/rss.xml
+  - url: https://openai.com/news/rss.xml
     publisher: OpenAI
     clusters: [ai, software-for-ai]
   - url: https://huggingface.co/blog/feed.xml
@@ -25,3 +24,17 @@ feeds:
   - url: https://developers.googleblog.com/feeds/posts/default
     publisher: Google Developers
     clusters: [ai, geo]
+  - url: https://rss.arxiv.org/rss/cs.CL
+    publisher: arXiv cs.CL
+    clusters: [ai, ml]
+  - url: https://deepmind.google/blog/rss.xml
+    publisher: Google DeepMind
+    clusters: [ai, ml]
+  - url: https://simonwillison.net/atom/everything/
+    publisher: Simon Willison
+    primary: false
+    clusters: [ai, software-for-ai]
+  - url: https://latent.space/feeds/news.xml
+    publisher: Latent Space
+    primary: false
+    clusters: [ai, ml, software-for-ai]

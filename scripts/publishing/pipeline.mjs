@@ -3,6 +3,7 @@ import { planCandidates, produceDraft, validEvent } from './article.mjs';
 import { scoreSources, scoredSources } from './editorial.mjs';
 import { ingestSources, fetchPublisher } from './sources.mjs';
 import { attachExperience, EXPERIENCE_KIND } from './experience.mjs';
+import { clusterStories } from './stories.mjs';
 
 // One article a day. A new domain earns trust through depth, not volume, and
 // scaled-content signals are site-wide.
@@ -12,7 +13,8 @@ const SEARCH_WINDOWS = [0, 1];
 
 /** Discovers and scores today's sources. Search spend is capped per provider and day by the store. */
 export async function refreshSources(db, run, { now = Date.now(), env = process.env, log = console.log } = {}) {
-  for (const searchWindow of SEARCH_WINDOWS) await ingestSources(db, { now, searchWindow, env });
+  const cluster = (items, events) => clusterStories(run, items, events);
+  for (const searchWindow of SEARCH_WINDOWS) await ingestSources(db, { now, searchWindow, env, cluster });
   const assessed = await scoreSources(db, run, { limit: 36 });
   db.expire(now);
   log(JSON.stringify({ stage: 'sources', assessed }));
