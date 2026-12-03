@@ -1,6 +1,15 @@
 /** Shared checks that a value shown to readers is quoted, verbatim, from a supplied source. */
 export const clean = (value = '') => String(value).replace(/\s+/g, ' ').trim();
 
+/**
+ * A passage as compared for quoting: typographic quotes, apostrophes, dashes, ellipses and non-breaking spaces become
+ * their plain forms, so a quote typed with straight quotes still matches a source that uses curly ones. The words
+ * must still match exactly.
+ */
+export const comparable = (value = '') => clean(String(value)
+  .replace(/[\u2018\u2019\u201A\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u2033]/g, '"')
+  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u2026/g, '...').replace(/[\u00A0\u202F]/g, ' '));
+
 /** Numbers in a passage, ignoring thousands separators. */
 export function numbersIn(quote) {
   return (clean(quote).replace(/(?<=\d),(?=\d)/g, '').match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
@@ -9,8 +18,8 @@ export function numbersIn(quote) {
 /** Returns the source if `excerpt` (at least 12 characters) appears in it verbatim, otherwise null. */
 export function quotedSource({ sourceId, excerpt }, sources) {
   const source = sources.find(({ id }) => id === sourceId);
-  const quote = clean(excerpt);
-  if (!source || quote.length < 12 || !source.excerpts.some((line) => clean(line).includes(quote))) return null;
+  const quote = comparable(excerpt);
+  if (!source || quote.length < 12 || !source.excerpts.some((line) => comparable(line).includes(quote))) return null;
   return source;
 }
 

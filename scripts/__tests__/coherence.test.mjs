@@ -29,6 +29,9 @@ test('relevant passages bear on the central question and always keep the relevan
   assert.deepEqual(picked, google.passages.filter((line) => picked.includes(line)), 'document order');
   assert.ok(quotedIn(google, 'handles parsing, segmentation and embedding'), 'quotes are found in the fuller text too');
   assert.equal(quotedIn(google, 'not in the source at all here'), false);
+  const curly = { excerpts: ['Ai2\u2019s agent \u2014 the \u201Copen\u201D one \u2026 works.'], passages: [] };
+  assert.ok(quotedIn(curly, 'Ai2\'s agent - the "open" one ... works'), 'typography differences still match');
+  assert.equal(quotedIn(curly, 'Ai2\'s agent - the "closed" one'), false, 'words must still match');
   assert.deepEqual(cappedPassages(['a'.repeat(700), 'b'.repeat(10)], { total: 605 }), ['a'.repeat(600)]);
 });
 

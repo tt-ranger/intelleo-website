@@ -10,6 +10,7 @@
  */
 import { MODELS, object, list, text, integer } from './models.mjs';
 import { EXPERIENCE_KIND } from './experience.mjs';
+import { comparable } from './quotes.mjs';
 
 const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 const STOP = new Set(['about', 'after', 'their', 'there', 'these', 'those', 'which', 'would', 'should', 'could', 'what', 'when', 'where', 'while', 'with', 'from', 'into', 'than', 'that', 'this', 'they', 'them', 'does', 'have', 'more', 'most', 'teams', 'team', 'your']);
@@ -20,8 +21,8 @@ export const allPassages = (source) => [...new Set([...(source.passages ?? []), 
 
 /** True when `quote` appears in the source's text. */
 export function quotedIn(source, quote) {
-  const wanted = clean(quote);
-  return wanted.length >= 12 && allPassages(source).some((line) => clean(line).includes(wanted));
+  const wanted = comparable(quote);
+  return wanted.length >= 12 && allPassages(source).some((line) => comparable(line).includes(wanted));
 }
 
 /**
