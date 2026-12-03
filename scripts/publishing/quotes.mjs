@@ -10,6 +10,17 @@ export const comparable = (value = '') => clean(String(value)
   .replace(/[\u2018\u2019\u201A\u2032]/g, "'").replace(/[\u201C\u201D\u201E\u2033]/g, '"')
   .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u2026/g, '...').replace(/[\u00A0\u202F]/g, ' '));
 
+/**
+ * The source an exact quote comes from: the cited one when the quote is in it, otherwise the only other source that
+ * contains it verbatim (the writer quoted correctly but cited the wrong ID). Null when no single source has it.
+ */
+export function locateQuote({ sourceId, excerpt }, sources) {
+  const cited = quotedSource({ sourceId, excerpt }, sources);
+  if (cited) return cited;
+  const holders = sources.filter(({ id }) => quotedSource({ sourceId: id, excerpt }, sources));
+  return holders.length === 1 ? holders[0] : null;
+}
+
 /** Numbers in a passage, ignoring thousands separators. */
 export function numbersIn(quote) {
   return (clean(quote).replace(/(?<=\d),(?=\d)/g, '').match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);

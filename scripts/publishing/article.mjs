@@ -3,7 +3,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { existsSync, readFileSync } from 'node:fs';
 import { articlesInWindow, editorialDay, clusterCounts, subjectCounts, parseArticleText } from '../lib/articles.mjs';
-import { runPureChecks } from '../lib/checks.mjs';
+import { checkSectionCitations, runPureChecks } from '../lib/checks.mjs';
 import { MODELS, object, list, text, boolean, integer, number } from './models.mjs';
 import { reviewEditorial } from './editorial.mjs';
 import { hash } from './store.mjs';
@@ -12,7 +12,7 @@ import { FIGURE_KINDS, renderFigure, renderTitleCard, validateFigures } from './
 import { TEMPLATES, TEMPLATE_NAMES, availableTemplates, fitTemplate, recentTemplates } from './templates.mjs';
 import { TITLE_STYLES, KICKER_STYLES, chooseKickerStyle, chooseTitleStyle, headerProblems } from './headers.mjs';
 import { EXPERIENCE_TITLE, INFOBOX_TYPES, placeMarkers, sectionCount, validateInfoboxes } from './infoboxes.mjs';
-import { comparable, quotedSource, valueInQuote } from './quotes.mjs';
+import { comparable, locateQuote, quotedSource, valueInQuote } from './quotes.mjs';
 import { chooseMascot, mascotDay } from './mascot.mjs';
 import { storyCoverage } from './stories.mjs';
 import { quotedIn } from './coherence.mjs';
@@ -262,12 +262,14 @@ export function validateMarkdown(body, sources, internal) {
 }
 
 /**
- * Checks the writer's evidence ledger: every quote is in its source, and every consequential claim is corroborated
- * by an independent second publisher. All problems are reported together, so one rewrite can fix them all.
+ * Checks the writer's evidence ledger: every quote is in its source (a quote cited to the wrong source is credited to
+ * the one source that contains it). Returns the consequential claims that rest on one publisher or on no independent
+ * one; the fact-check then blocks any of them the prose states as fact rather than attributing to its source.
  */
 export function verifyEvidence(draft, sources) {
   if (draft.claims.length < 3 || draft.claims.length > 36) throw new Error('Invalid number of evidence records.');
   const problems = [];
+  const singleSource = [];
   for (const record of draft.claims) {
     if (clean(record.claim).length < 12 || !record.evidence.length) {
       problems.push(`The claim "${clean(record.claim).slice(0, 100)}" has no evidence: quote a source passage for it, or remove it.`);
@@ -276,23 +278,23 @@ export function verifyEvidence(draft, sources) {
     const publishers = new Set();
     let independent = false;
     let quoted = true;
-    for (const { sourceId, excerpt } of record.evidence) {
-      const source = sources.find(({ id }) => id === sourceId);
-      const passage = comparable(excerpt);
-      if (!source || passage.length < 12 || !source.excerpts.some((line) => comparable(line).includes(passage))) {
-        problems.push(`The evidence quote "${clean(excerpt).slice(0, 120)}" for the claim "${clean(record.claim).slice(0, 100)}" is not in source ${sourceId}${source ? '' : ' (no such source)'}: copy the exact words of one passage of that source, without joining passages or changing any wording.`);
+    for (const entry of record.evidence) {
+      const source = locateQuote(entry, sources);
+      if (!source) {
+        const cited = sources.some(({ id }) => id === entry.sourceId);
+        problems.push(`The evidence quote "${clean(entry.excerpt).slice(0, 120)}" for the claim "${clean(record.claim).slice(0, 100)}" is not in source ${entry.sourceId}${cited ? '' : ' (no such source)'}: copy the exact words of one passage of that source, without joining passages or changing any wording.`);
         quoted = false;
         continue;
       }
+      entry.sourceId = source.id;
       publishers.add(source.publisher.toLowerCase());
       independent ||= source.kind === 'independent';
     }
-    if (quoted && record.consequential && (!independent || publishers.size < 2)) {
-      problems.push(`The consequential claim "${clean(record.claim).slice(0, 140)}" lacks independent corroboration: cite a passage from a second, independent publisher, or present it as the source's own claim ("Ai2 reports…") and mark it not consequential.`);
-    }
+    if (quoted && record.consequential && (!independent || publishers.size < 2)) singleSource.push(clean(record.claim));
   }
   if (problems.length) throw new Error(problems.length === 1 ? problems[0] : `Fix all of these: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join(' ')}`);
   if (draft.figures) validateFigures(draft.figures, sources);
+  return singleSource;
 }
 
 function slugFor(title, eventId) {
@@ -392,9 +394,13 @@ article cites; "unsupported" when it brings in material the sources do not conta
 scenarios or procedures presented as fact). Set answerSupported to whether the opening answer follows from the sources.
 If a composition is given, it lists each source's role and the date its facts are current as of: block any older or
 superseded information presented as current, any "context" source used as current fact without its date, and any
-claim the composition's gaps rule out.`,
+claim the composition's gaps rule out.
+singleSourceClaims lists consequential claims that rest on one publisher or on no independent publisher. Block any
+the article states as established fact; one passes when the copy attributes it to its source ("Ai2 reports…",
+"according to Hark").`,
     data: { draft, paragraphs: paragraphs.map((text, index) => ({ n: index + 1, text })), centralQuestion: brief.centralQuestion,
       ...(brief.composition && { composition: brief.composition }),
+      singleSourceClaims: draft.singleSource ?? [],
       sources: brief.sources, eventAt: brief.eventAt, dateEvidence: brief.dateEvidence, lead: brief.lead },
   });
   const grounding = (verdict.grounding ?? []).filter(({ paragraph }) => paragraph >= 1 && paragraph <= paragraphs.length)
@@ -597,9 +603,15 @@ export async function produceDraft(run, brief, {
       priorDraft = { ...draft, claims: [], tags: [] };
       try {
         if (/\{\{/.test(draft.body)) throw new Error('Remove {{…}} markers; boxes and figures are placed by another step.');
+        // Header, evidence and section-citation problems are reported together, so one rewrite can fix them all.
         const problems = template ? headerProblems(draft.title, draft.kicker) : [];
+        try {
+          draft.singleSource = verifyEvidence(draft, brief.sources);
+        } catch (error) {
+          problems.push(error.message);
+        }
+        problems.push(...checkSectionCitations({ data: { automated: true, publishDate }, body: draft.body }).map(({ message }) => message));
         if (problems.length) throw new Error(problems.join(' '));
-        verifyEvidence(draft, brief.sources);
         validateMarkdown(draft.body, brief.sources, allowedInternal);
         prose = draft;
         visuals = null;

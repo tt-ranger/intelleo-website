@@ -33,12 +33,17 @@ test('a metric must be quoted, and its value must appear in the quote', () => {
   assert.throws(() => validateInfoboxes(invented, { template: 'scorecard', sources: external, sections: 2 }), /must appear in its quoted passage/);
   const twoBad = structuredClone(scorecard);
   twoBad[0].items[0] = { ...twoBad[0].items[0], excerpt: 'words the source never wrote' };
-  twoBad[0].items[1] = { ...twoBad[0].items[1], sourceId: 99 };
+  twoBad[0].items[1] = { ...twoBad[0].items[1], sourceId: 99, excerpt: 'a passage that no source contains' };
   assert.throws(() => validateInfoboxes(twoBad, { template: 'scorecard', sources: external, sections: 2 }), (error) => {
     assert.match(error.message, /^Fix all of these: \(1\) Info box 1, item "Median latency after the change": the quote "words the source never wrote" is not in source/);
     assert.match(error.message, /\(2\) Info box 1, item "[^"]+": source ID 99 is not one of the brief's sources/);
     return true;
   });
+  const twoSources = [...external, { id: 5, url: 'https://other.example/x', publisher: 'Other', kind: 'independent', excerpts: ['Unrelated text about something else.'] }];
+  const wrongId = structuredClone(scorecard);
+  wrongId[0].items[0].sourceId = 5;
+  assert.equal(validateInfoboxes(wrongId, { template: 'scorecard', sources: twoSources, sections: 2 })[0].box.items[0].source, 'https://example.org/bench',
+    'a quote cited to the wrong source is credited to the one that has it');
   assert.equal(valueInQuote('1,200 tokens', 'about 1200 tokens'), true);
   assert.equal(valueInQuote('fast', quote), false);
 });
