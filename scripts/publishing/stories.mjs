@@ -42,7 +42,7 @@ export function hfPaperHints(json, limit = 10) {
     .filter((entry) => /^\d{4}\.\d{4,5}$/.test(entry?.paper?.id ?? ''))
     .sort((a, b) => (b.paper.upvotes ?? 0) - (a.paper.upvotes ?? 0))
     .slice(0, limit)
-    .map(({ paper }) => ({ url: `https://arxiv.org/abs/${paper.id}`, date: paper.publishedAt, primary: true }));
+    .map(({ paper }) => ({ url: `https://arxiv.org/abs/${paper.id}`, date: paper.publishedAt, primary: true, signals: { upvotes: paper.upvotes ?? 0 } }));
 }
 
 export async function hfDailyPapers(db, { now = Date.now(), fetchImpl } = {}) {
@@ -60,7 +60,7 @@ export function hnHints(json, minPoints = 100) {
     .filter((hit) => hit.url && (hit.points ?? 0) >= minPoints && AI_TERMS.test(hit.title ?? ''))
     .sort((a, b) => b.points - a.points)
     .slice(0, 15)
-    .map((hit) => ({ url: hit.url, date: hit.created_at, primary: false }));
+    .map((hit) => ({ url: hit.url, date: hit.created_at, primary: false, signals: { points: hit.points ?? 0, comments: hit.num_comments ?? 0 } }));
 }
 
 export async function hackerNewsAlgolia(db, { now = Date.now(), fetchImpl } = {}) {

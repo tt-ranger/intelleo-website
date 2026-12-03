@@ -134,9 +134,9 @@ test('the Sources API lists the pool, adds a URL, validates and saves briefs, an
   assert.equal(add.status, 200);
   assert.deepEqual(added, [{ url: 'https://new.example/x', primary: true }]);
 
-  const bad = await call(port, 'POST', '/api/briefs', { host, token, body: { leadUrl: pool[1].url, sourceUrls: [pool[2].url] } });
+  const bad = await call(port, 'POST', '/api/briefs', { host, token, body: { leadUrl: '', sourceUrls: [pool[2].url] } });
   assert.equal(bad.status, 400);
-  assert.match(bad.json().error, /three to six/);
+  assert.match(bad.json().error, /Choose a hero/);
 
   const queued = (await call(port, 'POST', '/api/briefs', { host, token, body: { leadUrl: pool[0].url, sourceUrls: [pool[1].url, pool[2].url, pool[0].url], notes: '  Cost first. ' } })).json();
   assert.deepEqual(store.getBrief(queued.id).source_urls, [pool[1].url, pool[2].url]);

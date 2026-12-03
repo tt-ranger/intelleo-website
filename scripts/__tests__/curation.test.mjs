@@ -52,14 +52,14 @@ test('a curated plan explains why it cannot be used', async () => {
   await assert.rejects(plan({ centralQuestion: '' }), /states no central question/);
 });
 
-test('the desk checks a selection with the planner rules before saving it', () => {
+test('the desk accepts a hero alone, or with up to five required sources from the pool', () => {
+  assert.deepEqual(checkSelection(pool, { leadUrl: pool[1].url }).problems, [], 'support is gathered automatically');
   assert.deepEqual(checkSelection(pool, curated).problems, []);
   assert.deepEqual(checkSelection(pool, curated).sourceUrls, [pool[1].url, pool[2].url]);
-  assert.match(checkSelection(pool, { ...curated, leadUrl: pool[1].url, sourceUrls: [pool[2].url, pool[3].url] }).problems.join(' '), /primary/);
-  assert.match(checkSelection(pool, { ...curated, format: 'news', leadUrl: pool[1].url, sourceUrls: [pool[0].url, pool[2].url] }).problems.join(' '), /News needs a primary source as the lead/);
-  assert.match(checkSelection(pool, { ...curated, sourceUrls: [] }).problems.join(' '), /three to six/);
-  const samePublisher = [row(5, { type: 'primary', publisher: 'Same' }), row(6, { publisher: 'Same' }), row(7, { publisher: 'same' })];
-  assert.match(checkSelection(samePublisher, { leadUrl: samePublisher[0].url, sourceUrls: [samePublisher[1].url, samePublisher[2].url] }).problems.join(' '), /two different publishers/);
+  assert.match(checkSelection(pool, { ...curated, leadUrl: '' }).problems.join(' '), /Choose a hero/);
+  assert.match(checkSelection(pool, { ...curated, sourceUrls: ['https://gone.example/x'] }).problems.join(' '), /no longer in the scored pool/);
+  const many = Array.from({ length: 6 }, (_, n) => row(20 + n));
+  assert.match(checkSelection([...pool, ...many], { leadUrl: pool[0].url, sourceUrls: many.map(({ url }) => url) }).problems.join(' '), /at most five/);
   assert.match(checkSelection(pool, { ...curated, format: 'opinion' }).problems.join(' '), /Unknown format/);
 });
 
@@ -67,7 +67,7 @@ test('the pool is grouped by story, newest first, with lead-quality flagged', ()
   const groups = sourceGroups([{ ...pool[3], published_at: '2026-11-24T08:00:00.000Z' }, ...pool.slice(0, 3)]);
   assert.deepEqual(groups.map(({ event, qualifies, sources }) => [event, qualifies, sources.length]), [['event-b', true, 1], ['event-a', false, 3]]);
   assert.deepEqual(Object.keys(groups[1].sources[0]).sort(),
-    ['date', 'evergreen', 'excerpts', 'publisher', 'qualifies', 'rationale', 'scores', 'syndicated', 'title', 'type', 'url']);
+    ['date', 'evergreen', 'excerpts', 'hero', 'origin', 'publisher', 'qualifies', 'rationale', 'scores', 'syndicated', 'title', 'type', 'url']);
 });
 
 test('curated briefs are stored and taken oldest first', () => {

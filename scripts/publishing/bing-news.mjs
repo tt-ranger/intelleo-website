@@ -34,11 +34,16 @@ export function bingNewsUrls(xml, now = Date.now(), maxAgeHours = 72) {
   return results;
 }
 
-export async function searchBingNews(query, { now = Date.now(), fetchImpl = fetch } = {}) {
-  const response = await fetchImpl(FEED + encodeURIComponent(query), {
+/**
+ * `maxAgeHours` (default 72) bounds result age; research on a chosen hero passes a wider window (e.g. 30 days),
+ * which also drops Bing's own 7-day filter.
+ */
+export async function searchBingNews(query, { now = Date.now(), fetchImpl = fetch, maxAgeHours = 72 } = {}) {
+  const feed = maxAgeHours > 7 * 24 ? FEED.replace('qft=interval%3d%228%22&', '') : FEED;
+  const response = await fetchImpl(feed + encodeURIComponent(query), {
     redirect: 'follow', signal: AbortSignal.timeout(10000),
     headers: { accept: 'application/rss+xml,application/xml,text/xml', 'user-agent': 'Mozilla/5.0 (compatible; intelleo-editorial)' },
   });
   if (!response.ok) throw new Error(`Bing News HTTP ${response.status}.`);
-  return bingNewsUrls(await response.text(), now);
+  return bingNewsUrls(await response.text(), now, maxAgeHours);
 }

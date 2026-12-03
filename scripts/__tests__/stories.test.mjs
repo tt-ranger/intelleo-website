@@ -14,8 +14,8 @@ test('Hugging Face daily papers become arXiv primary sources, most upvoted first
     { paper: { id: 'not-an-arxiv-id', upvotes: 99 } },
   ];
   assert.deepEqual(hfPaperHints(json), [
-    { url: 'https://arxiv.org/abs/2612.00002', date: '2026-12-02T00:00:00.000Z', primary: true },
-    { url: 'https://arxiv.org/abs/2612.00001', date: '2026-12-02T00:00:00.000Z', primary: true },
+    { url: 'https://arxiv.org/abs/2612.00002', date: '2026-12-02T00:00:00.000Z', primary: true, signals: { upvotes: 40 } },
+    { url: 'https://arxiv.org/abs/2612.00001', date: '2026-12-02T00:00:00.000Z', primary: true, signals: { upvotes: 3 } },
   ]);
   assert.deepEqual(hfPaperHints({ error: 'x' }), []);
 });
@@ -28,6 +28,7 @@ test('Hacker News keeps high-point AI stories that link out, not other news', ()
     { title: 'A new open-weight model', url: 'https://example.org/m', points: 60 },
   ] };
   assert.deepEqual(hnHints(json).map(({ url }) => url), ['https://deepmind.google/blog/x']);
+  assert.deepEqual(hnHints(json)[0].signals, { points: 132, comments: 0 });
 });
 
 test('Anthropic news comes from its sitemap: recent /news/ pages only, newest first', () => {

@@ -88,7 +88,14 @@ function briefCheck(evidence) {
   const grounding = (evidence.grounding ?? []).map(({ paragraph, kind, sourceIds = [], text }) => ({
     paragraph, kind, text: text ?? '', sources: sourceIds.map((id) => byId.get(id)?.publisher).filter(Boolean),
   }));
-  return { centralQuestion: brief.centralQuestion ?? null, coherence, grounding };
+  // Hero-first briefs (research.mjs): why this hero, and the composing editor's roles, dates, notes and gaps.
+  const composition = brief.composition ?? null;
+  return {
+    centralQuestion: brief.centralQuestion ?? null, coherence, grounding,
+    hero: brief.hero ?? null,
+    roles: Object.fromEntries((composition?.sources ?? []).map(({ url, role, asOf, use, found }) => [url, { role, asOf, use, found }])),
+    notes: composition?.notes ?? [], gaps: composition?.gaps ?? [], dropped: composition?.dropped ?? [],
+  };
 }
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);

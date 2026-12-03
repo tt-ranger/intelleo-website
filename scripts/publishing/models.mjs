@@ -17,6 +17,8 @@ const STANDARD = Object.freeze({
 const isClaude = (model) => model.startsWith('claude-');
 // Opus 5.5 and Sonnet 5.5 always think; thinking tokens count against max_tokens, so the cap leaves room for them.
 const THINKING_ALLOWANCE = 16000;
+// Anthropic web search: $10 per 1,000 searches.
+const WEB_SEARCH_MICROS = 10000;
 
 export const text = { type: 'string' };
 export const boolean = { type: 'boolean' };
@@ -94,7 +96,7 @@ export function modelClient(db, {
     return claude;
   };
 
-  return async function run({ model, name, schema, instructions, data, maxOutput, images = [], effort }) {
+  const run = async function run({ model, name, schema, instructions, data, maxOutput, images = [], effort }) {
     const rates = STANDARD[model];
     if (!rates) throw new Error('Model is outside the editorial allowlist.');
     if (isClaude(model)) return runClaude({ model, name, schema, instructions, data, maxOutput, images, effort }, rates);
@@ -163,6 +165,58 @@ export function modelClient(db, {
     if (!validators.get(schema)(value)) throw new Error(`${name}: invalid structured response.`);
     return value;
   };
+  run.webResearch = (request) => webResearch(request);
+  return run;
+
+  /**
+   * Live research for a chosen hero: Sonnet 5.5 with Anthropic's web search tool. Returns `[{ url, why }]`, only for
+   * URLs that appeared in the call's own search results (nothing invented). Searches are billed at $0.01 each on
+   * top of tokens; the whole call is reserved against the daily budget first.
+   */
+  async function webResearch({ instructions, data, maxUses = 4 }) {
+    const model = MODELS.sonnet;
+    const rates = STANDARD[model];
+    const schema = object({ results: list(object({ url: text, why: text })) });
+    const bytes = Buffer.byteLength(JSON.stringify(data) + instructions, 'utf8');
+    // Search results come back as input on later turns; allow ~12k tokens of them per search.
+    const maximum = Math.ceil((bytes + 2048 + maxUses * 12000) * rates[0] * 2 + (4000 + THINKING_ALLOWANCE) * rates[1] + maxUses * WEB_SEARCH_MICROS);
+    const reservation = await reserve(db, model, maximum);
+    if (!reservation) throw new BudgetExhausted('The daily model budget is exhausted.');
+    const messages = [{ role: 'user', content: JSON.stringify(data) }];
+    const seen = new Set();
+    let spent = 0;
+    let message;
+    // A failed call keeps its full reservation (it may still be billed); a completed one settles to its usage.
+    {
+      for (let turn = 0; turn < 4; turn++) {
+        message = await claudeClient().beta.messages.stream({
+          model, max_tokens: 4000 + THINKING_ALLOWANCE, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+          system: instructions, messages,
+          tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: maxUses }],
+          output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+        }).finalMessage();
+        const usage = message.usage ?? {};
+        spent += ((usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)) * rates[0]
+          + (usage.output_tokens ?? 0) * rates[1] + (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_MICROS;
+        for (const block of message.content) {
+          if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
+            for (const result of block.content) if (result.url) seen.add(result.url);
+          }
+        }
+        // A long search turn may pause; send it back to continue.
+        if (message.stop_reason !== 'pause_turn') break;
+        messages.push({ role: 'assistant', content: message.content });
+      }
+    }
+    await settle(db, reservation, Math.max(Math.ceil(spent), 1), message?.id ?? null);
+    if (message.stop_reason === 'refusal') throw new Error('web_research: the model declined.');
+    const textOut = message.content.filter((block) => block.type === 'text').map((block) => block.text).join('');
+    let value;
+    try { value = JSON.parse(textOut); } catch { throw new Error('web_research: missing structured response.'); }
+    if (!validators.has(schema)) validators.set(schema, validator.compile(schema));
+    if (!validators.get(schema)(value)) throw new Error('web_research: invalid structured response.');
+    return value.results.filter(({ url }) => seen.has(url));
+  }
 
   /** Claude calls: the same budget discipline as the gateway, settled from the reported token usage. */
   async function runClaude(request, rates) {

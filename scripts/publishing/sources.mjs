@@ -5,6 +5,7 @@ import { fetchPublic, publicUrl } from './public-fetch.mjs';
 import { hash, reserveSearch, saveSource } from './store.mjs';
 import { searchBingNews } from './bing-news.mjs';
 import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './stories.mjs';
+import { OWN_ORIGIN } from './local-store.mjs';
 
 const HOUR = 3600000;
 const QUERIES = [
@@ -71,13 +72,13 @@ function rssSources(db, now) {
   return feeds.map((source) => [source.publisher, async () => {
     const { body } = await cachedText(db, source.url.replace(/^http:/, 'https:'), 'application/xml,text/xml,application/atom+xml,application/rss+xml', { now });
     return parseFeed(body, source);
-  }]);
+  }, `feed:${source.publisher}`]);
 }
 
 async function releases(repo) {
   const data = JSON.parse(await publicText(`https://api.github.com/repos/${repo}/releases?per_page=3`, 'application/vnd.github+json'));
   return data.filter((release) => !release.draft && !release.prerelease && release.published_at)
-    .map((release) => ({ url: release.html_url, date: release.published_at, primary: true }));
+    .map((release) => ({ url: release.html_url, date: release.published_at, primary: true, signals: { reactions: release.reactions?.total_count ?? 0 } }));
 }
 
 async function gdelt() {
@@ -289,37 +290,45 @@ export async function fileSources(fetched, events, cluster, now) {
 }
 
 export async function ingestSources(db, { searchWindow, now = Date.now(), env = process.env, fetchImpl = fetch, cluster = null } = {}) {
+  // Each task: [name, run, origin]. Feeds and adapters are our own data sources (a hero may come only from them);
+  // search results default to search:<provider>.
   const tasks = [...rssSources(db, now),
-    ['Hacker News', () => hackerNewsAlgolia(db, { now })],
-    ['Hugging Face Papers', () => hfDailyPapers(db, { now })],
-    ['Anthropic', () => anthropicNews(db, { now })],
-    ...RELEASE_REPOS.map((repo) => [repo, () => releases(repo)])];
+    ['Hacker News', () => hackerNewsAlgolia(db, { now }), 'adapter:hacker-news'],
+    ['Hugging Face Papers', () => hfDailyPapers(db, { now }), 'adapter:hf-papers'],
+    ['Anthropic', () => anthropicNews(db, { now }), 'adapter:anthropic'],
+    ...RELEASE_REPOS.map((repo) => [repo, () => releases(repo), 'adapter:github-releases'])];
   if (searchWindow !== null && searchWindow !== undefined) {
     tasks.push(...searchTasks(db, searchWindow, { now, env, fetchImpl }));
   }
   const results = await Promise.allSettled(tasks.map(([, run]) => run()));
   const hints = new Map();
   const failures = new Set();
-  function add(items) {
+  function add(items, origin) {
     for (const item of items) {
       try {
         const url = canonicalUrl(item.url);
-        if (!hints.has(url) || item.primary) hints.set(url, { ...item, url });
+        const previous = hints.get(url);
+        // Our own feeds and adapters win over search for the same page; then the primary hint wins.
+        const own = (value) => OWN_ORIGIN.test(value ?? '');
+        if (!previous || (own(origin) && !own(previous.origin)) || (item.primary && own(origin) === own(previous.origin))) {
+          hints.set(url, { ...item, url, origin });
+        }
       } catch { /* Ignore malformed or non-public discovery URLs. */ }
     }
   }
+  const originOf = (index) => tasks[index][2] ?? `search:${String(tasks[index][0]).toLowerCase()}`;
   results.forEach((result, index) => {
     if (result.status === 'rejected') failures.add(tasks[index][0]);
   });
   const bingResult = results[tasks.findIndex(([name]) => name === 'bing')];
   if (bingResult?.status === 'fulfilled' && !bingResult.value.length) failures.add('bing');
   for (let rank = 0; rank < 8; rank++) {
-    for (const result of results) {
-      if (result.status === 'fulfilled' && result.value[rank]) add([result.value[rank]]);
-    }
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled' && result.value[rank]) add([result.value[rank]], originOf(index));
+    });
   }
   if (failures.has('bing') || failures.has('you') || hints.size < 4) {
-    try { add(await gdelt()); } catch { failures.add('GDELT'); }
+    try { add(await gdelt(), 'search:gdelt'); } catch { failures.add('GDELT'); }
   }
   const events = db.recentEvents(now);
   const recentlyFetched = db.recentlyFetched([...hints.keys()], now);
@@ -327,10 +336,11 @@ export async function ingestSources(db, { searchWindow, now = Date.now(), env = 
   const refetched = [];
   const fresh = [];
   for (let start = 0; start < queue.length; start += 10) {
-    const pages = await Promise.allSettled(queue.slice(start, start + 10).map((hint) => fetchPublisher(hint, now)));
-    for (const result of pages) {
+    const batch = queue.slice(start, start + 10);
+    const pages = await Promise.allSettled(batch.map((hint) => fetchPublisher(hint, now)));
+    for (const [index, result] of pages.entries()) {
       if (result.status !== 'fulfilled' || !result.value) continue;
-      const source = result.value;
+      const source = { ...result.value, origin: batch[index].origin, signals: batch[index].signals ?? null };
       // A source already filed keeps its story (and role); only new ones are clustered.
       const event = events.find(({ id }) => id === db.sourceEventId(source.url));
       if (event) refetched.push({ source: { ...source, role: db.sourceRole(source.url) }, event });
