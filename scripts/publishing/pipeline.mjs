@@ -1,10 +1,11 @@
 import { listPublished, loadRegistry } from '../lib/articles.mjs';
 import { planCandidates, produceDraft, validEvent } from './article.mjs';
-import { scoreSources, scoredSources } from './editorial.mjs';
+import { RUBRIC_VERSION, scoreSources, scoredSources } from './editorial.mjs';
 import { ingestSources, fetchPublisher } from './sources.mjs';
 import { attachExperience, EXPERIENCE_KIND } from './experience.mjs';
 import { clusterStories } from './stories.mjs';
-import { ensureCoherent, focusSources } from './coherence.mjs';
+import { focusSources } from './coherence.mjs';
+import { compose, gatherSupport, heroCandidates, pickHero, scoredCandidate } from './research.mjs';
 
 // One article a day. A new domain earns trust through depth, not volume, and
 // scaled-content signals are site-wide.
@@ -33,38 +34,97 @@ export async function refreshBriefSources(brief, now) {
   return attachExperience({ ...brief, sources, lead });
 }
 
+/** What the planner is told about a composed brief: the question to answer, each source's role, and the limits. */
+function plannerNotes(option, composition, editorNotes = '') {
+  return [
+    `Central question (the article answers exactly this): ${option.centralQuestion}`,
+    `Sources and their roles: ${composition.sources.map(({ publisher, role, asOf, use }) => `${publisher} (${role}, as of ${asOf}): ${use}`).join(' | ')}`,
+    ...(composition.notes.length ? [`Composer's notes: ${composition.notes.join(' ')}`] : []),
+    ...(composition.gaps.length ? [`What the sources cannot support: ${composition.gaps.join(' ')}`] : []),
+    ...(clean(editorNotes) ? [`Editor's notes: ${editorNotes}`] : []),
+  ].join('\n');
+}
+const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+
 /**
- * Plans today's briefs and drafts them best first. `stage(artifact)` must
- * prove the article builds and passes the gate; the first draft it accepts is
- * returned. Returns null when nothing qualifies: a missed day beats a weak article.
+ * Hero-first drafting (research.mjs): pick the day's hero from our own feeds (or take the editor's), gather material
+ * on its central question from history, Bing News and web search, let the composing editor decide what belongs
+ * together, plan the brief around that set, then write and check it. `stage(artifact)` must prove the article builds
+ * and passes the gate. Returns null when no hero gathers enough support: a missed day beats an incoherent article.
  */
 export async function draftArticle(db, run, { now = Date.now(), publishAt = now, illustrate, drawMascot, stage, curated = null, log = console.log } = {}) {
   const corpus = listPublished();
   const registry = loadRegistry();
-  const briefs = await planCandidates(run, {
-    sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now, curated, log,
-  });
-  log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, template, titleStyle }) => ({ title, format, template, titleStyle })) }));
-  for (const planned of briefs) {
-    // Every source must address the brief's central question; off-topic ones are dropped or the brief is.
-    const coherent = await ensureCoherent(db, run, planned, {
-      curated: Boolean(curated), now, pool: () => scoredSources(db), log: (entry) => log(JSON.stringify(entry)),
+  const usedEvents = db.usedEvents();
+  const note = (entry) => log(JSON.stringify(entry));
+  let options;
+  let mustInclude = [];
+  if (curated) {
+    const [heroRow] = db.scoredByUrl(RUBRIC_VERSION, [curated.leadUrl]);
+    if (!heroRow?.published_at) throw new Error('The chosen hero is not in the source pool, or has no publication date.');
+    mustInclude = db.scoredByUrl(RUBRIC_VERSION, (curated.sourceUrls ?? []).filter((url) => url !== curated.leadUrl));
+    options = await pickHero(run, [scoredCandidate(heroRow, { now })], {
+      now, corpus, registry, formats: curated.format ? [curated.format] : DAILY_FORMATS, limit: 1, editorNotes: curated.notes ?? '',
     });
-    if (!coherent.brief) {
-      log(JSON.stringify({ stage: 'coherence', title: planned.title, rejected: coherent.reason }));
-      if (curated) throw new Error(`The chosen sources do not hold together: ${coherent.reason}.`);
+    if (!options.length) throw new Error('The chosen hero could not be framed (its subject may be at its cap).');
+  } else {
+    options = await pickHero(run, heroCandidates(scoredSources(db), { now, usedEvents }), { now, corpus, registry, formats: DAILY_FORMATS });
+  }
+  note({ stage: 'hero', options: options.map(({ row, total, scores, reason, centralQuestion, searchQueries }) => ({
+    title: row.title, publisher: row.publisher, origin: row.origin, total, scores, reason, centralQuestion, searchQueries })) });
+
+  for (const option of options) {
+    const gathered = await gatherSupport(db, run, option, { now, mustInclude, log: note });
+    if (gathered.shortlist.length < 2) {
+      note({ stage: 'research', hero: option.row.title, rejected: `only ${gathered.shortlist.length} sources address the question` });
+      if (curated) throw new Error(`Too little material addresses "${option.centralQuestion}": ${gathered.shortlist.length} source(s) found.`);
       continue;
     }
-    log(JSON.stringify({ stage: 'coherence', title: planned.title, centralQuestion: planned.centralQuestion,
-      kept: coherent.brief.coherence.map(({ publisher, score, added }) => `${publisher} ${score}${added ? ' (added)' : ''}`), dropped: coherent.dropped }));
-    const current = await refreshBriefSources(coherent.brief, now);
+    const composed = await compose(run, { option, hero: gathered.hero, shortlist: gathered.shortlist, now, mustInclude });
+    if (!composed.sources) {
+      note({ stage: 'compose', hero: option.row.title, rejected: composed.reason });
+      if (curated) throw new Error(`The sources do not compose into an article: ${composed.reason}.`);
+      continue;
+    }
+    note({ stage: 'compose', hero: option.row.title, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
+      dropped: composed.composition.dropped.map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
+    const urls = composed.sources.map(({ url }) => url);
+    // News needs a primary hero with a dated event; otherwise (or if the news rules reject it) the piece is analysis.
+    const formats = [...new Set([option.row.source_type === 'primary' ? option.format : option.format === 'news' ? 'analysis' : option.format, 'analysis'])]
+      .filter((format) => !curated?.format || format === curated.format);
+    let planned;
+    for (const format of formats) {
+      try {
+        [planned] = await planCandidates(run, {
+          sources: db.scoredByUrl(RUBRIC_VERSION, urls), corpus, registry, formats: [format], excludedEvents: usedEvents, now, log,
+          curated: { leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format },
+        });
+        break;
+      } catch (error) {
+        note({ stage: 'plan', hero: option.row.title, format, rejected: error.message });
+      }
+    }
+    if (!planned) {
+      if (curated) throw new Error(`The planner could not make a sound brief around "${option.row.title}"; see the log.`);
+      continue;
+    }
+    const idOf = new Map(planned.sources.map(({ url, id }) => [url, id]));
+    const coherenceOf = new Map(gathered.shortlist.map((source) => [source.url, source.coherence]));
+    const brief = {
+      ...planned, centralQuestion: option.centralQuestion, searchQuery: option.searchQueries[0],
+      hero: { url: option.row.url, title: option.row.title, origin: option.row.origin, total: option.total, scores: option.scores, reason: option.reason },
+      composition: composed.composition,
+      coherence: urls.slice(1).map((url) => ({ id: idOf.get(url), url, publisher: composed.sources.find((source) => source.url === url).publisher, ...(coherenceOf.get(url) ?? { score: 2, reason: "the editor's pick" }) })),
+      ...(curated && { origin: 'curated' }),
+    };
+    const current = await refreshBriefSources(brief, now);
     if (!current) {
-      log(JSON.stringify({ stage: 'sources changed', title: planned.title }));
+      note({ stage: 'sources changed', title: brief.title });
       continue;
     }
     const artifact = await produceDraft(run, focusSources(current), {
       corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
-      onRejection: ({ stage: step, attempt, feedback }) => log(JSON.stringify({ stage: step, attempt, rejected: feedback })),
+      onRejection: ({ stage: step, attempt, feedback }) => note({ stage: step, attempt, rejected: feedback }),
     });
     if (!artifact) continue;
     artifact.origin = curated ? 'curated' : 'automatic';
@@ -73,7 +133,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       if (artifact.format === 'news') db.setEventTime(artifact.eventId, current.eventAt);
       return artifact;
     } catch (error) {
-      log(JSON.stringify({ stage: 'validation', slug: artifact.slug, reason: error.message }));
+      note({ stage: 'validation', slug: artifact.slug, reason: error.message });
     }
   }
   return null;

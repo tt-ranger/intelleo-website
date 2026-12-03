@@ -76,7 +76,13 @@ The steps:
    (`clusterStories` in `scripts/publishing/stories.mjs`: a story is one event,
    and round-ups only *mention* it), then scores new sources. The planner starts
    from stories that more publishers cover; reposted press releases count once;
-3. plans up to two briefs, each with a template (`dispatch`, `teardown`,
+3. picks the day's hero, only from our own feeds and adapters, on explicit
+   criteria (recency, popularity, source quality, novelty, interest, balance;
+   `scripts/publishing/research.mjs`); then gathers material on its central
+   question from our stored history (full-text search), Bing News and Claude web
+   search; a composing editor (Opus) gives each source a role, keeps older
+   material only as dated background and drops anything superseded; then it
+   plans one brief, with a template (`dispatch`, `teardown`,
    `scorecard`, `mythbuster`, `playbook`; see `scripts/publishing/templates.mjs`),
    a title style and a kicker style; the writer drafts the prose, the architect
    adds info boxes and figures, then it is fact-checked and reviewed (at most

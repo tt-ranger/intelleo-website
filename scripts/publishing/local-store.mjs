@@ -49,6 +49,7 @@ const sourceRow = (row) => row && {
   ...row,
   excerpts: JSON.parse(row.excerpts),
   passages: row.passages ? JSON.parse(row.passages) : [],
+  signals: row.signals ? JSON.parse(row.signals) : {},
   ...(row.verdict !== undefined && { verdict: JSON.parse(row.verdict) }),
 };
 const runRow = (row) => row && {
@@ -58,7 +59,14 @@ const runRow = (row) => row && {
 const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', blockers: 'text', origin: 'text' };
 // Story clustering (scripts/publishing/stories.mjs): an event's one-line summary, and whether a source covers its
 // story or only mentions it (round-ups, release lists).
-const EXTRA_COLUMNS = { events: { summary: 'text' }, sources: { role: "text not null default 'coverage'", passages: 'text' } };
+// origin: where intake found a source (feed:<publisher>, adapter:<name>, search:<provider>, research, editor); only
+// feed and adapter items can be a day's hero (research.mjs). signals: popularity the source reports (HN points, HF upvotes).
+const EXTRA_COLUMNS = {
+  events: { summary: 'text' },
+  sources: { role: "text not null default 'coverage'", passages: 'text', origin: 'text', signals: 'text' },
+};
+// Our own data sources: the only places a hero may come from.
+export const OWN_ORIGIN = /^(feed|adapter):/;
 // A day's article slot is taken by any of these. Failed, skipped and nixed runs leave it free.
 const HOLDS_DAY = "('pending', 'paused', 'opened', 'published')";
 
@@ -92,6 +100,12 @@ export class EditorialStore {
       for (const [column, type] of Object.entries(columns)) {
         if (!have.has(column)) this.db.exec(`alter table ${table} add column ${column} ${type}`);
       }
+    }
+    // Full-text index over stored sources, for research on a chosen hero (historySearch in research.mjs).
+    const fts = this.db.prepare("select 1 from sqlite_master where name = 'sources_fts'").get();
+    if (!fts) {
+      this.db.exec('create virtual table sources_fts using fts5(url unindexed, title, body)');
+      this.db.exec(`insert into sources_fts (url, title, body) select url, title, coalesce(passages, excerpts) from sources where excerpts <> '[]'`);
     }
   }
 
@@ -156,14 +170,20 @@ export class EditorialStore {
         .run(event.id, event.title, JSON.stringify(event.keywords ?? []), iso(now), event.summary ?? null);
       if (event.summary) this.db.prepare('update events set summary = coalesce(summary, ?) where id = ?').run(event.summary, event.id);
       this.db.prepare(`
-        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role, passages)
-        values (?,?,?,?,?,?,?,?,?,?,?)
+        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role, passages, origin, signals)
+        values (?,?,?,?,?,?,?,?,?,?,?,?,?)
         on conflict (url) do update set event_id=excluded.event_id, title=excluded.title, publisher=excluded.publisher,
           published_at=excluded.published_at, source_type=excluded.source_type, content_hash=excluded.content_hash,
-          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at, role=excluded.role, passages=excluded.passages
+          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at, role=excluded.role, passages=excluded.passages,
+          origin=case when sources.origin like 'feed:%' or sources.origin like 'adapter:%' then sources.origin else coalesce(excluded.origin, sources.origin) end,
+          signals=coalesce(excluded.signals, sources.signals)
       `).run(source.url, event.id, source.title, source.publisher, isoOrNull(source.date),
         source.type, source.hash, JSON.stringify(source.excerpts), iso(now), source.role === 'mention' ? 'mention' : 'coverage',
-        JSON.stringify(source.passages ?? source.excerpts));
+        JSON.stringify(source.passages ?? source.excerpts), source.origin ?? null, source.signals ? JSON.stringify(source.signals) : null);
+      // A source our feeds found stays ours (origin) even if a search finds it later.
+      this.db.prepare('delete from sources_fts where url = ?').run(source.url);
+      this.db.prepare('insert into sources_fts (url, title, body) values (?,?,?)')
+        .run(source.url, source.title, (source.passages ?? source.excerpts).join('\n'));
     });
   }
 
@@ -188,6 +208,29 @@ export class EditorialStore {
     const fetched = this.db.prepare('select 1 from sources where url = ? and fetched_at > ?');
     const since = iso(now - 12 * 3_600_000);
     return new Set(urls.filter((url) => fetched.get(url, since)));
+  }
+
+  /**
+   * Stored sources matching a full-text query (FTS5 bm25), best first, from the last `days` days. Any word may
+   * match. Used to research a hero from our own history.
+   */
+  searchSources(query, { limit = 12, days = 90, now = Date.now() } = {}) {
+    const terms = [...new Set(String(query).toLowerCase().match(/[a-z0-9][a-z0-9.+-]{2,}/g) ?? [])].slice(0, 12);
+    if (!terms.length) return [];
+    const match = terms.map((term) => `"${term.replace(/"/g, '')}"`).join(' OR ');
+    return this.db.prepare(`
+      select s.*, bm25(sources_fts) as rank from sources_fts join sources s on s.url = sources_fts.url
+      where sources_fts match ? and s.fetched_at > ? and s.excerpts <> '[]'
+      order by rank limit ?
+    `).all(match, ago(days, now), limit).map(sourceRow);
+  }
+
+  /** Sources by URL with their assessment for `rubric` (a default verdict when unscored), for curated planning. */
+  scoredByUrl(rubric, urls) {
+    const get = this.db.prepare(`select s.*, a.verdict from sources s left join assessments a
+      on a.url = s.url and a.content_hash = s.content_hash and a.rubric = ? where s.url = ?`);
+    return urls.map((url) => get.get(rubric, url)).filter(Boolean)
+      .map((row) => sourceRow({ ...row, verdict: row.verdict ?? JSON.stringify({ qualifies: false, scores: {}, syndicated: false }) }));
   }
 
   sourceRole(url) {
@@ -229,7 +272,9 @@ export class EditorialStore {
 
   expire(now = Date.now()) {
     this.transaction(() => {
-      this.db.prepare("update sources set excerpts = '[]', passages = null where fetched_at < ? and excerpts <> '[]'").run(ago(30, now));
+      // Text is kept 90 days so research can draw on history.
+      this.db.prepare("update sources set excerpts = '[]', passages = null where fetched_at < ? and excerpts <> '[]'").run(ago(90, now));
+      this.db.prepare("delete from sources_fts where url in (select url from sources where excerpts = '[]')").run();
       this.db.prepare('delete from assessments where assessed_at < ?').run(ago(90, now));
       this.db.prepare('delete from sources where fetched_at < ?').run(ago(90, now));
       this.db.prepare('delete from events where first_seen < ? and not exists (select 1 from sources s where s.event_id = events.id)')

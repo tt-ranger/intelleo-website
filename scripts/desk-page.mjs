@@ -75,11 +75,11 @@ a.btn{font:inherit;border-radius:6px;border:1px solid var(--line);background:var
   <div class="pager"><button id="prev">‹ Prev</button><span id="page-info"></span><button id="next">Next ›</button></div>
  </section>
  <section id="tab-sources" class="hidden">
-  <p class="muted">Pick a story's sources, add your notes, then queue it for the 09:00 draft or generate it now. Optional: on days with nothing queued, the pipeline picks on its own.</p>
-  <div class="bar"><input type="url" id="add-url" placeholder="Paste an article URL to add it to the pool"><label class="check"><input type="checkbox" id="add-primary"> primary source</label><button id="add">Add</button></div>
-  <div class="bar"><input type="text" id="filter" placeholder="Filter by title or publisher"><label class="check"><input type="checkbox" id="only-lead" checked> only stories with a lead-quality source</label></div>
+  <p class="muted">Choose a hero (◉): the article it anchors. Supporting material is found automatically (our history, Bing News, web search) and composed by an editor model; tick sources (☑) only to require them. Queue it for the 09:00 draft or generate it now. Optional: on days with nothing queued, the pipeline picks a hero on its own.</p>
+  <div class="bar"><input type="url" id="add-url" placeholder="Paste an article URL to add it to the pool"><label class="check"><input type="checkbox" id="add-primary"> primary source</label><label class="check"><input type="checkbox" id="add-hero"> use as hero</label><button id="add">Add</button></div>
+  <div class="bar"><input type="text" id="filter" placeholder="Filter by title or publisher"><label class="check"><input type="checkbox" id="only-lead" checked> only possible heroes (from our feeds)</label></div>
   <div class="layout"><div id="stories"></div>
-   <aside class="panel"><h3>Your brief</h3><div id="picked" class="muted">Choose a lead (◉) and supporting sources (☑).</div>
+   <aside class="panel"><h3>Your brief</h3><div id="picked" class="muted">Choose a hero (◉); tick sources (☑) only to require them.</div>
     <ul class="rules" id="rules"></ul>
     <label class="check" style="margin:8px 0">Format <select id="format"><option value="">let the planner decide</option><option value="news">news</option><option value="analysis">analysis</option><option value="explainer">explainer</option></select></label>
     <textarea id="notes" placeholder="Editor's notes: the angle, the reader, what to stress or avoid, your take (stated as Intelleo's view). Not a source: facts still come from the sources."></textarea>
@@ -218,30 +218,30 @@ function rules() {
   const urls = [...new Set([pick.lead, ...pick.use].filter(Boolean))];
   const rows = urls.map((u) => POOL.find((s) => s.url === u)).filter(Boolean);
   const format = $('#format').value;
+  void rows; void format;
   return [
-    [Boolean(pick.lead), 'a lead source'],
-    [urls.length >= 3 && urls.length <= 6, 'three to six sources (' + urls.length + ')'],
-    [rows.some((r) => r.type === 'primary'), 'at least one primary source'],
-    [new Set(rows.map((r) => r.publisher.toLowerCase())).size >= 2, 'two or more publishers'],
-    ...(format === 'news' ? [[POOL.find((s) => s.url === pick.lead)?.type === 'primary', 'news: a primary lead']] : []),
+    [Boolean(pick.lead), 'a hero'],
+    [urls.length <= 6, 'at most five required sources (' + Math.max(0, urls.length - 1) + ')'],
   ];
 }
 function renderPanel() {
   const urls = [...new Set([pick.lead, ...pick.use].filter(Boolean))];
-  $('#picked').innerHTML = urls.length ? '<ol class="picked">' + urls.map((u) => { const s = POOL.find((x) => x.url === u); return '<li>' + (u === pick.lead ? '<strong>Lead:</strong> ' : '') + esc(s ? s.title : u) + '</li>'; }).join('') + '</ol>' : 'Choose a lead (◉) and supporting sources (☑).';
+  $('#picked').innerHTML = urls.length ? '<ol class="picked">' + urls.map((u) => { const s = POOL.find((x) => x.url === u); return '<li>' + (u === pick.lead ? '<strong>Hero:</strong> ' : '<span class="muted">Required:</span> ') + esc(s ? s.title : u) + '</li>'; }).join('') + '</ol>' : 'Choose a hero (◉); tick sources (☑) only to require them.';
   const r = rules(); $('#rules').innerHTML = r.map(([ok, text]) => '<li class="' + (ok ? 'ok' : '') + '">' + esc(text) + '</li>').join('');
   const ready = r.every(([ok]) => ok); $('#queue').disabled = !ready; $('#generate').disabled = !ready;
   document.querySelectorAll('.src').forEach((el) => el.classList.toggle('chosen', urls.includes(el.dataset.url)));
 }
 function renderStories(groups) {
   const q = $('#filter').value.toLowerCase(); const onlyLead = $('#only-lead').checked;
-  const shown = groups.filter((g) => (!onlyLead || g.qualifies) && (!q || g.sources.some((s) => (s.title + ' ' + s.publisher).toLowerCase().includes(q))));
+  const shown = groups.filter((g) => (!onlyLead || g.sources.some((s) => s.hero)) && (!q || g.sources.some((s) => (s.title + ' ' + s.publisher).toLowerCase().includes(q))));
   $('#stories').innerHTML = shown.length ? shown.map((g) => '<div class="story">' + g.sources.map((s) =>
-    '<div class="src" data-url="' + esc(s.url) + '"><input type="radio" name="lead" title="Lead" ' + (pick.lead === s.url ? 'checked' : '') + '>'
-    + '<input type="checkbox" title="Use" ' + (pick.use.has(s.url) || pick.lead === s.url ? 'checked' : '') + '>'
+    '<div class="src" data-url="' + esc(s.url) + '"><input type="radio" name="lead" title="Hero" ' + (pick.lead === s.url ? 'checked' : '') + '>'
+    + '<input type="checkbox" title="Require this source" ' + (pick.use.has(s.url) || pick.lead === s.url ? 'checked' : '') + '>'
     + '<div><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.title) + '</a><div class="info"><span>' + esc(s.publisher) + '</span><span>' + esc(String(s.date).slice(0, 10)) + '</span>'
     + '<span class="tag ' + (s.type === 'primary' ? 'primary' : '') + '">' + esc(s.type) + '</span>' + (s.qualifies ? '<span class="tag lead">lead-quality</span>' : '')
     + (s.syndicated ? '<span class="tag">syndicated</span>' : '') + '<span title="Luna scores, 0–4">' + scoreLine(s.scores) + '</span>'
+    + (s.hero ? '<span class="tag lead" title="Hero score from recency, popularity and quality (novelty and interest are judged when the pick runs)">hero ' + s.hero.score + ' · R' + s.hero.recency + ' P' + s.hero.popularity + ' Q' + s.hero.quality + '</span>' : '')
+    + (s.origin ? '<span class="muted" style="font-size:11.5px">' + esc(s.origin) + '</span>' : '')
     + '<button class="more">excerpts</button></div></div>'
     + '<div class="excerpts hidden">' + (s.rationale ? '<p><em>' + esc(s.rationale) + '</em></p>' : '') + s.excerpts.map((e) => '<p>“' + esc(e) + '”</p>').join('') + '</div></div>').join('') + '</div>').join('')
     : '<div class="empty">No stories match. Untick the filter or add a URL.</div>';
@@ -275,6 +275,7 @@ $('#filter').addEventListener('input', () => renderStories(GROUPS)); $('#only-le
 $('#add').addEventListener('click', async () => {
   const button = $('#add'); button.disabled = true; button.textContent = 'Fetching…';
   try { const r = await post('/api/sources', { url: $('#add-url').value, primary: $('#add-primary').checked });
+    if ($('#add-hero').checked) { pick.lead = r.source.url; pick.use.add(r.source.url); }
     $('#add-url').value = ''; toast('Added: ' + r.source.title + (r.source.qualifies ? ' (lead-quality)' : '')); $('#only-lead').checked = false; await loadSources();
   } catch (e) { toast(e.message, 9000); } finally { button.disabled = false; button.textContent = 'Add'; }
 });

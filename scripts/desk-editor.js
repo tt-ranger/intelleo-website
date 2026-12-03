@@ -135,6 +135,11 @@ function figureHtml(block) {
 
 // ---- What the last check said: coherence of sources, grounding of paragraphs ----
 const COHERENCE = { 3: ['same story', 'ok'], 2: ['on the question', 'ok'], 1: ['tangential', 'bad'], 0: ['unrelated', 'bad'] };
+function roleTag(source) {
+  const r = D.check?.roles?.[source.url];
+  if (!r) return '';
+  return `<span class="ed-tag coh ok" title="${esc(r.use)}">${esc(r.role)}</span><span title="Facts current as of">as of ${esc(r.asOf)}</span>${r.found && r.found !== 'hero' ? `<span>via ${esc(r.found)}</span>` : ''}`;
+}
 function coherenceTag(source) {
   const c = D.check?.coherence?.[source.url];
   if (!c) return '';
@@ -217,9 +222,18 @@ function renderRail() {
     ? `<div class="ed-card"><h3>Central question</h3><p style="font-size:14.5px;line-height:1.5">${esc(D.check.centralQuestion)}</p>
        <p class="muted" style="font-size:12px;margin-top:6px">Every source must address it; every paragraph should rest on them.</p></div>`
     : `<div class="ed-card"><h3>Central question</h3><p class="muted" style="font-size:13px">This article was planned before central questions were required, so its sources were not checked for coherence.</p></div>`;
-  $('#ed-rail').innerHTML = `${question}<div class="ed-card"><h3>Sources</h3>
+  const hero = D.check?.hero;
+  const heroCard = hero ? `<div class="ed-card"><h3>Why this hero</h3><p style="font-size:13.5px"><strong>${esc(hero.title)}</strong></p>
+    <p class="muted" style="font-size:12.5px;margin-top:4px">${esc(hero.reason)}</p>
+    <p style="font-size:12px;margin-top:6px;font-family:var(--mono)">score ${hero.total} · ${Object.entries(hero.scores).map(([k, v]) => `${k} ${v}`).join(' · ')}</p>
+    <p class="muted" style="font-size:11.5px">from ${esc(hero.origin)}</p></div>` : '';
+  const composer = (D.check?.notes?.length || D.check?.gaps?.length || D.check?.dropped?.length) ? `<div class="ed-card"><h3>Composer</h3>
+    ${D.check.notes.length ? `<ul class="ed-rules" style="list-style:disc;padding-left:16px">${D.check.notes.map((n) => `<li class="ok" style="list-style:disc">${esc(n)}</li>`).join('')}</ul>` : ''}
+    ${D.check.gaps.length ? `<p class="muted" style="font-size:12px;margin-top:8px">Cannot claim:</p><ul style="font-size:12.5px;padding-left:16px">${D.check.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+    ${D.check.dropped.length ? `<p class="muted" style="font-size:12px;margin-top:8px">Left out:</p><ul style="font-size:12.5px;padding-left:16px">${D.check.dropped.map((d) => `<li>${esc(d.publisher)}: ${esc(d.reason)}</li>`).join('')}</ul>` : ''}</div>` : '';
+  $('#ed-rail').innerHTML = `${question}${heroCard}${composer}<div class="ed-card"><h3>Sources</h3>
     ${D.sources.map((s, n) => `<div class="ed-src"><div><div class="t" data-fly="${n}">${esc(s.title)}</div>
-      <div class="m"><span>${esc(s.publisher)}</span><span>${day(s.date)}</span>${s.kind ? `<span class="ed-tag ${s.kind === 'primary' ? 'primary' : ''}">${esc(s.kind)}</span>` : ''}${s.lead ? '<span class="ed-tag lead">lead</span>' : ''}${coherenceTag(s)}
+      <div class="m"><span>${esc(s.publisher)}</span><span>${day(s.date)}</span>${s.kind ? `<span class="ed-tag ${s.kind === 'primary' ? 'primary' : ''}">${esc(s.kind)}</span>` : ''}${s.lead ? '<span class="ed-tag lead">lead</span>' : ''}${coherenceTag(s)}${roleTag(s)}
       <span>${citations(D, s.url).length} cited</span></div></div>
       <button class="ed-x" data-rmsrc="${n}" title="Remove this source">✕</button></div>`).join('') || '<p class="muted">No sources.</p>'}
     <div class="ed-addsrc"><input type="url" class="ed-in" id="ed-url" placeholder="Add a link: https://…"><button class="ed-btn" id="ed-addurl">Add</button></div>

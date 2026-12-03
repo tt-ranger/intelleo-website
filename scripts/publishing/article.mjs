@@ -377,8 +377,12 @@ blocker "visuals" when the fix belongs only in an info box or figure, or "prose"
 Grounding: for each numbered paragraph give its kind: "sourced" when it reports or directly builds on what the
 supplied sources say (list their IDs); "analysis" when it is Intelleo's reasoning explicitly derived from facts the
 article cites; "unsupported" when it brings in material the sources do not contain (general advice, invented
-scenarios or procedures presented as fact). Set answerSupported to whether the opening answer follows from the sources.`,
+scenarios or procedures presented as fact). Set answerSupported to whether the opening answer follows from the sources.
+If a composition is given, it lists each source's role and the date its facts are current as of: block any older or
+superseded information presented as current, any "context" source used as current fact without its date, and any
+claim the composition's gaps rule out.`,
     data: { draft, paragraphs: paragraphs.map((text, index) => ({ n: index + 1, text })), centralQuestion: brief.centralQuestion,
+      ...(brief.composition && { composition: brief.composition }),
       sources: brief.sources, eventAt: brief.eventAt, dateEvidence: brief.dateEvidence, lead: brief.lead },
   });
   const grounding = (verdict.grounding ?? []).filter(({ paragraph }) => paragraph >= 1 && paragraph <= paragraphs.length)
@@ -397,6 +401,10 @@ explicitly framed as analysis ("Our read:", "In practice this means") and derive
 hypothetical example, labelled as such, and only to illustrate a sourced point. Present steps, checklists and
 procedures as the sources describe them, or mark them clearly as Intelleo's recommendation; never invent scenarios,
 numbers or procedures and present them as fact.
+The brief's composition says how the sources fit together: follow each source's role and use. The hero is the
+anchor and sets "now". Present only material current as of the hero as current; date anything older when you use
+it ("In March 2026, X reported…") and use "context" sources only as background. Never present two figures for the
+same thing from different dates as both current. Respect the composition's gaps: do not claim what they rule out.
 Use the supplied format and follow the structure of the supplied template. Write within the template's prose word range
 (boxes and figures are added later by another step, so do not draw them in prose or describe them).
 Vary the opening: begin with a concrete scenario, a sourced number, a sharp contrast or the decision at stake, never

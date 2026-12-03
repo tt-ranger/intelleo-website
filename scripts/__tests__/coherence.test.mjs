@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCoherence, ensureCoherent, focusSources, quotedIn, relevantPassages, sourceProblems } from '../publishing/coherence.mjs';
+import { checkCoherence, focusSources, quotedIn, relevantPassages, sourceProblems } from '../publishing/coherence.mjs';
 import { bodyParagraphs, groundingBlockers, verifyFactually } from '../publishing/article.mjs';
 import { checkSectionCitations } from '../lib/checks.mjs';
 import { toDoc } from '../publishing/edit-doc.mjs';
@@ -30,56 +30,6 @@ test('relevant passages bear on the central question and always keep the relevan
   assert.ok(quotedIn(google, 'handles parsing, segmentation and embedding'), 'quotes are found in the fuller text too');
   assert.equal(quotedIn(google, 'not in the source at all here'), false);
   assert.deepEqual(cappedPassages(['a'.repeat(700), 'b'.repeat(10)], { total: 605 }), ['a'.repeat(600)]);
-});
-
-const scoring = (scores) => async ({ name, data }) => {
-  assert.equal(name, 'source_coherence');
-  return { results: data.sources.map(({ id }) => ({ sourceId: id, score: scores[id] ?? 0, reason: `about ${id}` })) };
-};
-
-test('off-topic sources are dropped; a brief left short is filled from the same story, or rejected', async () => {
-  const run = scoring({ 12: 3, 2: 1, 36: 1, 90: 3, 91: 2, 92: 0 });
-  const added = [source(90, 'The Register', 'independent', ['Google adds managed ingestion to Agent Retrieval.']), source(91, 'InfoQ', 'independent', ['Agent retrieval over PDFs with managed ingestion.']), source(92, 'Other', 'independent', ['Unrelated news.'])];
-  let asked;
-  const fill = async (_db, _run, shortBrief) => { asked = shortBrief.sources.map(({ id }) => id); return added; };
-  const result = await ensureCoherent(null, run, brief, { fill });
-  assert.deepEqual(asked, [12], 'only the coherent source goes on to the search');
-  assert.deepEqual(result.brief.sourceIds, [12, 90, 91]);
-  assert.deepEqual(result.dropped.map(({ publisher }) => publisher), ['SiliconANGLE', 'No Code MBA']);
-  assert.deepEqual(result.brief.coherence.map(({ publisher, score, added: extra }) => [publisher, score, Boolean(extra)]),
-    [['Google', 3, false], ['The Register', 3, true], ['InfoQ', 2, true]]);
-
-  const rejected = await ensureCoherent(null, run, brief, { fill: async () => [] });
-  assert.equal(rejected.brief, null);
-  assert.match(rejected.reason, /only 1 sources address the central question.*Dropped: SiliconANGLE \(about 2\)/);
-  assert.match((await ensureCoherent(null, scoring({ 12: 2 }), brief, { fill: async () => [] })).reason, /lead does not report/);
-  assert.match((await ensureCoherent(null, run, { ...brief, centralQuestion: '' })).reason, /no central question/);
-});
-
-test('fill looks first in the pool for same-story sources filed elsewhere', async () => {
-  const { poolCandidates } = await import('../publishing/coherence.mjs');
-  const row = (url, title, extra = {}) => ({ url, title, publisher: 'P', source_type: 'independent', published_at: '2026-12-01T00:00:00Z', event_id: 'other', excerpts: ['x'], ...extra });
-  const rows = [row('https://a/1', 'Google managed ingestion Agent Retrieval guide'), row('https://b/1', 'Unrelated database news'),
-    row('https://c/1', 'Same event, other title', { event_id: 'ev' }), row('https://d/1', 'Managed ingestion Agent Retrieval round-up', { role: 'mention' })];
-  assert.deepEqual(poolCandidates(rows, { ...brief, lead: { ...google, title: 'Managed ingestion in Agent Retrieval' } }).map(({ url }) => url), ['https://c/1', 'https://a/1']);
-});
-
-test('fill searches a short subject query, falls back to the headline, and keeps English pages only', async () => {
-  const { fillFromStory } = await import('../publishing/coherence.mjs');
-  const queries = [];
-  const search = async (query) => { queries.push(query); return query === 'Managed ingestion' ? [] : [
-    { url: 'https://en.example/a', date: '2026-12-01T00:00:00Z' }, { url: 'https://site.example/it/a', date: '2026-12-01T00:00:00Z' },
-    { url: 'https://fr.example/b', date: '2026-12-01T00:00:00Z' }]; };
-  const fetchPage = async ({ url }) => ({ url, title: 'T', publisher: url, date: '2026-12-01T00:00:00Z', type: 'independent', excerpts: ['e'], passages: ['e'], hash: url, lang: url.includes('fr.') ? 'fr-FR' : 'en-US' });
-  const db = { saveSource: () => {}, sourcesByUrl: () => [], isAssessed: () => true };
-  const found = await fillFromStory(db, null, { ...brief, searchQuery: 'Managed ingestion' }, { search, fetchPage });
-  assert.deepEqual(queries, ['Managed ingestion', 'Google article']);
-  assert.deepEqual(found.map(({ url }) => url), ['https://en.example/a']);
-});
-
-test('a curated brief is never changed: off-topic picks are reported to the editor', async () => {
-  await assert.rejects(ensureCoherent(null, scoring({ 12: 3, 2: 1, 36: 2 }), brief, { curated: true }),
-    /do not address the central question "Should teams use managed ingestion.*SiliconANGLE \(about 2\)/);
 });
 
 test('coherence scores outside the scale are ignored, and source rules match the planner', async () => {
