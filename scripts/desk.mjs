@@ -460,7 +460,8 @@ export function createDesk({
       if (candidate) state.heroCandidates.delete(body.heroCandidate);
       store.deleteAutosave(autosaveKey(kind, ref));
       const note = facts && !facts.pass ? `Published over fact-check: ${reason}` : null;
-      return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note, files, evidence: out.evidence });
+      const evidence = out.evidence && { ...out.evidence, grounding: facts?.grounding ?? out.evidence.grounding ?? [] };
+      return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note, files, evidence });
     },
   };
 

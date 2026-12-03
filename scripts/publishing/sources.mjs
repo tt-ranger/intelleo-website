@@ -20,6 +20,19 @@ const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/
 const PRIMARY_DOMAINS = ['openai.com', 'anthropic.com', 'huggingface.co', 'arxiv.org', 'developers.googleblog.com', 'research.google', 'nvidia.com', 'microsoft.com', 'aws.amazon.com', 'linuxfoundation.org', 'w3.org'];
 const robotsByOrigin = new Map();
 
+/** Up to 40 passages of at most 600 characters, about 12k characters in all. */
+export function cappedPassages(lines, { count = 40, length = 600, total = 12000 } = {}) {
+  const out = [];
+  let size = 0;
+  for (const line of lines.slice(0, count)) {
+    const passage = line.slice(0, length);
+    if (size + passage.length > total) break;
+    out.push(passage);
+    size += passage.length;
+  }
+  return out;
+}
+
 export function canonicalUrl(value) {
   const url = publicUrl(value);
   url.hash = '';
@@ -205,10 +218,13 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
   // Keep short publisher passages for source verification. Pages with an explicit
   // archiving/text restriction are filtered before this point.
   return {
-    url, title: title.slice(0, 240), publisher: publisher.slice(0, 120), date,
+    url, title: title.slice(0, 240), publisher: publisher.slice(0, 120), date, lang: compact($('html').attr('lang') ?? '').slice(0, 12) || null,
     type: primary ? 'primary' : host === 'news.ycombinator.com' ? 'community' : 'independent',
     hash: hash(passages.join('\n').slice(0, 12000)),
     excerpts: [...new Set(passages)].slice(0, 10).map((line) => line.slice(0, 380)),
+    // The fuller text (about 12k characters): the writer and the fact-check work from the passages relevant to
+    // an article's central question (coherence.mjs), not just the opening paragraphs. Internal only.
+    passages: cappedPassages([...new Set(passages)]),
   };
 }
 

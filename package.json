@@ -19,6 +19,7 @@
     "desk": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/desk.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@astrojs/partytown": "^2.1.4",
     "@astrojs/rss": "^4.0.11",
     "@astrojs/sitemap": "^3.2.1",
