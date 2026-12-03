@@ -76,6 +76,13 @@ export const branchName = (day, slug, kind = 'article') =>
   `editorial/${day}-${kind === 'article' ? '' : `${kind}-`}${slug}`.slice(0, 120);
 
 export const contentHash = (text) => createHash('sha256').update(text).digest('hex');
+/** Image files a change may write (base64) or delete (null): only this article's hero and figures. */
+export function changeFiles(slug, files = []) {
+  const allowed = new RegExp(`^public/images/editorial/${slug}(-figure-[1-9])?\\.webp$`);
+  for (const [path] of files) if (!allowed.test(path)) throw new Error(`A change may not write ${path}.`);
+  return files;
+}
+
 const CHANGE_LABELS = { edit: 'Edit', unpublish: 'Unpublish', republish: 'Republish' };
 
 /**
@@ -253,10 +260,15 @@ export class DailyPublisher {
       if (!existsSync(path)) throw new Error(`There is no article ${run.slug} on main.`);
       const current = readFileSync(path, 'utf8');
       markdown = changedArticle(current, run.draft);
-      if (markdown === current) throw new Error('Nothing to change: the article on main already reads this way.');
+      const files = changeFiles(run.slug, run.draft.files);
+      if (markdown === current && !files.length) throw new Error('Nothing to change: the article on main already reads this way.');
       writeFileSync(path, markdown);
-      this.validate([path]);
-      this.files = [path];
+      for (const [file, encoded] of files) {
+        if (encoded === null) rmSync(file, { force: true });
+        else writeFileSync(file, Buffer.from(encoded, 'base64'));
+      }
+      this.validate([path, ...files.map(([file]) => file)]);
+      this.files = [path, ...files.map(([file]) => file)];
     } catch (error) {
       this.discardChanges();
       this.store.updateRun(id, { status: 'failed', reason: error.message });
@@ -455,6 +467,7 @@ export class DailyPublisher {
       ...(change.action === 'edit' ? [change.facts
         ? `- Fact-check of the edited text: ${change.facts.pass ? 'passed' : `objected; published anyway: ${change.note}`}`
         : '- No evidence on file for this article, so only the quality gate checked the edit.'] : []),
+      ...(change.files?.length ? [`- Images: ${change.files.map(([path, data]) => `${data === null ? 'removed' : 'updated'} \`${path}\``).join(', ')}`] : []),
       ...(change.action === 'unpublish' ? ['- Sets `draft: true`: the page leaves the site, the file stays so it can be republished.'] : []),
       ...(change.note && change.action !== 'edit' ? [`- Note: ${change.note}`] : []),
       '',

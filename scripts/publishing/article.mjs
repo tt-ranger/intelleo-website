@@ -383,6 +383,15 @@ caption (20–220) saying what to take from it, and alt text (12–200) stating 
 Follow any editor's notes about what to highlight, but box only what the prose and sources support.
 When revising, apply the feedback and keep what was not criticised.`;
 
+/** Alt text and credit for an AI header: Intelleo (`mascot`) or fictional people. Shared with the desk's "New image". */
+export function illustrationMeta(concept, model, { mascot = false } = {}) {
+  return mascot
+    ? { alt: `Illustration of Intelleo, our lion mascot: ${concept}`.slice(0, 200),
+      credit: `Intelleo is a fictional brand character, illustrated with AI (${model}) for Intelleo Editorial. The band on his shirt is invented.` }
+    : { alt: `Illustration: ${concept}`.slice(0, 200),
+      credit: `Illustration generated with AI (${model}) for Intelleo Editorial. The people shown are fictional.` };
+}
+
 const titleCardHero = (draft) => ({ alt: `Title card: ${draft.title}`, credit: 'Title card by Intelleo Editorial.' });
 
 /**
@@ -402,10 +411,7 @@ async function chooseHero(draft, brief, slug, { existing, illustrate, drawMascot
     const drawn = await drawMascot({ concept, pose, band });
     if (drawn) {
       return {
-        meta: {
-          alt: `Illustration of Intelleo, our lion mascot: ${concept}`.slice(0, 200),
-          credit: `Intelleo is a fictional brand character, illustrated with AI (${drawn.model}) for Intelleo Editorial. The band on his shirt is invented.`,
-        },
+        meta: illustrationMeta(concept, drawn.model, { mascot: true }),
         image: drawn.image,
         mascot: { pose: pose.id, shirtBand: band.id },
       };
@@ -415,10 +421,7 @@ async function chooseHero(draft, brief, slug, { existing, illustrate, drawMascot
     const illustration = await illustrate(concept);
     if (illustration) {
       return {
-        meta: {
-          alt: `Illustration: ${concept}`.slice(0, 200),
-          credit: `Illustration generated with AI (${illustration.model}) for Intelleo Editorial. The people shown are fictional.`,
-        },
+        meta: illustrationMeta(concept, illustration.model),
         image: illustration.image,
       };
     }

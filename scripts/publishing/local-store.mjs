@@ -274,6 +274,21 @@ export class EditorialStore {
     return runRow(this.db.prepare("select * from runs where kind = 'article' and slug = ? and status in ('opened', 'published') order by id desc limit 1").get(slug));
   }
 
+  /**
+   * The latest evidence (sources, claims, figure data) on file for a published article: from the run that published
+   * it, or from a later desk edit that changed its sources or figures.
+   */
+  articleEvidence(slug) {
+    const rows = this.db.prepare(`select draft from runs where slug = ? and draft is not null and (
+      (kind = 'article' and status in ('opened', 'published')) or (kind = 'change' and status in ('queued', 'running', 'opened', 'applied')))
+      order by id desc`).all(slug);
+    for (const { draft } of rows) {
+      const evidence = JSON.parse(draft).evidence;
+      if (evidence?.brief) return evidence;
+    }
+    return null;
+  }
+
   /** Changes to published articles (edit, unpublish, republish) not yet merged, oldest first. */
   activeChanges() {
     return this.db.prepare("select * from runs where kind = 'change' and status in ('queued', 'running', 'opened') order by id").all().map(runRow);

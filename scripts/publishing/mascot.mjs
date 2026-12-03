@@ -159,7 +159,9 @@ export function mascotClient(db, run, {
     }
   }
 
-  return async function draw({ concept, pose, band }) {
+  // The last call's failed checks, so the desk can say why no image came back.
+  async function draw({ concept, pose, band }) {
+    draw.rejections = [];
     const reference = references[pose.reference] ?? references.portrait;
     let corrections = [];
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -169,6 +171,7 @@ export function mascotClient(db, run, {
         const image = await toHero(raw);
         const check = await inspectCharacterHero(run, reference, image, concept);
         if (check.pass) return { image, model };
+        draw.rejections.push(...check.failed, ...(check.consistencyScore < 4 ? ['likeness'] : []));
         corrections = check.failed.map((name) => CORRECTIONS[name]);
         if (check.consistencyScore < 4) corrections.push('match the reference character more closely');
         log(JSON.stringify({ mascot: 'rejected', attempt, pose: pose.id, check }));
@@ -177,5 +180,6 @@ export function mascotClient(db, run, {
       }
     }
     return null;
-  };
+  }
+  return draw;
 }
