@@ -69,8 +69,13 @@ primary lead for news) and explains a refusal on the brief.
 The steps:
 
 1. resolves any article PR left open by an earlier run (merged and live, or closed);
-2. collects publisher feeds, release notes, Hacker News, Bing News and You.com
-   results, then scores new sources;
+2. collects publisher feeds (`src/data/feeds.yaml`, fetched with conditional
+   requests), release notes, Hugging Face Daily Papers, Anthropic news (from its
+   sitemap), high-point AI stories on Hacker News (Algolia), Bing News and
+   You.com results; files the new ones into stories with one model call
+   (`clusterStories` in `scripts/publishing/stories.mjs`: a story is one event,
+   and round-ups only *mention* it), then scores new sources. The planner starts
+   from stories that more publishers cover; reposted press releases count once;
 3. plans up to two briefs, each with a template (`dispatch`, `teardown`,
    `scorecard`, `mythbuster`, `playbook`; see `scripts/publishing/templates.mjs`),
    a title style and a kicker style; the writer drafts the prose, the architect

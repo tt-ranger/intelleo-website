@@ -50,11 +50,11 @@ async function readBody(response, limit) {
   }
 }
 
-export async function fetchPublic(value, { accept = 'text/html', limit = 1500000, signal = AbortSignal.timeout(9000) } = {}) {
+export async function fetchPublic(value, { accept = 'text/html', limit = 1500000, signal = AbortSignal.timeout(9000), headers = {} } = {}) {
   let url = publicUrl(value);
   for (let hops = 0; hops <= 4; hops++) {
     const response = await fetch(url, {
-      dispatcher, signal, redirect: 'manual', headers: { accept, 'user-agent': CRAWLER },
+      dispatcher, signal, redirect: 'manual', headers: { ...headers, accept, 'user-agent': CRAWLER },
     });
     const location = response.headers.get('location');
     if (REDIRECTS.has(response.status) && location) {
