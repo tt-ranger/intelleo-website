@@ -22,13 +22,21 @@ export async function refreshSources(db, run, { now = Date.now(), env = process.
   log(JSON.stringify({ stage: 'sources', assessed }));
 }
 
-/** Re-fetches a brief's publisher sources so the draft is written against what is live now. */
+/**
+ * Re-fetches a brief's publisher sources so the draft is written against what is live now. A page that cannot be
+ * re-fetched (blocked, briefly down, redirected) keeps the copy we stored, which the brief's quotes were checked
+ * against; only a lead that no longer resolves drops the brief.
+ */
 export async function refreshBriefSources(brief, now) {
   const external = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
   const fresh = await Promise.allSettled(external.map((source) =>
     fetchPublisher({ url: source.url, primary: source.kind === 'primary', date: source.date }, now)));
-  if (fresh.some((item, index) => item.status !== 'fulfilled' || item.value?.url !== external[index].url)) return null;
-  const sources = external.map((source, index) => ({ ...source, excerpts: fresh[index].value.excerpts, passages: fresh[index].value.passages ?? [] }));
+  const usable = (index) => fresh[index].status === 'fulfilled' && fresh[index].value?.url === external[index].url;
+  const leadIndex = external.findIndex(({ id }) => id === brief.lead.id);
+  if (leadIndex >= 0 && fresh[leadIndex].status === 'fulfilled' && fresh[leadIndex].value === null) return null;
+  const sources = external.map((source, index) => (usable(index)
+    ? { ...source, excerpts: fresh[index].value.excerpts, passages: fresh[index].value.passages ?? [] }
+    : source));
   const lead = sources.find(({ id }) => id === brief.lead.id);
   if (!lead || !validEvent(brief, lead, now)) return null;
   return attachExperience({ ...brief, sources, lead });

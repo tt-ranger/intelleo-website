@@ -176,7 +176,7 @@ export function modelClient(db, {
   async function webResearch({ instructions, data, maxUses = 4 }) {
     const model = MODELS.sonnet;
     const rates = STANDARD[model];
-    const schema = object({ results: list(object({ url: text, why: text })) });
+    const schema = object({ results: list(object({ url: text, why: text, kind: { type: 'string', enum: ['primary', 'independent'] }, published: text })) });
     const bytes = Buffer.byteLength(JSON.stringify(data) + instructions, 'utf8');
     // Search results come back as input on later turns; allow ~12k tokens of them per search.
     const maximum = Math.ceil((bytes + 2048 + maxUses * 12000) * rates[0] * 2 + (4000 + THINKING_ALLOWANCE) * rates[1] + maxUses * WEB_SEARCH_MICROS);
