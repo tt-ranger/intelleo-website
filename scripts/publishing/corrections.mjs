@@ -26,7 +26,7 @@ export async function findCorrection(db, run, context) {
     if (!refetched.some((source, index) => JSON.stringify(source.excerpts) !== JSON.stringify(external[index].excerpts))) continue;
     const { sources } = attachExperience({ ...brief, sources: refetched });
     const verdict = await run({
-      model: MODELS.sol, name: 'correction_detection', schema, maxOutput: 1800,
+      model: MODELS.sonnet, name: 'correction_detection', schema, maxOutput: 1800, effort: 'medium',
       instructions: `Look for a specific material factual error in the existing published article using the changed publisher evidence.
 A dead link, removed sentence, follow-up announcement, or updated future state does not establish a past error.
 Require affirmative confirmation from at least two independent publisher organizations including a primary source.

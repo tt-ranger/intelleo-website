@@ -100,10 +100,13 @@ The steps:
 A missed day (nothing qualified) is recorded, not forced: a gap is cheaper than
 a weak article. A day the machine is off is also a missed day.
 
-GPT-6 Luna screens sources. GPT-6.1 Terra prepares research briefs, fact-checks
-drafts and runs the editorial review. GPT-6.2 Sol writes the articles, so the
-fact-check always runs on a different model from the writer. Every model call
-goes through LiteLLM. Spend is reserved before each request against a daily cap
+Claude Opus 5.5 plans the briefs and writes the articles. Claude Sonnet 5.5
+checks: source coherence, boxes and figures, the fact-check, the editorial
+review and corrections, so a check always runs on a different model from the
+writer. Both are called through the Anthropic API (`ANTHROPIC_API_KEY`, the
+official `@anthropic-ai/sdk`, structured outputs, server-side refusal fallback).
+GPT-6 Luna, through LiteLLM, does only trivial high-volume work: source scoring,
+story clustering and yes/no image checks. Spend is reserved before each request against a daily cap
 (`DAILY_BUDGET_MICROS`, default $2), and Bing News and You.com are limited to 12
 queries each per IST day.
 

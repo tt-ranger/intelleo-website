@@ -54,7 +54,7 @@ const coherenceSchema = object({ results: list(object({ sourceId: integer, score
 /** Scores each source against the brief's central question. Returns Map sourceId -> { score, reason }. */
 export async function checkCoherence(run, { centralQuestion, title, sources }) {
   const verdict = await run({
-    model: MODELS.luna, name: 'source_coherence', schema: coherenceSchema, maxOutput: 1500,
+    model: MODELS.sonnet, name: 'source_coherence', schema: coherenceSchema, maxOutput: 1500, effort: 'low',
     instructions: `An article will answer the central question below. For each source, judge from its passages
 whether it addresses that question: 3 = it reports the same specific story or event; 2 = it substantially discusses
 the central idea, so the article can build on it; 1 = tangential, it only shares a broad topic or mentions the idea in
@@ -161,6 +161,7 @@ export async function ensureCoherent(db, run, brief, { curated = false, now = Da
     const extra = await fill(db, run, { ...brief, sources: kept }, { now, pool, log }).catch((error) => { log({ fill: 'failed', reason: error.message }); return []; });
     if (extra.length) {
       const extraScores = await checkCoherence(run, { centralQuestion: brief.centralQuestion, title: brief.title, sources: extra });
+      log({ fillScores: extra.map((source) => `${source.publisher}: ${extraScores.get(source.id)?.score ?? '?'} (${extraScores.get(source.id)?.reason ?? 'not assessed'})`) });
       const good = extra.filter((source) => (extraScores.get(source.id)?.score ?? 0) >= 2).slice(0, 6 - kept.length);
       kept = [...kept, ...good];
       coherence.push(...good.map((source) => ({ id: source.id, url: source.url, publisher: source.publisher, ...extraScores.get(source.id), added: true })));

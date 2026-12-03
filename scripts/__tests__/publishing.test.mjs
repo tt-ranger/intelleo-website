@@ -105,9 +105,40 @@ test('the LiteLLM client spends through its reservation and rejects a substitute
   const params = { model: MODELS.luna, name: 'test', schema: object({ ready: boolean }), instructions: 'Respond.', data: null, maxOutput: 512 };
   assert.deepEqual(await fixture(MODELS.luna)(params), { ready: true });
   assert.deepEqual(settlements[0], ['reservation', 170, 'gateway-request']);
-  await assert.rejects(fixture(MODELS.sol)(params), /unexpected model/);
+  await assert.rejects(fixture('gpt-6.2-sol')(params), /unexpected model/);
   const capped = modelClient(null, { env, reserve: async () => null, fetchImpl: async () => assert.fail('network call without budget') });
   await assert.rejects(capped(params), BudgetExhausted);
+});
+
+test('Claude calls stream structured output, reserve the budget, settle from usage, and stop on refusals', async () => {
+  const sent = [];
+  const settlements = [];
+  const replies = [
+    { id: 'msg_1', model: MODELS.sonnet, stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 200 },
+      content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '{"ready":true}' }] },
+    { id: 'msg_2', model: MODELS.sonnet, stop_reason: 'refusal', stop_details: { category: 'cyber' }, usage: { input_tokens: 10, output_tokens: 0 }, content: [] },
+    { id: 'msg_3', model: MODELS.sonnet, stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: '{"ready":"yes"}' }] },
+  ];
+  const anthropic = { beta: { messages: { stream: (params) => { sent.push(params); const reply = replies.shift(); return { finalMessage: async () => reply }; } } } };
+  const run = modelClient(null, {
+    env, anthropic,
+    reserve: async (_db, model, micros) => { assert.equal(model, MODELS.sonnet); assert.ok(micros > 100000, 'thinking is reserved too'); return 'r'; },
+    settle: async (_db, ...args) => settlements.push(args),
+    fetchImpl: async () => assert.fail('Claude calls never go through the gateway'),
+  });
+  const params = { model: MODELS.sonnet, name: 'check', schema: object({ ready: boolean }), instructions: 'Respond.', data: { a: 1 }, maxOutput: 512, effort: 'high' };
+  assert.deepEqual(await run(params), { ready: true });
+  assert.deepEqual(settlements[0], ['r', 1000 * 2 + 200 * 10, 'msg_1']);
+  assert.equal(sent[0].model, MODELS.sonnet);
+  assert.equal(sent[0].system, 'Respond.');
+  assert.deepEqual(sent[0].output_config, { effort: 'high', format: { type: 'json_schema', schema: params.schema } });
+  assert.deepEqual([sent[0].fallbacks, sent[0].betas], ['default', ['server-side-fallback-2026-07-01']]);
+  assert.equal(sent[0].messages[0].content.at(-1).text, '{"a":1}');
+  await assert.rejects(run(params), /declined \(cyber\)/);
+  await assert.rejects(run(params), /invalid structured response/);
+  const broke = modelClient(null, { env, anthropic, reserve: async () => null });
+  await assert.rejects(broke(params), BudgetExhausted);
+  await assert.rejects(modelClient(null, { env: { ...env, ANTHROPIC_API_KEY: '' }, reserve: async () => 'r' })(params), /ANTHROPIC_API_KEY is required/);
 });
 
 const sources = [
@@ -176,7 +207,7 @@ test('verified inline evidence is required and drafts cannot add hidden HTML', (
   assert.throws(() => verifyEvidence({ ...copy, claims: unsupported }, sources), /independent corroboration/);
 });
 
-test('Sol writes, Terra designs boxes and figures, fact-checks and edits; a prose blocker forces a new draft', async () => {
+test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a prose blocker forces a new draft', async () => {
   const calls = [];
   let checked = 0;
   const run = async ({ model, name }) => {
@@ -189,8 +220,8 @@ test('Sol writes, Terra designs boxes and figures, fact-checks and edits; a pros
   };
   const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
   assert.deepEqual(calls, [
-    [MODELS.sol, 'write_article'], [MODELS.terra, 'design_visuals'], [MODELS.terra, 'fact_check'],
-    [MODELS.sol, 'write_article'], [MODELS.terra, 'design_visuals'], [MODELS.terra, 'fact_check'], [MODELS.terra, 'editorial_review'],
+    [MODELS.opus, 'write_article'], [MODELS.sonnet, 'design_visuals'], [MODELS.sonnet, 'fact_check'],
+    [MODELS.opus, 'write_article'], [MODELS.sonnet, 'design_visuals'], [MODELS.sonnet, 'fact_check'], [MODELS.sonnet, 'editorial_review'],
   ]);
   const checkedArticle = parseArticleText(artifact.markdown, artifact.slug);
   assert.equal(checkedArticle.data.author, 'Intelleo Editorial');

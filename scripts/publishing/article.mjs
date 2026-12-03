@@ -154,7 +154,7 @@ export async function planCandidates(run, { sources, corpus, registry, formats, 
   const templates = availableTemplates(formats, recentTemplates(corpus));
   const newsShare = recent.filter(({ data }) => data.format === 'news' || data.newsHook).length / Math.max(recent.length, 1);
   const plan = await run({
-    model: MODELS.terra, name: 'research_briefs', schema: candidateSchema, maxOutput: 3300,
+    model: MODELS.opus, name: 'research_briefs', schema: candidateSchema, maxOutput: 3300, effort: 'medium',
     instructions: `Prepare up to two distinct, evidence-led Intelleo article briefs ranked best first.
 Use only the listed format, subject and numeric source IDs. Favor an unused cluster today and underrepresented clusters.
 News must report a material event in the last 72 hours, with a verbatim passage from the lead establishing when it happened.
@@ -358,7 +358,7 @@ export async function verifyFactually(run, draft, brief) {
   const paragraphs = bodyParagraphs(draft.body ?? '');
   const verdict = await run({
     // A different model from the writer, so the check does not share its blind spots.
-    model: MODELS.terra, name: 'fact_check', schema: factSchema, maxOutput: 5500,
+    model: MODELS.sonnet, name: 'fact_check', schema: factSchema, maxOutput: 5500, effort: 'high',
     instructions: `Independently fact-check the actual article, including headline, summary, figures (titles, captions,
 labels, values and dates) and metadata.
 Read the publisher passages, not just the writer's evidence ledger. Look for omitted material claims, misleading
@@ -510,7 +510,7 @@ async function chooseHero(draft, brief, slug, { existing, illustrate, drawMascot
 async function designVisuals(run, prose, brief, template, { feedback, prior, existing }) {
   const sections = sectionCount(prose.body);
   const visuals = await run({
-    model: MODELS.terra, name: 'design_visuals', schema: visualsSchema, maxOutput: 5000,
+    model: MODELS.sonnet, name: 'design_visuals', schema: visualsSchema, maxOutput: 5000, effort: 'medium',
     instructions: ARCHITECT,
     data: {
       template: template && { name: template, boxes: TEMPLATES[template].boxes, figures: TEMPLATES[template].figures },
@@ -564,7 +564,7 @@ export async function produceDraft(run, brief, {
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (!prose) {
       const draft = await run({
-        model: MODELS.sol, name: 'write_article', schema: draftSchema, maxOutput: 12000,
+        model: MODELS.opus, name: 'write_article', schema: draftSchema, maxOutput: 12000, effort: 'medium',
         instructions: WRITER,
         data: {
           brief: { ...brief, dossier: undefined }, template: spec && { name: template, structure: spec.structure, proseWords: words },

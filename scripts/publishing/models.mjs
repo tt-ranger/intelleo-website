@@ -1,13 +1,22 @@
 import Ajv from 'ajv';
+import Anthropic from '@anthropic-ai/sdk';
 import { reserveModel, settleModel } from './store.mjs';
 
-export const MODELS = Object.freeze({ luna: 'gpt-6-luna', terra: 'gpt-6.1-terra', sol: 'gpt-6.2-sol' });
-// Standard USD per million tokens, before any gateway-specific adjustment.
+/**
+ * Writing and checking run on Claude through the Anthropic API (ANTHROPIC_API_KEY): Opus 5.5 writes and plans,
+ * Sonnet 5.5 checks, so a check never shares the writer's model. Luna, through the LiteLLM gateway, is kept for
+ * trivial high-volume work: source scoring, story clustering and yes/no image checks.
+ */
+export const MODELS = Object.freeze({ luna: 'gpt-6-luna', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5' });
+// Standard USD per million tokens (input, output), before any gateway-specific adjustment.
 const STANDARD = Object.freeze({
   [MODELS.luna]: [0.10, 0.50],
-  [MODELS.terra]: [1, 5],
-  [MODELS.sol]: [2, 10],
+  [MODELS.opus]: [4, 20],
+  [MODELS.sonnet]: [2, 10],
 });
+const isClaude = (model) => model.startsWith('claude-');
+// Opus 5.5 and Sonnet 5.5 always think; thinking tokens count against max_tokens, so the cap leaves room for them.
+const THINKING_ALLOWANCE = 16000;
 
 export const text = { type: 'string' };
 export const boolean = { type: 'boolean' };
@@ -41,15 +50,54 @@ function exactModel(actual, model) {
   return reported === model || (reported.startsWith(`${model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(reported.slice(model.length + 1)));
 }
 
-export function modelClient(db, { env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel } = {}) {
+/**
+ * One structured call to Claude: the instructions as the system prompt, the data as JSON, the answer constrained to
+ * `schema`. Streams (long outputs would otherwise hit request timeouts) and opts into the server-side refusal
+ * fallback. Returns `{ value, usage, model, id }`.
+ */
+export async function claudeCall(client, { model, name, schema, instructions, data, maxOutput, images = [], effort = 'medium' }) {
+  const content = [
+    ...images.map((url) => {
+      const [, mediaType, base64] = url.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+      return { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } };
+    }),
+    { type: 'text', text: JSON.stringify(data) },
+  ];
+  const stream = client.beta.messages.stream({
+    model, max_tokens: maxOutput + THINKING_ALLOWANCE,
+    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    system: instructions,
+    messages: [{ role: 'user', content }],
+    output_config: { effort, format: { type: 'json_schema', schema } },
+  });
+  const message = await stream.finalMessage();
+  if (message.stop_reason === 'refusal') throw new Error(`${name}: the model declined (${message.stop_details?.category ?? 'no category'}).`);
+  if (message.stop_reason === 'max_tokens') throw new Error(`${name}: the response hit its token limit.`);
+  const text = message.content.filter((block) => block.type === 'text').map((block) => block.text).join('');
+  if (!text) throw new Error(`${name}: missing structured response.`);
+  return { value: JSON.parse(text), usage: message.usage, model: message.model, id: message.id };
+}
+
+export function modelClient(db, {
+  env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, anthropic = null,
+} = {}) {
   const endpoint = endpointFor(env.LITELLM_URL);
   if (!env.LITELLM_KEY) throw new Error('LITELLM_KEY is required.');
   const adjustment = Number(env.LITELLM_PRICE_MULTIPLIER ?? '1.15');
   if (!Number.isFinite(adjustment) || adjustment < 1) throw new Error('Invalid LiteLLM reservation multiplier.');
+  let claude = anthropic;
+  const claudeClient = () => {
+    if (!claude) {
+      if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY is required for the writing and checking models.');
+      claude = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+    }
+    return claude;
+  };
 
-  return async function run({ model, name, schema, instructions, data, maxOutput, images = [] }) {
+  return async function run({ model, name, schema, instructions, data, maxOutput, images = [], effort }) {
     const rates = STANDARD[model];
     if (!rates) throw new Error('Model is outside the editorial allowlist.');
+    if (isClaude(model)) return runClaude({ model, name, schema, instructions, data, maxOutput, images, effort }, rates);
     if (images.length > 2 || images.some((url) => !/^data:image\/(jpeg|png|webp);base64,/.test(url) || url.length > 400000)) {
       throw new Error('Images must be at most two small inline data URLs.');
     }
@@ -115,11 +163,44 @@ export function modelClient(db, { env = process.env, fetchImpl = fetch, reserve 
     if (!validators.get(schema)(value)) throw new Error(`${name}: invalid structured response.`);
     return value;
   };
+
+  /** Claude calls: the same budget discipline as the gateway, settled from the reported token usage. */
+  async function runClaude(request, rates) {
+    const { model, name, schema, data, maxOutput, images } = request;
+    if (images.length > 2 || images.some((url) => !/^data:image\/(jpeg|png|webp);base64,/.test(url) || url.length > 400000)) {
+      throw new Error('Images must be at most two small inline data URLs.');
+    }
+    const bytes = Buffer.byteLength(JSON.stringify(data) + request.instructions, 'utf8') + images.length * IMAGE_TOKEN_ALLOWANCE;
+    if (bytes > 250000 || !Number.isInteger(maxOutput) || maxOutput < 128 || maxOutput > 16000) {
+      throw new Error('Structured request is outside editorial token limits.');
+    }
+    // UTF-8 bytes overestimate input tokens; output includes thinking, so the thinking allowance is reserved too.
+    const maximum = Math.ceil((bytes + 2048) * rates[0] + (maxOutput + THINKING_ALLOWANCE) * rates[1]);
+    const reservation = await reserve(db, model, maximum);
+    if (!reservation) throw new BudgetExhausted('The daily model budget is exhausted.');
+    let result;
+    try {
+      result = await claudeCall(claudeClient(), request);
+    } catch (error) {
+      // A failed or interrupted call may still be billed: keep the full reservation.
+      throw error instanceof Error && error.message.startsWith(`${name}:`) ? error : new Error(`${name}: ${error.message}`);
+    }
+    const { usage } = result;
+    // A refusal fallback may answer on another model; price the call at the dearer of the two known rates.
+    const served = STANDARD[result.model] ?? STANDARD[MODELS.opus];
+    const [input, output] = [Math.max(rates[0], served[0]), Math.max(rates[1], served[1])];
+    const inputTokens = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+    const cost = Math.ceil(inputTokens * input + (usage.output_tokens ?? 0) * output);
+    await settle(db, reservation, Math.max(cost, 1), result.id ?? null);
+    if (!validators.has(schema)) validators.set(schema, validator.compile(schema));
+    if (!validators.get(schema)(result.value)) throw new Error(`${name}: invalid structured response.`);
+    return result.value;
+  }
 }
 
 const probeSchema = object({ ready: boolean });
 export async function preflightModels(run) {
-  for (const model of Object.values(MODELS)) {
+  for (const model of [MODELS.opus, MODELS.sonnet, MODELS.luna]) {
     const probe = await run({
       model, name: 'editorial_preflight', schema: probeSchema, maxOutput: 512,
       instructions: 'Return ready=true using the provided schema.', data: null,
