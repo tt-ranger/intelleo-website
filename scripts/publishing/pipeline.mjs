@@ -47,7 +47,9 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
   log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, template, titleStyle }) => ({ title, format, template, titleStyle })) }));
   for (const planned of briefs) {
     // Every source must address the brief's central question; off-topic ones are dropped or the brief is.
-    const coherent = await ensureCoherent(db, run, planned, { curated: Boolean(curated), now, log: (entry) => log(JSON.stringify(entry)) });
+    const coherent = await ensureCoherent(db, run, planned, {
+      curated: Boolean(curated), now, pool: () => scoredSources(db), log: (entry) => log(JSON.stringify(entry)),
+    });
     if (!coherent.brief) {
       log(JSON.stringify({ stage: 'coherence', title: planned.title, rejected: coherent.reason }));
       if (curated) throw new Error(`The chosen sources do not hold together: ${coherent.reason}.`);

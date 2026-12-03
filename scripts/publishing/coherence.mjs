@@ -91,22 +91,44 @@ export function sourceProblems(sources) {
  * Looks for more coverage of the brief's own story (never another story): a news search on the lead's headline,
  * fetched, filed under the story and scored. Returns brief-shaped sources with new IDs.
  */
-export async function fillFromStory(db, run, brief, {
-  now = Date.now(), search = searchBingNews, fetchPage = fetchPublisher, limit = 6,
-} = {}) {
-  const query = clean(brief.lead.title).split(' ').slice(0, 12).join(' ');
+/**
+ * Pool sources that may cover the brief's story but were filed elsewhere: the same event, or a title sharing at
+ * least three terms with the lead's title or the central question. The coherence check decides.
+ */
+export function poolCandidates(rows, brief, limit = 6) {
   const have = new Set(brief.sources.map(({ url }) => url));
+  const wanted = new Set([...terms(brief.lead.title), ...terms(brief.centralQuestion)]);
+  return rows
+    .filter((row) => !have.has(row.url) && row.role !== 'mention' && row.published_at)
+    .map((row) => ({ row, overlap: row.event_id === brief.eventId ? 99 : terms(row.title).filter((word) => wanted.has(word)).length }))
+    .filter(({ overlap }) => overlap >= 3)
+    .sort((a, b) => b.overlap - a.overlap)
+    .slice(0, limit)
+    .map(({ row }) => row);
+}
+
+export async function fillFromStory(db, run, brief, {
+  now = Date.now(), search = searchBingNews, fetchPage = fetchPublisher, limit = 6, pool = () => [], log = () => {},
+} = {}) {
+  let next = Math.max(...brief.sources.map(({ id }) => id)) + 1;
+  // First, sources already in the pool that clustering filed under another story.
+  const fromPool = poolCandidates(pool(), brief, limit).map((row) => ({
+    id: next++, url: row.url, title: row.title, publisher: row.publisher, kind: row.source_type, date: row.published_at,
+    lead: false, event: brief.eventId, excerpts: row.excerpts, passages: row.passages ?? [],
+  }));
+  const query = clean(brief.lead.title).split(' ').slice(0, 12).join(' ');
+  const have = new Set([...brief.sources, ...fromPool].map(({ url }) => url));
   const hits = (await search(query, { now })).filter(({ url }) => !have.has(url)).slice(0, limit);
   const pages = await Promise.allSettled(hits.map((hit) => fetchPage({ url: hit.url, date: hit.date, primary: false }, now)));
   const found = pages.flatMap((page) => (page.status === 'fulfilled' && page.value && page.value.date && !have.has(page.value.url) ? [page.value] : []));
-  let next = Math.max(...brief.sources.map(({ id }) => id)) + 1;
   const event = { id: brief.eventId, title: brief.lead.title, keywords: [] };
   for (const source of found) await saveSource(db, { ...source, role: 'coverage' }, event);
   if (found.length) await scoreSources(db, run, { urls: found.map(({ url }) => url) }).catch(() => 0);
-  return found.map((source) => ({
+  log({ fill: brief.title, fromPool: fromPool.map(({ publisher }) => publisher), searched: query, found: found.map(({ publisher }) => publisher) });
+  return [...fromPool, ...found.map((source) => ({
     id: next++, url: source.url, title: source.title, publisher: source.publisher, kind: source.type,
     date: source.date, lead: false, event: brief.eventId, excerpts: source.excerpts, passages: source.passages ?? [],
-  }));
+  }))];
 }
 
 /**
@@ -114,7 +136,7 @@ export async function fillFromStory(db, run, brief, {
  * Returns `{ brief, dropped }` or `{ brief: null, reason }`. Curated briefs are never changed: off-topic picks are
  * an error the editor sees.
  */
-export async function ensureCoherent(db, run, brief, { curated = false, now = Date.now(), fill = fillFromStory, log = () => {} } = {}) {
+export async function ensureCoherent(db, run, brief, { curated = false, now = Date.now(), fill = fillFromStory, pool = () => [], log = () => {} } = {}) {
   if (!clean(brief.centralQuestion)) return { brief: null, reason: 'the brief states no central question' };
   const external = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
   const scores = await checkCoherence(run, { centralQuestion: brief.centralQuestion, title: brief.title, sources: external });
@@ -128,7 +150,7 @@ export async function ensureCoherent(db, run, brief, { curated = false, now = Da
   let kept = brief.sources.filter((source) => source.kind === EXPERIENCE_KIND || scoreOf(source).score >= 2);
   const coherence = kept.filter(({ kind }) => kind !== EXPERIENCE_KIND).map((source) => ({ id: source.id, url: source.url, publisher: source.publisher, ...scoreOf(source) }));
   if (sourceProblems(kept).length && !curated) {
-    const extra = await fill(db, run, { ...brief, sources: kept }, { now }).catch((error) => { log({ fill: 'failed', reason: error.message }); return []; });
+    const extra = await fill(db, run, { ...brief, sources: kept }, { now, pool, log }).catch((error) => { log({ fill: 'failed', reason: error.message }); return []; });
     if (extra.length) {
       const extraScores = await checkCoherence(run, { centralQuestion: brief.centralQuestion, title: brief.title, sources: extra });
       const good = extra.filter((source) => (extraScores.get(source.id)?.score ?? 0) >= 2).slice(0, 6 - kept.length);

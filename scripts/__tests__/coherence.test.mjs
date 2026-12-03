@@ -56,6 +56,14 @@ test('off-topic sources are dropped; a brief left short is filled from the same 
   assert.match((await ensureCoherent(null, run, { ...brief, centralQuestion: '' })).reason, /no central question/);
 });
 
+test('fill looks first in the pool for same-story sources filed elsewhere', async () => {
+  const { poolCandidates } = await import('../publishing/coherence.mjs');
+  const row = (url, title, extra = {}) => ({ url, title, publisher: 'P', source_type: 'independent', published_at: '2026-12-01T00:00:00Z', event_id: 'other', excerpts: ['x'], ...extra });
+  const rows = [row('https://a/1', 'Google managed ingestion Agent Retrieval guide'), row('https://b/1', 'Unrelated database news'),
+    row('https://c/1', 'Same event, other title', { event_id: 'ev' }), row('https://d/1', 'Managed ingestion Agent Retrieval round-up', { role: 'mention' })];
+  assert.deepEqual(poolCandidates(rows, { ...brief, lead: { ...google, title: 'Managed ingestion in Agent Retrieval' } }).map(({ url }) => url), ['https://c/1', 'https://a/1']);
+});
+
 test('a curated brief is never changed: off-topic picks are reported to the editor', async () => {
   await assert.rejects(ensureCoherent(null, scoring({ 12: 3, 2: 1, 36: 2 }), brief, { curated: true }),
     /do not address the central question "Should teams use managed ingestion.*SiliconANGLE \(about 2\)/);
