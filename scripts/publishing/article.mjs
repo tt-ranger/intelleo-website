@@ -336,8 +336,16 @@ export function digestOf({ markdown, image, figures = [] }) {
   return hash(markdown + image + figures.map(({ src, image: data }) => src + data).join(''));
 }
 
+const FIELD_LENGTHS = [['title', 10, 60], ['description', 50, 155], ['answer', 120, 400]];
+
+/** Title, description and answer lengths, with the counts, so the writer can fix them in one go. */
+export function fieldProblems(draft) {
+  return FIELD_LENGTHS.filter(([field, min, max]) => clean(draft[field]).length < min || clean(draft[field]).length > max)
+    .map(([field, min, max]) => `The ${field} is ${clean(draft[field]).length} characters; use ${min}–${max}.`);
+}
+
 function formatArticle(draft, brief, publishDate, { existing, correction, hero: heroMeta, mascot } = {}) {
-  for (const [field, min, max] of [['title', 10, 60], ['description', 50, 155], ['answer', 120, 400]]) {
+  for (const [field, min, max] of FIELD_LENGTHS) {
     if (draft[field].length < min || draft[field].length > max || clean(draft[field]) !== draft[field]) {
       throw new Error(`Invalid article ${field}.`);
     }
@@ -415,7 +423,8 @@ the article states as established fact; one passes when the copy attributes it t
 
 const WRITER = `Write a practitioner-focused Intelleo article in original Markdown, based only on the supplied sources.
 The brief states a centralQuestion: the article answers it from what the sources report. Build every section on
-the supplied source passages and cite at least one source in each H2 section. Keep Intelleo's own analysis
+the supplied source passages and cite at least one source in each H2 section, including advice sections (who should
+act, what to verify, what to watch): link the source each piece of advice rests on. Keep Intelleo's own analysis
 explicitly framed as analysis ("Our read:", "In practice this means") and derived from facts you cite. Use at most one
 hypothetical example, labelled as such, and only to illustrate a sourced point. Present steps, checklists and
 procedures as the sources describe them, or mark them clearly as Intelleo's recommendation; never invent scenarios,
@@ -610,7 +619,8 @@ export async function produceDraft(run, brief, {
       try {
         if (/\{\{/.test(draft.body)) throw new Error('Remove {{…}} markers; boxes and figures are placed by another step.');
         // Header, evidence and section-citation problems are reported together, so one rewrite can fix them all.
-        const problems = template ? headerProblems(draft.title, draft.kicker) : [];
+        for (const field of ['title', 'description', 'answer']) draft[field] = clean(draft[field]);
+        const problems = [...(template ? headerProblems(draft.title, draft.kicker) : []), ...fieldProblems(draft)];
         try {
           draft.singleSource = verifyEvidence(draft, brief.sources);
         } catch (error) {
