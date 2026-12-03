@@ -7,7 +7,7 @@ import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } fr
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -293,7 +293,7 @@ test('a blocker only in the boxes or figures re-runs the architect, not the writ
   assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'design_visuals', 'fact_check', 'editorial_review']);
 });
 
-test('invalid boxes go back to the architect with the reason, and three failed rounds give no article', async () => {
+test('invalid boxes go back to the architect with the reason, and four failed rounds give no article', async () => {
   const feedback = [];
   const run = async ({ name, data }) => {
     if (name === 'write_article') return copy;
@@ -304,7 +304,7 @@ test('invalid boxes go back to the architect with the reason, and three failed r
     assert.fail(`No ${name} call is expected for invalid boxes.`);
   };
   assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
-  assert.equal(feedback.length, 3);
+  assert.equal(feedback.length, DRAFT_ATTEMPTS);
   assert.match(feedback[1][0], /requires these info boxes: tldr/);
 });
 
@@ -315,7 +315,7 @@ test('a title or kicker outside the limits goes back to the writer', async () =>
     return name === 'write_article' ? { ...copy, kicker: 'Short' } : assert.fail('The draft should not pass.');
   };
   assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
-  assert.deepEqual(names, ['write_article', 'write_article', 'write_article']);
+  assert.deepEqual(names, Array(DRAFT_ATTEMPTS).fill('write_article'));
 });
 
 test('every other header stars the mascot, recorded for rotation, with a people scene as the fallback', async () => {
