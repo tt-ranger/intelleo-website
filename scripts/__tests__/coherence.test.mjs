@@ -64,6 +64,19 @@ test('fill looks first in the pool for same-story sources filed elsewhere', asyn
   assert.deepEqual(poolCandidates(rows, { ...brief, lead: { ...google, title: 'Managed ingestion in Agent Retrieval' } }).map(({ url }) => url), ['https://c/1', 'https://a/1']);
 });
 
+test('fill searches a short subject query, falls back to the headline, and keeps English pages only', async () => {
+  const { fillFromStory } = await import('../publishing/coherence.mjs');
+  const queries = [];
+  const search = async (query) => { queries.push(query); return query === 'Managed ingestion' ? [] : [
+    { url: 'https://en.example/a', date: '2026-12-01T00:00:00Z' }, { url: 'https://site.example/it/a', date: '2026-12-01T00:00:00Z' },
+    { url: 'https://fr.example/b', date: '2026-12-01T00:00:00Z' }]; };
+  const fetchPage = async ({ url }) => ({ url, title: 'T', publisher: url, date: '2026-12-01T00:00:00Z', type: 'independent', excerpts: ['e'], passages: ['e'], hash: url, lang: url.includes('fr.') ? 'fr-FR' : 'en-US' });
+  const db = { saveSource: () => {}, sourcesByUrl: () => [], isAssessed: () => true };
+  const found = await fillFromStory(db, null, { ...brief, searchQuery: 'Managed ingestion' }, { search, fetchPage });
+  assert.deepEqual(queries, ['Managed ingestion', 'Google article']);
+  assert.deepEqual(found.map(({ url }) => url), ['https://en.example/a']);
+});
+
 test('a curated brief is never changed: off-topic picks are reported to the editor', async () => {
   await assert.rejects(ensureCoherent(null, scoring({ 12: 3, 2: 1, 36: 2 }), brief, { curated: true }),
     /do not address the central question "Should teams use managed ingestion.*SiliconANGLE \(about 2\)/);

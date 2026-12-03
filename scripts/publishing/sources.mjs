@@ -218,7 +218,7 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
   // Keep short publisher passages for source verification. Pages with an explicit
   // archiving/text restriction are filtered before this point.
   return {
-    url, title: title.slice(0, 240), publisher: publisher.slice(0, 120), date,
+    url, title: title.slice(0, 240), publisher: publisher.slice(0, 120), date, lang: compact($('html').attr('lang') ?? '').slice(0, 12) || null,
     type: primary ? 'primary' : host === 'news.ycombinator.com' ? 'community' : 'independent',
     hash: hash(passages.join('\n').slice(0, 12000)),
     excerpts: [...new Set(passages)].slice(0, 10).map((line) => line.slice(0, 380)),

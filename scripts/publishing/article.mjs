@@ -20,7 +20,7 @@ import { quotedIn } from './coherence.mjs';
 const HOUR = 3600000;
 const candidateSchema = object({
   candidates: list(object({
-    title: text, centralQuestion: text, angle: text, reader: text, subject: text, format: text,
+    title: text, centralQuestion: text, searchQuery: text, angle: text, reader: text, subject: text, format: text,
     // Per chosen source, an exact passage showing it addresses the central question (checked against its text).
     relevance: list(object({ sourceId: integer, quote: text })),
     template: { type: 'string', enum: TEMPLATE_NAMES }, leadId: integer, sourceIds: list(integer), eventAt: text, dateEvidence: text,
@@ -164,7 +164,9 @@ Build each brief on one story: sources sharing an "event" ID cover the same stor
 then state the brief's centralQuestion: the one question the article answers, specific to that story (not a broad
 theme such as "how to build AI agents"). Every other source must report the same story or substantially discuss
 the central question; never add a source only because it shares a broad topic, and never a "mention" (a round-up
-or release list) as main evidence. For each chosen source give a relevance entry: an exact passage from its listed
+or release list) as main evidence. Give a searchQuery of two to four words naming the story's subject for a news
+search (the product, paper, model or company and event, e.g. "MolmoWeb 2" or "Amazon Ergo open weights").
+For each chosen source give a relevance entry: an exact passage from its listed
 excerpts that bears on the central question.
 Select up to six distinct sources that meet that bar. The story must have a primary source among them (the original
 announcement, paper, documentation or release notes, kind "primary"); skip stories without one. Aim for at least two

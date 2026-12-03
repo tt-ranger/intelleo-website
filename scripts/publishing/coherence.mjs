@@ -116,11 +116,19 @@ export async function fillFromStory(db, run, brief, {
     id: next++, url: row.url, title: row.title, publisher: row.publisher, kind: row.source_type, date: row.published_at,
     lead: false, event: brief.eventId, excerpts: row.excerpts, passages: row.passages ?? [],
   }));
-  const query = clean(brief.lead.title).split(' ').slice(0, 12).join(' ');
+  // A short query naming the subject finds coverage; a full headline rarely does. The headline is the fallback.
   const have = new Set([...brief.sources, ...fromPool].map(({ url }) => url));
-  const hits = (await search(query, { now })).filter(({ url }) => !have.has(url)).slice(0, limit);
+  let query = clean(brief.searchQuery) || clean(brief.lead.title).split(' ').slice(0, 8).join(' ');
+  let hits = await search(query, { now });
+  if (!hits.length && clean(brief.searchQuery)) {
+    query = clean(brief.lead.title).split(' ').slice(0, 8).join(' ');
+    hits = await search(query, { now });
+  }
+  hits = hits.filter(({ url }) => !have.has(url) && !/\/(it|de|fr|es|pt|ja|ja-jp|ko|zh|zh-cn|ru|nl|pl|tr)\//i.test(new URL(url).pathname)).slice(0, limit);
   const pages = await Promise.allSettled(hits.map((hit) => fetchPage({ url: hit.url, date: hit.date, primary: false }, now)));
-  const found = pages.flatMap((page) => (page.status === 'fulfilled' && page.value && page.value.date && !have.has(page.value.url) ? [page.value] : []));
+  // English pages only: the article cites and quotes them.
+  const found = pages.flatMap((page) => (page.status === 'fulfilled' && page.value && page.value.date && !have.has(page.value.url)
+    && (!page.value.lang || /^en\b/i.test(page.value.lang)) ? [page.value] : []));
   const event = { id: brief.eventId, title: brief.lead.title, keywords: [] };
   for (const source of found) await saveSource(db, { ...source, role: 'coverage' }, event);
   if (found.length) await scoreSources(db, run, { urls: found.map(({ url }) => url) }).catch(() => 0);
