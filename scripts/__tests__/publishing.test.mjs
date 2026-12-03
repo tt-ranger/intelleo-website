@@ -7,7 +7,7 @@ import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } fr
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { DRAFT_ATTEMPTS, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -306,6 +306,12 @@ test('invalid boxes go back to the architect with the reason, and four failed ro
   assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
   assert.equal(feedback.length, DRAFT_ATTEMPTS);
   assert.match(feedback[1][0], /requires these info boxes: tldr/);
+});
+
+test('title, description and answer lengths are reported with their counts', () => {
+  const draft = { title: 'A fine headline here', description: 'Too short.', answer: 'x'.repeat(401) };
+  assert.deepEqual(fieldProblems(draft), ['The description is 10 characters; use 50–155.', 'The answer is 401 characters; use 120–400.']);
+  assert.deepEqual(fieldProblems({ ...draft, description: 'd'.repeat(80), answer: 'a'.repeat(200) }), []);
 });
 
 test('a title or kicker outside the limits goes back to the writer', async () => {
