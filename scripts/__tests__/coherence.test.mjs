@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkCoherence, focusSources, quotedIn, relevantPassages, sourceProblems } from '../publishing/coherence.mjs';
-import { bodyParagraphs, groundingBlockers, verifyFactually } from '../publishing/article.mjs';
+import { bodyParagraphs, groundingBlockers, verifyEvidence, verifyFactually } from '../publishing/article.mjs';
 import { checkSectionCitations } from '../lib/checks.mjs';
 import { toDoc } from '../publishing/edit-doc.mjs';
 import { cappedPassages } from '../publishing/sources.mjs';
@@ -94,4 +94,20 @@ test('the editor document carries the central question, coherence with quotes, a
   assert.deepEqual(doc.check.coherence[google.url], { score: 3, reason: 'the story itself', added: false, quote: 'SearchDocuments returns page ranges or video timestamps' });
   assert.deepEqual(doc.check.grounding, [{ paragraph: 1, kind: 'sourced', text: 'Sourced paragraph.', sources: ['Google'] }]);
   assert.equal(toDoc({ slug: 'x', markdown }).check, null);
+});
+
+test('the evidence check reports every problem at once, so one rewrite can fix them all', () => {
+  const sources = [google, elastic];
+  const claim = (text, sourceId, excerpt, consequential = false) => ({ claim: text, consequential, evidence: [{ sourceId, excerpt }] });
+  const draft = { claims: [
+    claim('Managed ingestion handles parsing and embedding.', 12, 'handles parsing, segmentation and embedding'),
+    claim('SearchDocuments returns page ranges for PDFs.', 12, 'SearchDocuments returns page ranges or video timestamps', true),
+    claim('Elastic sits at the center of the agent stack.', 2, 'a sentence the source never said'),
+  ] };
+  assert.throws(() => verifyEvidence(draft, sources), (error) => {
+    assert.match(error.message, /^Fix all of these: \(1\) The consequential claim "SearchDocuments/);
+    assert.match(error.message, /\(2\) The evidence quote "a sentence the source never said" for the claim "Elastic sits/);
+    return true;
+  });
+  assert.doesNotThrow(() => verifyEvidence({ claims: draft.claims.slice(0, 1).concat([claim('Elastic moves to the center of the stack.', 2, 'Elasticsearch moves to the center of the AI agent stack'), claim('Google wrote a guide to managed ingestion.', 12, 'A guide to the new managed ingestion features')]) }, sources));
 });
