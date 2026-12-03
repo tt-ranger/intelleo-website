@@ -153,22 +153,10 @@ test('the Sources API lists the pool, adds a URL, validates and saves briefs, an
   assert.equal((await call(port, 'POST', `/api/briefs/${generated.id}/discard`, { host, token })).status, 409);
 });
 
-test('network mode answers on the LAN address only with the access key, via a cookie', async (t) => {
-  const key = 'k'.repeat(24);
-  const { port, previewPort } = await setup(t, { networkHost: '192.168.0.105', accessKey: key });
-  const lan = '192.168.0.105:0';
-  assert.equal((await call(port, 'GET', '/', { host: lan })).status, 401);
-  const entry = await new Promise((resolve) => {
-    request({ host: '127.0.0.1', port, path: `/?key=${key}`, headers: { host: lan } }, resolve).end();
-  });
-  assert.equal(entry.statusCode, 303);
-  assert.equal(entry.headers.location, '/');
-  assert.match(entry.headers['set-cookie'][0], /desk_key=k{24}; HttpOnly; SameSite=Strict/);
-  const withCookie = (target, path, host) => new Promise((resolve) => {
-    request({ host: '127.0.0.1', port: target, path, headers: { host, cookie: `desk_key=${key}` } }, resolve).end();
-  });
-  assert.equal((await withCookie(port, '/', lan)).statusCode, 200);
-  assert.equal((await withCookie(previewPort, '/', '192.168.0.105:0')).statusCode, 404, 'admitted to the preview (nothing chosen yet)');
-  assert.equal((await call(port, 'GET', `/?key=wrong`, { host: lan })).status, 401);
-  assert.throws(() => createDesk({ store: new EditorialStore(), networkHost: '192.168.0.105', accessKey: 'short' }), /at least 16/);
+test('network mode answers on the LAN address with no key, and still refuses other hosts', async (t) => {
+  const { port, previewPort } = await setup(t, { networkHost: '192.168.0.105' });
+  assert.equal((await call(port, 'GET', '/', { host: '192.168.0.105:0' })).status, 200);
+  assert.equal((await call(previewPort, 'GET', '/', { host: '192.168.0.105:0' })).status, 404, 'admitted to the preview (nothing chosen yet)');
+  assert.equal((await call(port, 'GET', '/', { host: '10.0.0.9:0' })).status, 421);
+  assert.equal((await call(port, 'POST', '/api/drafts/1/nix', { host: '192.168.0.105:0' })).status, 403, 'changes still need the page token');
 });
