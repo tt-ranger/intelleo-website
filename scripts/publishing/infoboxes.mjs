@@ -43,7 +43,9 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
   }
   if (new Set(boxes.map(({ type }) => type)).size !== boxes.length) throw new Error('Use each info box type at most once.');
 
-  return boxes.map((box, index) => {
+  // Quote problems are collected across every box, so one rewrite can fix them all.
+  const problems = [];
+  const validated = boxes.map((box, index) => {
     if (!INFOBOX_TYPES.includes(box.type)) fail(index, `type must be one of ${INFOBOX_TYPES.join(', ')}.`);
     if (!Number.isInteger(box.placement) || box.placement < 0 || box.placement > sections) {
       fail(index, `placement must be 0 to ${sections}.`);
@@ -60,12 +62,12 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
       let source = null;
       if (QUOTED.has(box.type) || item.sourceId >= 0) {
         source = quotedSource(item, sources);
-        if (!source) fail(index, 'each sourced item needs a source ID and an exact quote from that source.');
+        if (!source) problems.push(`Info box ${index + 1}, item "${text}": ${unquotedReason(item, sources)}`);
       }
       if (box.type === 'metrics') {
         const value = clean(item.value);
         if (!value || value.length > 24) fail(index, 'each metric needs a value of at most 24 characters.');
-        if (!valueInQuote(value, item.excerpt)) fail(index, `the metric "${value}" must appear in its quoted passage.`);
+        if (source && !valueInQuote(value, item.excerpt)) problems.push(`Info box ${index + 1}: the metric "${value}" must appear in its quoted passage.`);
       }
       return {
         ...(label && { label }), text,
@@ -75,6 +77,16 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
     });
     return { placement: box.placement, box: { type: box.type, ...(clean(box.title) && { title: clean(box.title) }), items } };
   });
+  if (problems.length === 1) throw new Error(problems[0]);
+  if (problems.length) throw new Error(`Fix all of these: ${problems.map((problem, n) => `(${n + 1}) ${problem}`).join(' ')}`);
+  return validated;
+}
+
+/** Why an item's quote was not accepted, with the fix. */
+function unquotedReason({ sourceId, excerpt }, sources) {
+  if (!sources.some(({ id }) => id === sourceId)) return `source ID ${sourceId ?? '(none)'} is not one of the brief's sources; each sourced item needs a source ID and an exact quote from that source.`;
+  if (clean(excerpt).length < 12) return 'the quote is missing or shorter than 12 characters; give an exact quote from that source.';
+  return `the quote "${clean(excerpt).slice(0, 120)}" is not in source ${sourceId}; copy an exact quote from that source's excerpts, or drop the source ID if the item is your own summary.`;
 }
 
 /**

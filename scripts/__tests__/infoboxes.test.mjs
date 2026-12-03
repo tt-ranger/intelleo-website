@@ -31,6 +31,14 @@ test('a metric must be quoted, and its value must appear in the quote', () => {
   const invented = structuredClone(scorecard);
   invented[0].items[1].value = '42%';
   assert.throws(() => validateInfoboxes(invented, { template: 'scorecard', sources: external, sections: 2 }), /must appear in its quoted passage/);
+  const twoBad = structuredClone(scorecard);
+  twoBad[0].items[0] = { ...twoBad[0].items[0], excerpt: 'words the source never wrote' };
+  twoBad[0].items[1] = { ...twoBad[0].items[1], sourceId: 99 };
+  assert.throws(() => validateInfoboxes(twoBad, { template: 'scorecard', sources: external, sections: 2 }), (error) => {
+    assert.match(error.message, /^Fix all of these: \(1\) Info box 1, item "Median latency after the change": the quote "words the source never wrote" is not in source/);
+    assert.match(error.message, /\(2\) Info box 1, item "[^"]+": source ID 99 is not one of the brief's sources/);
+    return true;
+  });
   assert.equal(valueInQuote('1,200 tokens', 'about 1200 tokens'), true);
   assert.equal(valueInQuote('fast', quote), false);
 });
