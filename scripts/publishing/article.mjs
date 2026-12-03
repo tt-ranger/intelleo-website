@@ -560,6 +560,8 @@ async function designVisuals(run, prose, brief, template, { feedback, prior, exi
   return { raw: visuals, body, infoboxes: boxes.map(({ box }) => box), figures: visuals.figures };
 }
 
+export const DRAFT_ATTEMPTS = 4;
+
 /**
  * Writes, illustrates with boxes and figures, and checks an article in at
  * most three rounds. Prose problems go back to the writer (and the boxes are
@@ -589,7 +591,8 @@ export async function produceDraft(run, brief, {
   let priorVisuals;
   const reject = (stage, attempt, feedback, extra = {}) => onRejection?.({ stage, attempt, feedback, ...extra });
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  // Four attempts: the last one usually only has to fix what the fact-check found.
+  for (let attempt = 1; attempt <= DRAFT_ATTEMPTS; attempt++) {
     if (!prose) {
       const draft = await run({
         model: MODELS.opus, name: 'write_article', schema: draftSchema, maxOutput: 12000, effort: 'medium',
