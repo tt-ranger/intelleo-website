@@ -240,32 +240,12 @@ export function createDesk({
   heroClients = () => ({ people: illustrationClient(store, run), intelleo: mascotClient(store, run) }),
   styles = (name) => readFileSync(new URL(`../src/styles/${name}`, import.meta.url), 'utf8'),
   scripts = { 'editor.js': new URL('./desk-editor.js', import.meta.url), 'doc-citations.mjs': new URL('./publishing/doc-citations.mjs', import.meta.url) },
-  // Network mode: also answer on this address (e.g. the LAN IP), but only with the access key.
-  networkHost = null, accessKey = null,
+  // Network mode: also answer on this address (e.g. the LAN IP), so the desk can be used from another device.
+  networkHost = null,
 }) {
   const state = { preview: null, jobs: new Map(), heroCandidates: new Map() };
   const allowedHosts = new Set([`127.0.0.1:${deskPort}`, `localhost:${deskPort}`, ...(networkHost ? [`${networkHost}:${deskPort}`] : [])]);
   const previewHosts = new Set([`127.0.0.1:${previewPort}`, `localhost:${previewPort}`, ...(networkHost ? [`${networkHost}:${previewPort}`] : [])]);
-  if (networkHost && (!accessKey || accessKey.length < 16)) throw new Error('Network mode needs an access key of at least 16 characters.');
-
-  /**
-   * In network mode every request needs the key: once in the URL (?key=…), which sets a cookie, then the cookie.
-   * Cookies are shared across ports on a host, so the preview server accepts the same cookie.
-   */
-  function admitted(request, response) {
-    if (!accessKey) return true;
-    const url = new URL(request.url, 'http://x');
-    const cookie = (request.headers.cookie ?? '').split(';').map((part) => part.trim()).find((part) => part.startsWith('desk_key='));
-    if (cookie?.slice(9) === accessKey) return true;
-    if (url.searchParams.get('key') === accessKey) {
-      url.searchParams.delete('key');
-      response.writeHead(303, { location: url.pathname + url.search, 'set-cookie': `desk_key=${accessKey}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400` });
-      response.end();
-      return false;
-    }
-    send(response, 401, 'Open the desk with the link printed when it started (it carries the access key).');
-    return false;
-  }
 
   function startJob(name, args) {
     const entry = { name, startedAt: new Date().toISOString(), status: 'running' };
@@ -458,7 +438,6 @@ export function createDesk({
   const desk = createServer(async (request, response) => {
     try {
       if (!allowedHosts.has(request.headers.host)) return send(response, 421, 'Use http://127.0.0.1:4400');
-      if (!admitted(request, response)) return undefined;
       const url = new URL(request.url, `http://${request.headers.host}`);
       if (request.method === 'GET' && url.pathname === '/') return send(response, 200, deskPage(token), 'text/html; charset=utf-8');
       if (request.method === 'GET' && url.pathname === '/api/drafts') {
@@ -532,7 +511,6 @@ export function createDesk({
   // The preview needs its own origin: the built site uses root-absolute paths.
   const preview = createServer((request, response) => {
     if (!previewHosts.has(request.headers.host)) return send(response, 421, 'Wrong host for the preview.');
-    if (!admitted(request, response)) return undefined;
     if (state.preview === null) return send(response, 404, 'Choose a draft to preview in the desk.');
     return serveStatic(resolve(home, 'pending', String(state.preview), 'site'), request, response);
   });
@@ -542,14 +520,13 @@ export function createDesk({
 async function main() {
   // --host=192.168.0.105 also serves the desk on that address (e.g. to reach it from a laptop or phone on the LAN).
   const networkHost = process.argv.find((arg) => arg.startsWith('--host='))?.slice(7) ?? null;
-  const accessKey = networkHost ? randomBytes(18).toString('base64url') : null;
   const store = openStore();
-  const { desk, preview } = createDesk({ store, run: modelClient(store), networkHost, accessKey });
+  const { desk, preview } = createDesk({ store, run: modelClient(store), networkHost });
   const bind = networkHost ?? '127.0.0.1';
   desk.listen(DESK_PORT, bind);
   preview.listen(PREVIEW_PORT, bind);
   console.log(networkHost
-    ? `Editor's desk: http://${networkHost}:${DESK_PORT}/?key=${accessKey}\n(anyone with this link can act on drafts; it changes each start; Ctrl+C to stop)`
+    ? `Editor's desk: http://${networkHost}:${DESK_PORT}  (open to anyone on this network; previews on :${PREVIEW_PORT}; Ctrl+C to stop)`
     : `Editor's desk: http://127.0.0.1:${DESK_PORT}  (previews on :${PREVIEW_PORT}; Ctrl+C to stop)`);
 }
 
