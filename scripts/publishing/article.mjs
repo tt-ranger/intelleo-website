@@ -261,25 +261,37 @@ export function validateMarkdown(body, sources, internal) {
   if (cited.size < 3) throw new Error('Draft requires at least three inline citations of external sources.');
 }
 
+/**
+ * Checks the writer's evidence ledger: every quote is in its source, and every consequential claim is corroborated
+ * by an independent second publisher. All problems are reported together, so one rewrite can fix them all.
+ */
 export function verifyEvidence(draft, sources) {
   if (draft.claims.length < 3 || draft.claims.length > 36) throw new Error('Invalid number of evidence records.');
+  const problems = [];
   for (const record of draft.claims) {
-    if (clean(record.claim).length < 12 || !record.evidence.length) throw new Error('A material claim lacks evidence.');
+    if (clean(record.claim).length < 12 || !record.evidence.length) {
+      problems.push(`The claim "${clean(record.claim).slice(0, 100)}" has no evidence: quote a source passage for it, or remove it.`);
+      continue;
+    }
     const publishers = new Set();
     let independent = false;
+    let quoted = true;
     for (const { sourceId, excerpt } of record.evidence) {
       const source = sources.find(({ id }) => id === sourceId);
       const passage = comparable(excerpt);
       if (!source || passage.length < 12 || !source.excerpts.some((line) => comparable(line).includes(passage))) {
-        throw new Error(`The evidence quote "${clean(excerpt).slice(0, 120)}" for the claim "${clean(record.claim).slice(0, 100)}" is not in source ${sourceId}${source ? '' : ' (no such source)'}: copy the exact words of one passage of that source, without joining passages or changing any wording.`);
+        problems.push(`The evidence quote "${clean(excerpt).slice(0, 120)}" for the claim "${clean(record.claim).slice(0, 100)}" is not in source ${sourceId}${source ? '' : ' (no such source)'}: copy the exact words of one passage of that source, without joining passages or changing any wording.`);
+        quoted = false;
+        continue;
       }
       publishers.add(source.publisher.toLowerCase());
       independent ||= source.kind === 'independent';
     }
-    if (record.consequential && (!independent || publishers.size < 2)) {
-      throw new Error(`The consequential claim "${clean(record.claim).slice(0, 140)}" lacks independent corroboration: cite a passage from a second, independent publisher, or present it as the vendor's own claim ("Ai2 reports…") and mark it not consequential.`);
+    if (quoted && record.consequential && (!independent || publishers.size < 2)) {
+      problems.push(`The consequential claim "${clean(record.claim).slice(0, 140)}" lacks independent corroboration: cite a passage from a second, independent publisher, or present it as the source's own claim ("Ai2 reports…") and mark it not consequential.`);
     }
   }
+  if (problems.length) throw new Error(problems.length === 1 ? problems[0] : `Fix all of these: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join(' ')}`);
   if (draft.figures) validateFigures(draft.figures, sources);
 }
 
