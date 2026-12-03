@@ -260,6 +260,19 @@ export function checkRateLimit(article, { published = [], maxPerDay = 4, dayLimi
 }
 
 /** Run every pure check. Network citation checks are layered on by the CLI. */
+// Automated articles published from this date are written to the grounding rules (scripts/publishing/coherence.mjs).
+export const GROUNDING_SINCE = '2026-12-04';
+
+/** Each H2 section of a grounded automated article cites at least one source with an inline external link. */
+export function checkSectionCitations(article) {
+  const { data, body } = article;
+  if (!data.automated || !data.publishDate || new Date(data.publishDate) < new Date(GROUNDING_SINCE)) return [];
+  const sections = body.split(/^## /m).slice(1);
+  const bare = sections.filter((section) => !/\]\(https?:\/\/[^)]+\)/.test(section))
+    .map((section) => section.split('\n')[0].trim());
+  return bare.length ? [err('uncited-section', `Each section must cite a source; these do not: ${bare.map((title) => `"${title}"`).join(', ')}.`)] : [];
+}
+
 export function runPureChecks(article, ctx) {
   return [
     ...checkSubstance(article),
@@ -267,6 +280,7 @@ export function runPureChecks(article, ctx) {
     ...checkAnswerFirst(article),
     ...checkQuestionHeadings(article),
     ...checkTemplateIntegrity(article),
+    ...checkSectionCitations(article),
     ...checkInternalLinks(article, ctx),
     ...checkNewsFreshness(article, { maxAgeDays: ctx.registry.balance.newsHookMaxAgeDays, asOf: ctx.asOf }),
     ...checkSubjectCap(article, ctx),

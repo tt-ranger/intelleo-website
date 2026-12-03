@@ -85,7 +85,8 @@ export async function reviewEdit(run, artifact, markdown, {
     infoboxes: data.infoboxes, figures: artifact.evidence?.figures ?? [], claims: artifact.evidence?.claims ?? [],
   }, artifact.evidence.brief);
   const { override, ...rest } = artifact;
-  const next = { ...rest, markdown: reviewed, facts, editorial: { ...artifact.editorial, pass: true, reviewedBy: editor } };
+  const next = { ...rest, markdown: reviewed, facts, editorial: { ...artifact.editorial, pass: true, reviewedBy: editor },
+    ...(artifact.evidence && { evidence: { ...artifact.evidence, grounding: facts.grounding ?? [] } }) };
   next.digest = digestOf(next);
   return { artifact: next, facts };
 }

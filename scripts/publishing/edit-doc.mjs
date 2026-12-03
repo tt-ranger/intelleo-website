@@ -71,7 +71,24 @@ export function toDoc({ slug, markdown, evidence = null, pool = () => [] }) {
     figures,
     figuresEditable: figures.length > 0,
     blocks: bodyBlocks(body, figures.length),
+    check: briefCheck(evidence),
   };
+}
+
+/**
+ * What the last checks said, for display: the brief's central question, each source's coherence score and the
+ * passage showing it addresses the question (by URL), and whether each paragraph is built on the sources.
+ */
+function briefCheck(evidence) {
+  const brief = evidence?.brief;
+  if (!brief) return null;
+  const byId = new Map((brief.sources ?? []).map((source) => [source.id, source]));
+  const quotes = new Map((brief.relevance ?? []).map(({ sourceId, quote }) => [sourceId, quote]));
+  const coherence = Object.fromEntries((brief.coherence ?? []).map(({ id, url, score, reason, added }) => [url, { score, reason, added: Boolean(added), quote: quotes.get(id) ?? null }]));
+  const grounding = (evidence.grounding ?? []).map(({ paragraph, kind, sourceIds = [], text }) => ({
+    paragraph, kind, text: text ?? '', sources: sourceIds.map((id) => byId.get(id)?.publisher).filter(Boolean),
+  }));
+  return { centralQuestion: brief.centralQuestion ?? null, coherence, grounding };
 }
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);

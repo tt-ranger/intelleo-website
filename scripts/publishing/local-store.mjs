@@ -48,6 +48,7 @@ create table if not exists edit_autosaves (
 const sourceRow = (row) => row && {
   ...row,
   excerpts: JSON.parse(row.excerpts),
+  passages: row.passages ? JSON.parse(row.passages) : [],
   ...(row.verdict !== undefined && { verdict: JSON.parse(row.verdict) }),
 };
 const runRow = (row) => row && {
@@ -57,7 +58,7 @@ const runRow = (row) => row && {
 const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', blockers: 'text', origin: 'text' };
 // Story clustering (scripts/publishing/stories.mjs): an event's one-line summary, and whether a source covers its
 // story or only mentions it (round-ups, release lists).
-const EXTRA_COLUMNS = { events: { summary: 'text' }, sources: { role: "text not null default 'coverage'" } };
+const EXTRA_COLUMNS = { events: { summary: 'text' }, sources: { role: "text not null default 'coverage'", passages: 'text' } };
 // A day's article slot is taken by any of these. Failed, skipped and nixed runs leave it free.
 const HOLDS_DAY = "('pending', 'paused', 'opened', 'published')";
 
@@ -155,13 +156,14 @@ export class EditorialStore {
         .run(event.id, event.title, JSON.stringify(event.keywords ?? []), iso(now), event.summary ?? null);
       if (event.summary) this.db.prepare('update events set summary = coalesce(summary, ?) where id = ?').run(event.summary, event.id);
       this.db.prepare(`
-        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role)
-        values (?,?,?,?,?,?,?,?,?,?)
+        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role, passages)
+        values (?,?,?,?,?,?,?,?,?,?,?)
         on conflict (url) do update set event_id=excluded.event_id, title=excluded.title, publisher=excluded.publisher,
           published_at=excluded.published_at, source_type=excluded.source_type, content_hash=excluded.content_hash,
-          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at, role=excluded.role
+          excerpts=excluded.excerpts, fetched_at=excluded.fetched_at, role=excluded.role, passages=excluded.passages
       `).run(source.url, event.id, source.title, source.publisher, isoOrNull(source.date),
-        source.type, source.hash, JSON.stringify(source.excerpts), iso(now), source.role === 'mention' ? 'mention' : 'coverage');
+        source.type, source.hash, JSON.stringify(source.excerpts), iso(now), source.role === 'mention' ? 'mention' : 'coverage',
+        JSON.stringify(source.passages ?? source.excerpts));
     });
   }
 
@@ -227,7 +229,7 @@ export class EditorialStore {
 
   expire(now = Date.now()) {
     this.transaction(() => {
-      this.db.prepare("update sources set excerpts = '[]' where fetched_at < ? and excerpts <> '[]'").run(ago(30, now));
+      this.db.prepare("update sources set excerpts = '[]', passages = null where fetched_at < ? and excerpts <> '[]'").run(ago(30, now));
       this.db.prepare('delete from assessments where assessed_at < ?').run(ago(90, now));
       this.db.prepare('delete from sources where fetched_at < ?').run(ago(90, now));
       this.db.prepare('delete from events where first_seen < ? and not exists (select 1 from sources s where s.event_id = events.id)')

@@ -17,7 +17,9 @@ const pool = [row(1, { type: 'primary' }), row(2), row(3), row(4, { event: 'even
 const curated = { leadUrl: pool[0].url, sourceUrls: [pool[1].url, pool[2].url], notes: 'Stress the cost angle for CTOs.', format: 'analysis' };
 const candidate = (overrides = {}) => ({ candidates: [{
   title: 'Where the cost really goes', angle: 'Cost', reader: 'CTOs', subject: 'ai-roi-measurement', format: 'analysis',
-  template: 'playbook', leadId: 0, sourceIds: [0, 1, 2], eventAt: '', dateEvidence: '', dossier: [], ...overrides,
+  template: 'playbook', leadId: 0, sourceIds: [0, 1, 2], eventAt: '', dateEvidence: '', dossier: [],
+  centralQuestion: 'Where does the cost of running these models really go?',
+  relevance: [0, 1, 2].map((id) => ({ sourceId: id, quote: `Excerpt from article ${id + 1} with enough words` })), ...overrides,
 }] });
 
 test('a curated plan sees only the chosen sources, lead first, with the editor notes, and keeps the lead', async () => {
@@ -32,6 +34,9 @@ test('a curated plan sees only the chosen sources, lead first, with the editor n
   assert.equal(briefs[0].lead.url, pool[0].url);
   assert.equal(briefs[0].origin, 'curated');
   assert.equal(briefs[0].editorNotes, 'Stress the cost angle for CTOs.');
+  assert.equal(briefs[0].centralQuestion, 'Where does the cost of running these models really go?');
+  assert.match(seen.instructions, /centralQuestion/);
+  assert.equal(seen.data.sources[0].excerpts.length, 1, 'the planner sees up to four passages per source');
 });
 
 test('a curated plan explains why it cannot be used', async () => {
@@ -42,6 +47,9 @@ test('a curated plan explains why it cannot be used', async () => {
   await assert.rejects(plan({}, { curated: { ...curated, sourceUrls: ['https://missing.example/x', pool[1].url] } }), /not in the scored pool/);
   await assert.rejects(plan({}, { excludedEvents: ['event-a'] }), /already been drafted or published/);
   await assert.rejects(plan({}, { curated: { ...curated, sourceUrls: [pool[1].url] } }), /at least three sources/);
+  await assert.rejects(plan({ relevance: [{ sourceId: 0, quote: 'Excerpt from article 1 with enough words' }] }), /no exact passage showing it addresses the central question/);
+  await assert.rejects(plan({ relevance: [0, 1, 2].map((id) => ({ sourceId: id, quote: 'A passage the source never contained' })) }), /no exact passage/);
+  await assert.rejects(plan({ centralQuestion: '' }), /states no central question/);
 });
 
 test('the desk checks a selection with the planner rules before saving it', () => {

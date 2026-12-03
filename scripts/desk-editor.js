@@ -133,10 +133,35 @@ function figureHtml(block) {
     </details></div>`;
 }
 
+// ---- What the last check said: coherence of sources, grounding of paragraphs ----
+const COHERENCE = { 3: ['same story', 'ok'], 2: ['on the question', 'ok'], 1: ['tangential', 'bad'], 0: ['unrelated', 'bad'] };
+function coherenceTag(source) {
+  const c = D.check?.coherence?.[source.url];
+  if (!c) return '';
+  const [label, tone] = COHERENCE[c.score] ?? ['?', ''];
+  return `<span class="ed-tag coh ${tone}" title="${esc(c.reason)}">${label}${c.added ? ' · added' : ''}</span>`;
+}
+/** The grounding entry for the n-th paragraph: matched by its opening text, else by position. */
+function groundingFor(block, n) {
+  const list = D.check?.grounding ?? [];
+  const start = block.text.replace(/\s+/g, ' ').trim().slice(0, 40);
+  return list.find((g) => g.text && g.text.replace(/\s+/g, ' ').startsWith(start)) ?? list.find((g) => g.paragraph === n + 1) ?? null;
+}
+function groundingChip(block, n) {
+  const g = groundingFor(block, n);
+  if (!g) return '';
+  if (g.kind === 'sourced') return `<div class="ed-ground ok" title="As of the last check">Built on ${esc(g.sources.join(', ') || 'the sources')}</div>`;
+  if (g.kind === 'analysis') return '<div class="ed-ground" title="As of the last check">Intelleo analysis of cited facts</div>';
+  return '<div class="ed-ground bad" title="As of the last check">Not in the sources: base it on a cited passage or cut it</div>';
+}
+
 function blockHtml(block, i, flagged) {
   let inner = '';
   if (block.type === 'heading') inner = `<h2><input class="ed-f" data-block="${i}" value="${esc(block.text)}" placeholder="Section heading"></h2>`;
-  else if (block.type === 'para') inner = `<div class="ed-view" data-edit="${i}">${block.text.trim() ? md(block.text) : ''}</div>`;
+  else if (block.type === 'para') {
+    const n = D.blocks.slice(0, i).filter((b) => b.type === 'para').length;
+    inner = `<div class="ed-view" data-edit="${i}">${block.text.trim() ? md(block.text) : ''}</div>${groundingChip(block, n)}`;
+  }
   else if (block.type === 'box') inner = boxHtml(block, i);
   else if (block.type === 'figure') inner = figureHtml(block);
   const flag = flagged ? `<div class="ed-flag">Cites removed ${flagged.map((s) => esc(s.publisher)).join(', ')}
@@ -188,9 +213,13 @@ function rules() {
 function renderRail() {
   const f = flags();
   const stillCited = removed.map((s) => [s, citations(D, s.url, s).length]).filter(([, n]) => n);
-  $('#ed-rail').innerHTML = `<div class="ed-card"><h3>Sources</h3>
+  const question = D.check?.centralQuestion
+    ? `<div class="ed-card"><h3>Central question</h3><p style="font-size:14.5px;line-height:1.5">${esc(D.check.centralQuestion)}</p>
+       <p class="muted" style="font-size:12px;margin-top:6px">Every source must address it; every paragraph should rest on them.</p></div>`
+    : `<div class="ed-card"><h3>Central question</h3><p class="muted" style="font-size:13px">This article was planned before central questions were required, so its sources were not checked for coherence.</p></div>`;
+  $('#ed-rail').innerHTML = `${question}<div class="ed-card"><h3>Sources</h3>
     ${D.sources.map((s, n) => `<div class="ed-src"><div><div class="t" data-fly="${n}">${esc(s.title)}</div>
-      <div class="m"><span>${esc(s.publisher)}</span><span>${day(s.date)}</span>${s.kind ? `<span class="ed-tag ${s.kind === 'primary' ? 'primary' : ''}">${esc(s.kind)}</span>` : ''}${s.lead ? '<span class="ed-tag lead">lead</span>' : ''}
+      <div class="m"><span>${esc(s.publisher)}</span><span>${day(s.date)}</span>${s.kind ? `<span class="ed-tag ${s.kind === 'primary' ? 'primary' : ''}">${esc(s.kind)}</span>` : ''}${s.lead ? '<span class="ed-tag lead">lead</span>' : ''}${coherenceTag(s)}
       <span>${citations(D, s.url).length} cited</span></div></div>
       <button class="ed-x" data-rmsrc="${n}" title="Remove this source">✕</button></div>`).join('') || '<p class="muted">No sources.</p>'}
     <div class="ed-addsrc"><input type="url" class="ed-in" id="ed-url" placeholder="Add a link: https://…"><button class="ed-btn" id="ed-addurl">Add</button></div>
@@ -211,8 +240,13 @@ function openFly(source) {
     <h4>${esc(source.title)}</h4><div class="muted" style="font-size:13px">${esc(source.publisher)} · ${day(source.date)} ${source.kind ? `· ${esc(source.kind)}` : ''}</div>
     <p style="margin-top:8px"><a href="${esc(source.url)}" target="_blank" rel="noopener">Open the original ↗</a></p>
     ${used.length ? `<p class="note">Cited in: ${used.map((u) => `<a href="#b${u.block}" data-goto="${u.block}">${u.where} ↓</a>`).join(', ')}</p>` : '<p class="note">Not cited in the article yet.</p>'}
-    <p class="note">Stored passages: the text the fact-check reads, not the whole page.</p>
-    ${source.excerpts.length ? source.excerpts.map((e) => `<blockquote>${esc(e)}</blockquote>`).join('') : '<p class="muted" style="margin-top:12px">No stored text for this source.</p>'}`;
+    ${D.check?.coherence?.[source.url] ? `<p class="note"><strong>Why it's here:</strong> ${esc(D.check.coherence[source.url].reason)}</p>` : ''}
+    <p class="note">Stored passages: the text the writer and fact-check read, not the whole page. The highlighted one shows it addresses the central question.</p>
+    ${source.excerpts.length ? source.excerpts.map((e) => {
+      const quote = D.check?.coherence?.[source.url]?.quote;
+      const hit = quote && e.replace(/\s+/g, ' ').includes(quote.replace(/\s+/g, ' ').trim());
+      return `<blockquote${hit ? ' class="hit"' : ''}>${esc(e)}</blockquote>`;
+    }).join('') : '<p class="muted" style="margin-top:12px">No stored text for this source.</p>'}`;
   $('#ed-fly').classList.add('open');
 }
 

@@ -4,6 +4,7 @@ import { scoreSources, scoredSources } from './editorial.mjs';
 import { ingestSources, fetchPublisher } from './sources.mjs';
 import { attachExperience, EXPERIENCE_KIND } from './experience.mjs';
 import { clusterStories } from './stories.mjs';
+import { ensureCoherent, focusSources } from './coherence.mjs';
 
 // One article a day. A new domain earns trust through depth, not volume, and
 // scaled-content signals are site-wide.
@@ -26,7 +27,7 @@ export async function refreshBriefSources(brief, now) {
   const fresh = await Promise.allSettled(external.map((source) =>
     fetchPublisher({ url: source.url, primary: source.kind === 'primary', date: source.date }, now)));
   if (fresh.some((item, index) => item.status !== 'fulfilled' || item.value?.url !== external[index].url)) return null;
-  const sources = external.map((source, index) => ({ ...source, excerpts: fresh[index].value.excerpts }));
+  const sources = external.map((source, index) => ({ ...source, excerpts: fresh[index].value.excerpts, passages: fresh[index].value.passages ?? [] }));
   const lead = sources.find(({ id }) => id === brief.lead.id);
   if (!lead || !validEvent(brief, lead, now)) return null;
   return attachExperience({ ...brief, sources, lead });
@@ -44,13 +45,22 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     sources: scoredSources(db), corpus, registry, formats: DAILY_FORMATS, excludedEvents: db.usedEvents(), now, curated,
   });
   log(JSON.stringify({ stage: 'plan', briefs: briefs.map(({ title, format, template, titleStyle }) => ({ title, format, template, titleStyle })) }));
-  for (const brief of briefs) {
-    const current = await refreshBriefSources(brief, now);
-    if (!current) {
-      log(JSON.stringify({ stage: 'sources changed', title: brief.title }));
+  for (const planned of briefs) {
+    // Every source must address the brief's central question; off-topic ones are dropped or the brief is.
+    const coherent = await ensureCoherent(db, run, planned, { curated: Boolean(curated), now, log: (entry) => log(JSON.stringify(entry)) });
+    if (!coherent.brief) {
+      log(JSON.stringify({ stage: 'coherence', title: planned.title, rejected: coherent.reason }));
+      if (curated) throw new Error(`The chosen sources do not hold together: ${coherent.reason}.`);
       continue;
     }
-    const artifact = await produceDraft(run, current, {
+    log(JSON.stringify({ stage: 'coherence', title: planned.title, centralQuestion: planned.centralQuestion,
+      kept: coherent.brief.coherence.map(({ publisher, score, added }) => `${publisher} ${score}${added ? ' (added)' : ''}`), dropped: coherent.dropped }));
+    const current = await refreshBriefSources(coherent.brief, now);
+    if (!current) {
+      log(JSON.stringify({ stage: 'sources changed', title: planned.title }));
+      continue;
+    }
+    const artifact = await produceDraft(run, focusSources(current), {
       corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
       onRejection: ({ stage: step, attempt, feedback }) => log(JSON.stringify({ stage: step, attempt, rejected: feedback })),
     });
