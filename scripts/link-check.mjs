@@ -42,6 +42,11 @@ export async function checkSource(source, { fetchImpl = fetch } = {}) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
+    // A site that refuses automated requests still exists; readers can open it. Automated drafts are written and
+    // fact-checked against the copy fetched earlier, so this is a warning, not a dead link.
+    if ([401, 403, 429].includes(res.status)) {
+      return { url: source.url, ok: false, level: 'warn', code: 'citation-blocked', message: `HTTP ${res.status}: the site refuses automated checks` };
+    }
     if (!res.ok) {
       return { url: source.url, ok: false, code: 'dead-citation', message: `HTTP ${res.status}` };
     }
