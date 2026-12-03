@@ -189,7 +189,8 @@ Publishing is autonomous, so the gate is the only thing between the agent and a
 problem. It rejects short drafts (under 500 words for news and under 1,200 for longer
 formats), fewer than three dated sources,
 **dead or fabricated citations** (every source URL is fetched and checked for
-topical match), missing answer-first summary, fewer than half question-phrased
+topical match; a site that refuses automated requests with 401/403/429 is only a
+warning, since it exists and the draft was checked against the copy fetched earlier), missing answer-first summary, fewer than half question-phrased
 H2s, missing pillar/sibling links, near-duplicate bodies or angles (title and
 answer overlap within 90 days), subjects at cap, stale news hooks, and more than
 one article per day.

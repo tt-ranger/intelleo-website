@@ -391,7 +391,10 @@ export class DailyPublisher {
       for (const path of paths) {
         try { this.git('checkout', '--quiet', 'HEAD', '--', path); } catch { rmSync(path, { force: true }); }
       }
-      const detail = `${error.stdout ?? ''}${error.stderr ?? ''}`.split('\n').filter(Boolean).slice(-8).join(' | ');
+      // The gate prints errors first after its FAIL line; a build failure ends with its cause.
+      const lines = `${error.stdout ?? ''}${error.stderr ?? ''}`.split('\n').filter(Boolean);
+      const failAt = lines.findIndex((line) => line.startsWith('FAIL '));
+      const detail = (failAt >= 0 ? lines.slice(failAt, failAt + 8) : lines.slice(-8)).join(' | ');
       throw new Error(`The article failed the quality gate or build. ${detail}`.trim());
     }
   }

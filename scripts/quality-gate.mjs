@@ -99,7 +99,7 @@ for (const article of targets) {
   const issues = [...runPureChecks(article, ctx), ...await checkHero(article), ...await checkFigures(article)];
   if (!offline && Array.isArray(article.data.sources)) {
     for (const result of await verifyCitations(article.data.sources, { fetchImpl: fetchPublic })) {
-      if (!result.ok) issues.push({ level: 'error', code: result.code, message: `${result.url} — ${result.message}` });
+      if (!result.ok) issues.push({ level: result.level ?? 'error', code: result.code, message: `${result.url} — ${result.message}` });
     }
   }
   const errors = issues.filter(({ level }) => level === 'error');

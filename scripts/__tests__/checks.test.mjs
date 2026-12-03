@@ -286,6 +286,11 @@ describe('citation verification', () => {
     assert.equal(r.ok, false);
     assert.equal(r.code, 'dead-citation');
   });
+  test('a site that refuses automated checks is a warning, not a dead citation', async () => {
+    const fetchImpl = async () => new Response('', { status: 403 });
+    const r = await checkSource({ url: 'https://x.example/blocked', title: 'Vector Databases' }, { fetchImpl });
+    assert.deepEqual([r.ok, r.level, r.code], [false, 'warn', 'citation-blocked']);
+  });
   test('flags a live URL that does not mention the cited topic', async () => {
     const fetchImpl = async () => new Response('<p>recipes for bread and cake</p>', {
       status: 200, headers: { 'content-type': 'text/html' },
