@@ -1,5 +1,5 @@
 /**
- * AI hero illustrations: warm, human-centred scenes of fictional people at
+ * AI hero images: photorealistic, human-centred scenes of fictional people at
  * work, text-free so they decorate and never carry information that would
  * need fact-checking. Each one is inspected by a vision model before use, and
  * any failure falls back to a code-drawn title card instead of failing the
@@ -36,11 +36,12 @@ const MAX_IMAGE_MICROS = 150000;
 const ATTEMPTS = 3;
 const MAX_BYTES = 300000;
 
-const STYLE = `Full-bleed warm editorial illustration for a technology publication, filling the frame edge to edge with
-no border, frame or margin. Human-centred and inviting: one to three fictional people of varied ages and backgrounds,
-with friendly, expressive faces and natural hands, caught in a candid moment of work or conversation. Hand-inked lines
-with rich watercolor and gouache, sunlit golden-hour light, a warm palette of amber, coral, cream and copper with teal
-accents, lively but uncluttered composition. The scene:`;
+const STYLE = `Photorealistic editorial photograph for a technology publication, full-bleed, filling the frame edge to
+edge with no border, frame or margin. Human-centred and inviting: one to three fictional people of varied ages and
+backgrounds, natural expressions and relaxed, anatomically correct hands, caught in a candid moment of work or
+conversation. Shot on a full-frame camera with a 35mm lens, shallow depth of field, soft natural window light with warm
+golden-hour tones, true-to-life skin texture and colour, a real modern workplace setting, documentary style, not posed
+stock photography, not an illustration or 3D render. The scene:`;
 // The image model tends to draw data visuals and documents for technical topics, so they are named explicitly.
 const FORBIDDEN = `Absolutely no text, letters, numbers, logos, brand marks or real, recognisable people. Any screen, page,
 whiteboard or sticky note is blank or shows only soft colour. No charts, graphs, bar charts, plots, dashboards, diagrams

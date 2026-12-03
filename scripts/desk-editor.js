@@ -126,7 +126,7 @@ function heroHtml() {
     <div class="ed-gen" id="ed-gen" hidden>
       <textarea id="ed-instr" placeholder="Describe the scene: who is there, what they are doing, where, the light. E.g. Two engineers at a sunlit workbench hand a colleague the one folder she needs."></textarea>
       <p class="muted" style="font-size:12px;margin-top:4px">Images with any writing are rejected, so leave out signs, labels, lists, screens and notes.</p>
-      <div class="ed-hero-tools"><label class="muted" style="font-size:13px"><input type="radio" name="style" value="people" checked> People</label>
+      <div class="ed-hero-tools"><label class="muted" style="font-size:13px"><input type="radio" name="style" value="people" checked> People (photo)</label>
       <label class="muted" style="font-size:13px"><input type="radio" name="style" value="intelleo"> Intelleo the lion</label>
       <span class="sp" style="flex:1"></span><span class="muted" style="font-size:12px">≈ $0.01–0.03, up to a minute</span><button class="ed-btn primary" id="ed-generate">Generate</button></div>
       <div id="ed-cand"></div></div>`;

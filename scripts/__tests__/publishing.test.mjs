@@ -234,8 +234,8 @@ test('the hero illustration is generated once, only after a draft passes every c
   const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, illustrate });
   assert.deepEqual(illustrated, [copy.illustration.concept]);
   const article = parseArticleText(artifact.markdown, artifact.slug);
-  assert.equal(article.data.hero.credit, 'Illustration generated with AI (recraft/recraft-v4.1-flash) for Intelleo Editorial. The people shown are fictional.');
-  assert.match(article.data.hero.alt, /^Illustration: Two parallel beams/);
+  assert.equal(article.data.hero.credit, 'Photorealistic image generated with AI (recraft/recraft-v4.1-flash) for Intelleo Editorial. The people shown are fictional.');
+  assert.match(article.data.hero.alt, /^AI-generated photo: Two parallel beams/);
   assert.equal(artifact.image, image.toString('base64'));
   assert.doesNotThrow(() => artifactPaths(artifact));
 
@@ -309,7 +309,7 @@ test('every other header stars the mascot, recorded for rotation, with a people 
 
   const fallback = parseArticleText((await produceDraft(run, freshBrief, { ...context, now: mascotNow, drawMascot: async () => null })).markdown, 's');
   assert.equal(fallback.data.mascot, undefined);
-  assert.match(fallback.data.hero.alt, /^Illustration: /);
+  assert.match(fallback.data.hero.alt, /^AI-generated photo: /);
 
   const otherDay = parseArticleText((await produceDraft(run, { ...brief, eventAt: new Date(otherNow - 3600000).toISOString(), dateEvidence: brief.dateEvidence },
     { ...context, now: otherNow })).markdown, 's');
