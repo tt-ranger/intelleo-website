@@ -102,8 +102,9 @@ The steps:
    wearing a t-shirt from an invented band in `src/data/shirt-bands.yaml`; a
    vision check compares each image with the reference. Other days show a
    photorealistic scene of fictional people (checked for people, malformed
-   anatomy and borders; text, logos and charts are allowed but logged;
-   captioned as AI-generated), which is also the
+   anatomy and borders; text, logos and charts are allowed but logged; the
+   alt text says it is AI-generated, and the credit is kept in the frontmatter
+   but not shown), which is also the
    fallback, then a title card;
 4. writes the files and runs the quality gate and the Astro build;
 5. pushes `editorial/<day>-<slug>`, opens a PR and turns on auto-merge, so

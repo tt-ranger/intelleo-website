@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { FIGURE_KINDS, renderFigure, renderTitleCard, validateFigures, withUnits, wrap } from '../publishing/figures.mjs';
+import { FIGURE_KINDS, figureSvg, renderFigure, renderTitleCard, validateFigures, withUnits, wrap } from '../publishing/figures.mjs';
 import { placeFigures, digestOf } from '../publishing/article.mjs';
 import { TEMPLATES, availableTemplates, fitTemplate, recentTemplates } from '../publishing/templates.mjs';
 import { chooseKickerStyle, chooseTitleStyle, headerProblems } from '../publishing/headers.mjs';
@@ -31,6 +31,12 @@ test('every figure kind validates and renders a 1200px WebP', async () => {
     const meta = await sharp(await renderFigure(valid[kind])).metadata();
     assert.deepEqual([meta.format, meta.width], ['webp', 1200], kind);
   }
+});
+
+test('a stat figure sets a word unit smaller beside the number, and keeps a symbol attached', () => {
+  const stat = (value, units) => figureSvg({ ...valid.stat, items: [{ ...valid.stat.items[0], value }], units });
+  assert.match(stat(14.3, 'minutes'), />14\.3<tspan dx="\d+" font-size="40">minutes<\/tspan>/);
+  assert.match(stat(37, '%'), /font-size="96" font-weight="bold" fill="[^"]+">37%<\/text>/);
 });
 
 test('figure sets are one to three figures of distinct kinds', () => {

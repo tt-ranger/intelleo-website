@@ -126,7 +126,6 @@ export async function fromDoc(doc, base, { image = base.image, mascot } = {}) {
   // Boxes and figures in reading order, renumbered.
   const boxes = [];
   const figures = [];
-  const origins = [];
   const lines = doc.blocks.map((block) => {
     if (block.type === 'heading') return `## ${clean(block.text)}`;
     if (block.type === 'para') return block.text.replace(/\r\n/g, '\n').trim();
@@ -146,7 +145,6 @@ export async function fromDoc(doc, base, { image = base.image, mascot } = {}) {
       const figure = doc.figures[block.index];
       if (!figure) return '';
       figures.push(figure);
-      origins.push(block.index);
       return `{{figure-${figures.length}}}`;
     }
     return '';
@@ -158,12 +156,8 @@ export async function fromDoc(doc, base, { image = base.image, mascot } = {}) {
 
   const briefSources = doc.sources.map(({ id, url, title, publisher, kind, date, lead, excerpts }) => ({ id, url, title, publisher, kind, date, lead, excerpts }));
   if (figures.length) validateFigures(figures, briefSources);
-  const original = base.evidence?.figures ?? [];
-  const images = await Promise.all(figures.map(async (figure, n) => {
-    const from = origins[n];
-    const kept = sameJson(figure, original[from]) && base.figures?.[from]?.image;
-    return { src: figureSrc(doc.slug, n + 1), image: kept || (await renderFigure(figure)).toString('base64') };
-  }));
+  // Every figure is redrawn (locally, at no cost), so a save also brings older drafts' figures up to the current drawing.
+  const images = await Promise.all(figures.map(async (figure, n) => ({ src: figureSrc(doc.slug, n + 1), image: (await renderFigure(figure)).toString('base64') })));
   const body = placeFigures(lines.join('\n\n'), figures, doc.slug).replace(/\n{3,}/g, '\n\n').trim();
   const markdown = `---\n${String(front)}---\n\n${body}\n`;
   // Evidence records lose quotes from removed sources; a claim with none left is dropped (the fact-check reruns).
