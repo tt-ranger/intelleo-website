@@ -186,7 +186,8 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     artifact.origin = curated ? 'curated' : 'automatic';
     const staged = Date.now();
     try {
-      await stage(artifact);
+      // A held draft (fact-check blockers left for the editor) must still build and pass the gate's other checks.
+      await stage(artifact, { verified: !artifact.held });
       if (artifact.format === 'news') db.setEventTime(artifact.eventId, current.eventAt);
       return artifact;
     } catch (error) {

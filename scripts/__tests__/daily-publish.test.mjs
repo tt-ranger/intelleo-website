@@ -319,3 +319,20 @@ test('a curated brief that cannot be drafted is marked failed with the reason', 
   assert.match(store.getBrief(id).reason, /no primary source/);
   assert.equal(store.succeededToday('2026-11-24', 'article'), false, 'the day stays free for the automatic draft');
 });
+
+test('a draft held with fact-check blockers waits in the desk, says so, and is never published on its own', async () => {
+  const { store, calls, publisher } = windowFixture({ now: morning });
+  const blocked = { ...verifiedArtifact(), held: true, facts: { pass: false, blockers: ['Paragraph 4 overstates.', 'The answer generalises.'] } };
+  publisher.pipeline.draftArticle = async (_db, _run, { stage }) => {
+    await stage(blocked, { verified: false });
+    return { ...blocked, digest: digestOf(blocked) };
+  };
+  const outcome = await publisher.draftDaily();
+  assert.deepEqual([outcome.article.status, outcome.article.held], ['pending', 2]);
+  const [run] = store.pendingRuns();
+  assert.match(run.reason, /^Held: 2 fact-check issues/);
+  assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft held: Batch or streaming?')));
+  publisher.now = afternoon;
+  assert.deepEqual((await publisher.publishDue()).published, []);
+  assert.ok(!calls.some((line) => line.startsWith('git push')));
+});
