@@ -462,6 +462,20 @@ export function factFix(facts, paragraphCount) {
   return { kind: prose.length ? 'patch' : 'visuals', prose, visuals };
 }
 
+/**
+ * How to fix a draft that failed the fact-check or the editorial review (or both): their located issues together, as
+ * `factFix` decides. An editorial failure that names no issue, or scores a dimension below 2, is a problem of the
+ * whole draft, so a rewrite.
+ */
+export function draftFix(facts, editorial, paragraphCount) {
+  const notes = editorial.pass ? [] : editorial.items.map(({ issue, paragraphs }) => ({ issue, target: 'prose', paragraphs }));
+  const items = [...(facts.pass ? [] : facts.items ?? []), ...notes];
+  if (!editorial.pass && (!notes.length || Object.values(editorial.scores).some((score) => score < 2))) {
+    return { kind: 'rewrite', prose: items, visuals: [] };
+  }
+  return factFix({ items }, paragraphCount);
+}
+
 /** Fact-check blockers as patch issues: each names the paragraphs (or, for 0, the header fields) to rewrite. */
 export function factIssues(items) {
   return items.map(({ issue, paragraphs }) => ({
@@ -838,8 +852,8 @@ export const PATCHABLE_SHARE = 0.4;
  * Writes, illustrates with boxes and figures, and checks an article. Each attempt writes the prose once, then fixes
  * what the checks find in place: code-check problems in fields and sections are patched, boxes are repaired or
  * redesigned, and the fact-check's blockers are patched paragraph by paragraph and rechecked, the recheck confirming
- * the earlier blockers and checking the changed paragraphs. A draft is rewritten (with all the feedback) only when
- * its problems cannot be located or run through it, or the editorial review fails. `onAttempt` receives each
+ * the earlier blockers and checking the changed paragraphs; the editorial review's issues are fixed the same way. A
+ * draft is rewritten (with all the feedback) only when its problems cannot be located or run through it. `onAttempt` receives each
  * outcome (the stage, the feedback, the draft, the visuals and the paid checks' verdicts) for the run's record;
  * `onRepair` each fix made in place.
  * A draft that passes every code check and the editorial review but still has fact-check blockers after every
@@ -931,6 +945,7 @@ export async function produceDraft(run, brief, {
   const factDraft = () => ({ ...prose, infoboxes: visuals.raw.infoboxes, figures: visuals.figures });
   const editorialInput = () => ({
     ...prose, claims: undefined, illustration: undefined, singleSource: undefined, format: brief.format,
+    paragraphs: bodyParagraphs(prose.body).map((text, index) => ({ n: index + 1, text })),
     context: {
       centralQuestion: brief.centralQuestion, gaps: brief.composition?.gaps ?? [],
       sources: brief.sources.map(({ id, publisher, kind, date }) => ({ id, publisher, kind, date,
@@ -984,25 +999,20 @@ export async function produceDraft(run, brief, {
       prose = null;
       continue;
     }
-    // The fact-check and the editorial review read the same draft, so they run together and one rewrite (if needed)
-    // answers both.
+    // The fact-check and the editorial review read the same draft, so they run together; their issues are fixed
+    // together, in place where they are located, and each recheck narrows to what changed.
     let [facts, editorial] = await Promise.all([
       verifyFactually(run, factDraft(), brief, { allowedInternal }),
       reviewEditorial(run, editorialInput()),
     ]);
-    if (!editorial.pass) {
-      const issues = editorial.issues.length ? editorial.issues : ['Improve the lowest-scored editorial dimensions.'];
-      proseFeedback = [...issues, ...(facts.pass ? [] : facts.blockers)];
-      prose = null;
-      reject('editorial review', attempt, proseFeedback, { scores: editorial.scores, checks: { facts, editorial } });
-      continue;
-    }
-    // Fact-check blockers are fixed where they are, and the recheck narrows to what changed.
     let rewrite = false;
-    for (let round = 1; !facts.pass && round <= FACT_ROUNDS; round++) {
+    for (let round = 1; !(facts.pass && editorial.pass) && round <= FACT_ROUNDS; round++) {
       const count = bodyParagraphs(prose.body).length;
-      const fix = factFix(facts, count);
-      reject('fact-check', attempt, facts.blockers, { target: fix.kind, round, checks: { facts } });
+      const fix = draftFix(facts, editorial, count);
+      if (!editorial.pass) {
+        reject('editorial review', attempt, editorial.issues, { target: fix.kind, round, scores: editorial.scores, checks: { facts, editorial } });
+      }
+      if (!facts.pass) reject('fact-check', attempt, facts.blockers, { target: fix.kind, round, checks: { facts } });
       if (fix.kind === 'rewrite') {
         rewrite = true;
         break;
@@ -1032,16 +1042,22 @@ export async function produceDraft(run, brief, {
         rewrite = true;
         break;
       }
-      facts = await verifyFactually(run, factDraft(), brief, { allowedInternal, previous: { blockers: facts.blockers, changed } });
+      // A patch can break a fact that passed, so the fact-check always rechecks; the review only if it failed.
+      [facts, editorial] = await Promise.all([
+        verifyFactually(run, factDraft(), brief, { allowedInternal, previous: { blockers: facts.blockers, changed } }),
+        editorial.pass ? editorial : reviewEditorial(run, editorialInput(), { previous: { issues: editorial.issues, changed } }),
+      ]);
     }
-    if (!facts.pass) {
+    if (!(facts.pass && editorial.pass)) {
       // Every code check and the editorial review passed on this version: keep it in case no attempt does better.
       // (A failed patch or redesign leaves the checked version in place; a failed article check clears `built`.)
-      if (visuals && built && (!held || facts.blockers.length < held.facts.blockers.length)) {
+      if (editorial.pass && visuals && built && (!held || facts.blockers.length < held.facts.blockers.length)) {
         held = { prose, visuals, built, facts, editorial, attempt };
       }
       if (rewrite || visuals) {
-        proseFeedback = facts.blockers.length ? facts.blockers : ['The fact-check did not pass.'];
+        const issues = editorial.pass ? [] : editorial.issues.length ? editorial.issues : ['Improve the lowest-scored editorial dimensions.'];
+        proseFeedback = [...issues, ...facts.blockers];
+        if (!proseFeedback.length) proseFeedback = ['The fact-check did not pass.'];
         prose = null;
       }
       continue;
