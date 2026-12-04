@@ -24,8 +24,9 @@ const ATTEMPTS = 3;
 export const MIN_SPACING_MS = 5500;
 
 /**
- * Eight compositions. `reference` picks the anchor that best matches the framing. A 20-image trial (2026-12-01)
- * passed 13 of 14 with these; workbench, chess, hammock and upside-down poses kept failing the likeness check.
+ * Seven compositions. `reference` picks the anchor that best matches the framing. A 20-image trial (2026-12-01)
+ * passed 13 of 14 with these; workbench, chess, hammock and upside-down poses kept failing the likeness check, and a
+ * small figure in a wide side view (dropped on 2026-12-04) failed it 6 times in 6 on 2026-12-03.
  */
 export const POSES = Object.freeze([
   { id: 'umpire-chair-right', reference: 'fullbody', scene: 'perched high on a tall umpire chair on the right third, leaning forward to watch the scene below' },
@@ -34,7 +35,6 @@ export const POSES = Object.freeze([
   { id: 'mid-leap-cables', reference: 'fullbody', scene: 'mid-leap across a gap between swaying cables, arms out for balance, on the right half' },
   { id: 'tangled-ribbons', reference: 'fullbody', scene: 'patiently untangling long glowing ribbons that loop around him, standing on the right third' },
   { id: 'towering-papers', reference: 'fullbody', scene: 'standing beside a towering stack of blank paper sheets on the right, one sheet lifted to the light' },
-  { id: 'wide-walk-monoliths', reference: 'fullbody', scene: 'small in a wide shot, walking between tall abstract monoliths, seen from the side' },
   { id: 'rooftop-telescope', reference: 'fullbody', scene: 'on a rooftop at night on the right third, looking through a brass telescope toward the scene' },
 ]);
 

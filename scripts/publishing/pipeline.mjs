@@ -42,6 +42,15 @@ export async function refreshBriefSources(brief, now) {
   return attachExperience({ ...brief, sources, lead });
 }
 
+/**
+ * Whether a hero can carry a news piece: a primary source published in the last 72 hours (the news rules' window).
+ * Checked before planning, so a hero that cannot be news does not cost a planning call first.
+ */
+export function newsEligible(row, now = Date.now()) {
+  const published = Date.parse(row?.published_at ?? '');
+  return row?.source_type === 'primary' && Number.isFinite(published) && published <= now && now - published <= 72 * 3_600_000;
+}
+
 /** What the planner is told about a composed brief: the question to answer, each source's role, and the limits. */
 function plannerNotes(option, composition, editorNotes = '') {
   return [
@@ -97,8 +106,8 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     note({ stage: 'compose', hero: option.row.title, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
       dropped: composed.composition.dropped.map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
     const urls = composed.sources.map(({ url }) => url);
-    // News needs a primary hero with a dated event; otherwise (or if the news rules reject it) the piece is analysis.
-    const formats = [...new Set([option.row.source_type === 'primary' ? option.format : option.format === 'news' ? 'analysis' : option.format, 'analysis'])]
+    // News needs a primary hero dated in the last 72 hours; otherwise (or if the news rules reject it) the piece is analysis.
+    const formats = [...new Set([option.format === 'news' && !newsEligible(option.row, now) ? 'analysis' : option.format, 'analysis'])]
       .filter((format) => !curated?.format || format === curated.format);
     let planned;
     for (const format of formats) {

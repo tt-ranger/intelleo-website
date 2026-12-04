@@ -52,6 +52,9 @@ export function illustrationPrompt(concept) {
 }
 
 const checkSchema = object({ text: boolean, logos: boolean, people: boolean, malformed: boolean, charts: boolean, border: boolean });
+// What fails a photo: no people, malformed anatomy, or a border. Text, logos and charts are reported and logged but
+// allowed: background screens and signs made every photo fail, and a title card is the worse outcome.
+const FAILS = { people: (value) => !value, malformed: Boolean, border: Boolean };
 
 export async function inspectIllustration(run, image) {
   const preview = await sharp(image).resize(512).jpeg({ quality: 70 }).toBuffer();
@@ -63,9 +66,8 @@ marks; at least one person (people); malformed anatomy such as extra or fused fi
     data: { task: 'Check this illustration.' },
     images: [`data:image/jpeg;base64,${preview.toString('base64')}`],
   });
-  const { people, ...faults } = verdict;
-  // The scene must show people, and nothing else may be wrong.
-  return { ...verdict, pass: people && !Object.values(faults).some(Boolean) };
+  const failed = Object.entries(FAILS).filter(([name, fails]) => fails(verdict[name])).map(([name]) => name);
+  return { ...verdict, failed, pass: !failed.length };
 }
 
 /** 1200×630 WebP under the gate's size limit. */
@@ -127,7 +129,7 @@ export function illustrationClient(db, run, {
         const image = await toHero(raw);
         const check = await inspectIllustration(run, image);
         if (check.pass) return { image, model };
-        illustrate.rejections.push(...Object.entries(check).filter(([name, value]) => name !== 'pass' && (name === 'people' ? !value : value)).map(([name]) => name));
+        illustrate.rejections.push(...check.failed);
         log(JSON.stringify({ illustration: 'rejected', attempt, check }));
       } catch (error) {
         log(JSON.stringify({ illustration: 'failed', attempt, reason: error.message }));

@@ -82,6 +82,15 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
   return validated;
 }
 
+/**
+ * Clears the "From Intelleo's work" title from boxes when no Intelleo experience source is supplied: the title claims
+ * first-hand experience the fact-check would block, and the box reads the same under its default heading.
+ */
+export function withoutUnbackedExperience(boxes, sources) {
+  if (sources.some(({ kind }) => kind === EXPERIENCE_KIND)) return boxes;
+  return boxes.map((box) => (clean(box.title) === EXPERIENCE_TITLE ? { ...box, title: '' } : box));
+}
+
 /** Why an item's quote was not accepted, with the fix. */
 function unquotedReason({ sourceId, excerpt }, sources) {
   if (!sources.some(({ id }) => id === sourceId)) return `source ID ${sourceId ?? '(none)'} is not one of the brief's sources; each sourced item needs a source ID and an exact quote from that source.`;

@@ -32,6 +32,12 @@ test('only items from our own feeds and adapters can be heroes; recency, popular
   assert.equal(popularityOf({ signals: {} }), 0);
 });
 
+test('hero candidates that qualify as a lead rank above those that do not', () => {
+  const weak = { qualifies: false, syndicated: false, scores: { evidence: 4, specificity: 4, authority: 4 } };
+  const rows = [row(1, { signals: { points: 900 }, verdict: weak }), row(2)];
+  assert.deepEqual(heroCandidates(rows, { now }).map(({ row: r }) => r.url), ['https://pub2.example/a', 'https://pub1.example/a']);
+});
+
 const registry = loadRegistry();
 const subject = registry.subjects[0];
 const heroReply = (items) => async ({ name, data }) => {
@@ -109,8 +115,10 @@ test('support comes from history, Bing and web search, is fetched and filed, and
     assert.equal(name, 'source_coherence');
     return { results: data.sources.map(({ id, publisher }) => ({ sourceId: id, score: publisher === 'news.example' ? 1 : 3, reason: `about ${publisher}` })) };
   };
-  const result = await gatherSupport(store, run, option, { now, search, webResearch, fetchPage });
-  assert.deepEqual(fetched.sort(), ['https://arxiv.example/molmoweb2', 'https://french.example/a', 'https://news.example/m2']);
+  // robots.txt disallows the French site, so it is never fetched and does not use up one of the twelve fetches.
+  const permitted = async (url) => !url.includes('french');
+  const result = await gatherSupport(store, run, option, { now, search, webResearch, fetchPage, permitted });
+  assert.deepEqual(fetched.sort(), ['https://arxiv.example/molmoweb2', 'https://news.example/m2']);
   assert.deepEqual(result.candidates.map(({ publisher, found }) => [publisher, found]),
     [['arxiv.example', 'web search'], ['The Decoder', 'history'], ['news.example', 'bing']]);
   assert.deepEqual(result.shortlist.map(({ publisher }) => publisher), ['arxiv.example', 'The Decoder']);
@@ -149,4 +157,13 @@ test('the composer gives roles, drops what is superseded, and its verdict is che
   assert.match(thin.reason, /only 2 sources/);
   const editor = await compose(run, { option, hero, shortlist, now, mustInclude: [{ url: 'https://rewrite.example/4', publisher: 'rewrite' }] });
   assert.match(editor.reason, /left out the editor's sources \(rewrite: repeats the announcement\)/);
+});
+
+test('news is offered only for a primary hero published in the last 72 hours', async () => {
+  const { newsEligible } = await import('../publishing/pipeline.mjs');
+  const hours = (n) => new Date(now - n * 3_600_000).toISOString();
+  assert.equal(newsEligible({ source_type: 'primary', published_at: hours(30) }, now), true);
+  assert.equal(newsEligible({ source_type: 'independent', published_at: hours(30) }, now), false);
+  assert.equal(newsEligible({ source_type: 'primary', published_at: hours(80) }, now), false);
+  assert.equal(newsEligible({ source_type: 'primary', published_at: null }, now), false);
 });

@@ -54,6 +54,8 @@ test('Bing News search reads publisher URLs from its RSS links, keeps the last 7
 
 test('publisher extraction uses primary metadata and discards tracking and restricted pages', () => {
   assert.equal(canonicalUrl('https://news.example.org/a?utm_source=search&p=2#top'), 'https://news.example.org/a?p=2');
+  assert.equal(canonicalUrl('https://arxiv.org/pdf/2512.01234v2'), 'https://arxiv.org/abs/2512.01234v2');
+  assert.equal(canonicalUrl('https://arxiv.org/pdf/2512.01234.pdf'), 'https://arxiv.org/abs/2512.01234');
   for (const url of ['file:///tmp/a', 'http://127.0.0.1/', 'http://2130706433/', 'https://user:hunter@public.com', 'https://safe.org:123/a']) {
     assert.throws(() => canonicalUrl(url));
   }
@@ -196,6 +198,9 @@ test('news freshness uses the event and enforces format-specific length', () => 
   assert.equal(checkSubstance({ ...draft, data: { format: 'analysis' } })[0].code, 'thin-content');
   assert.equal(validEvent(brief, lead, now), true);
   assert.equal(validEvent({ ...brief, dateEvidence: 'An entirely fabricated passage about dates.' }, lead, now), false);
+  // The date may sit lower on the page than the excerpts reach.
+  const deep = 'Released on 24 November 2026, deep in the page.';
+  assert.equal(validEvent({ ...brief, dateEvidence: deep }, { ...lead, passages: [deep] }, now), true);
 });
 
 test('verified inline evidence is required and drafts cannot add hidden HTML', () => {

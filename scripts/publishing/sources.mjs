@@ -37,6 +37,8 @@ export function cappedPassages(lines, { count = 40, length = 600, total = 12000 
 export function canonicalUrl(value) {
   const url = publicUrl(value);
   url.hash = '';
+  // An arXiv PDF link becomes its abstract page, which is HTML and carries the date and abstract.
+  if (/^(www\.)?arxiv\.org$/i.test(url.hostname)) url.pathname = url.pathname.replace(/^\/pdf\/(.+?)(\.pdf)?$/i, '/abs/$1');
   for (const name of [...url.searchParams.keys()]) {
     if (/^utm_|^(fbclid|gclid|mc_cid|mc_eid|ref_src|trk)$/i.test(name)) url.searchParams.delete(name);
   }
@@ -125,14 +127,20 @@ export function searchTasks(db, searchWindow, { now, env, fetchImpl, bing = sear
   return results;
 }
 
-async function allowedByRobots(url) {
+/**
+ * Whether robots.txt lets us read `url`. A missing file allows everything; a refusal or error disallows. A server
+ * error or network failure is not remembered, so the next lookup asks again instead of skipping the site for the run.
+ */
+export async function allowedByRobots(url) {
   const { origin, pathname } = new URL(url);
   if (!robotsByOrigin.has(origin)) {
+    const forget = () => { robotsByOrigin.delete(origin); return null; };
     robotsByOrigin.set(origin, fetchPublic(`${origin}/robots.txt`, { accept: 'text/plain', limit: 200000 })
       .then(async (response) => {
         if ([404, 410].includes(response.status)) return '';
-        return response.ok ? response.text() : null;
-      }).catch(() => null));
+        if (response.ok) return response.text();
+        return response.status >= 500 || response.status === 429 ? forget() : null;
+      }).catch(forget));
   }
   const text = await robotsByOrigin.get(origin);
   if (text === null) return false;
