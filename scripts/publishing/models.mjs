@@ -153,7 +153,7 @@ export function modelClient(db, {
         && usage.input_tokens > 0 && usage.output_tokens > 0
         ? Math.ceil((usage.input_tokens * rates[0] + usage.output_tokens * rates[1]) * adjustment)
         : null;
-    if (cost !== null) await settle(db, reservation, cost, result.id ?? null);
+    if (cost !== null) await settle(db, reservation, cost, result.id ?? null, { name, inputTokens: usage?.input_tokens ?? null, outputTokens: usage?.output_tokens ?? null });
     if (cost === null || cost > maximum) throw new Error(`${name}: LiteLLM cost could not be bounded and confirmed.`);
     if (!exactModel(result.model, model)) throw new Error(`${name}: LiteLLM returned an unexpected model.`);
     if (result.status !== 'completed') throw new Error(`${name}: model response did not complete.`);
@@ -208,7 +208,7 @@ export function modelClient(db, {
         messages.push({ role: 'assistant', content: message.content });
       }
     }
-    await settle(db, reservation, Math.max(Math.ceil(spent), 1), message?.id ?? null);
+    await settle(db, reservation, Math.max(Math.ceil(spent), 1), message?.id ?? null, { name: 'web_research' });
     if (message.stop_reason === 'refusal') throw new Error('web_research: the model declined.');
     const textOut = message.content.filter((block) => block.type === 'text').map((block) => block.text).join('');
     let value;
@@ -245,7 +245,7 @@ export function modelClient(db, {
     const [input, output] = [Math.max(rates[0], served[0]), Math.max(rates[1], served[1])];
     const inputTokens = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
     const cost = Math.ceil(inputTokens * input + (usage.output_tokens ?? 0) * output);
-    await settle(db, reservation, Math.max(cost, 1), result.id ?? null);
+    await settle(db, reservation, Math.max(cost, 1), result.id ?? null, { name, inputTokens, outputTokens: usage.output_tokens ?? null });
     if (!validators.has(schema)) validators.set(schema, validator.compile(schema));
     if (!validators.get(schema)(result.value)) throw new Error(`${name}: invalid structured response.`);
     return result.value;

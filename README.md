@@ -137,6 +137,7 @@ citations.
 | `npm run publish:daily -- --dry-run` | Draft and validate, leave the files uncommitted |
 | `npm run publish:daily -- --no-push` | Commit to a local branch, no push or PR |
 | `npm run publish:daily -- --force` | Run even if today's article is already open or live |
+| `npm run publish:daily -- replay <run-id>` | Re-check a run's stored drafting attempts with today's checks, free (`--attempt <n>`; `--fact-check` also re-runs the paid fact-check) |
 | `npm run publisher -- preflight` | Verify structured output from all three LiteLLM routes |
 | `npm run review -- path/to/article.md` | Run the editorial rubric on an article |
 | `npm run plan` | Generate local topic briefs (`--count 4`, `--json`, `--offline`) |

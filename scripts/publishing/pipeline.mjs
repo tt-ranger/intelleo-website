@@ -69,7 +69,7 @@ const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
  * together, plan the brief around that set, then write and check it. `stage(artifact)` must prove the article builds
  * and passes the gate. Returns null when no hero gathers enough support: a missed day beats an incoherent article.
  */
-export async function draftArticle(db, run, { now = Date.now(), publishAt = now, illustrate, drawMascot, stage, curated = null, log = console.log } = {}) {
+export async function draftArticle(db, run, { now = Date.now(), publishAt = now, illustrate, drawMascot, stage, curated = null, log = console.log, record = null } = {}) {
   const corpus = listPublished();
   const registry = loadRegistry();
   const usedEvents = db.usedEvents();
@@ -139,18 +139,31 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       note({ stage: 'sources changed', title: brief.title });
       continue;
     }
-    const artifact = await produceDraft(run, focusSources(current), {
+    const focused = focusSources(current);
+    // Each attempt is kept with its brief, so it can be re-checked later without paying for a new draft.
+    const keep = (entry) => {
+      try {
+        record?.({ ...entry, brief: focused });
+      } catch (error) {
+        note({ stage: 'record', reason: error.message });
+      }
+    };
+    let last = null;
+    const artifact = await produceDraft(run, focused, {
       corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
       onRejection: ({ stage: step, attempt, feedback }) => note({ stage: step, attempt, rejected: feedback }),
+      onAttempt: (entry) => { last = entry; keep(entry); },
     });
     if (!artifact) continue;
     artifact.origin = curated ? 'curated' : 'automatic';
+    const staged = Date.now();
     try {
       await stage(artifact);
       if (artifact.format === 'news') db.setEventTime(artifact.eventId, current.eventAt);
       return artifact;
     } catch (error) {
       note({ stage: 'validation', slug: artifact.slug, reason: error.message });
+      keep({ ...last, stage: 'validation', passed: false, feedback: [error.message], startedAt: staged });
     }
   }
   return null;

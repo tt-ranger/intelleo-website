@@ -16,6 +16,6 @@ export function openStore(env = process.env) {
 
 // Function forms used by the model, illustration and source clients, which take the store as `db`.
 export const reserveModel = (db, model, micros, day) => db.reserveModel(model, micros, day);
-export const settleModel = (db, id, micros, providerId) => db.settleModel(id, micros, providerId);
+export const settleModel = (db, id, micros, providerId, usage) => db.settleModel(id, micros, providerId, usage);
 export const reserveSearch = (db, provider, day) => db.reserveSearch(provider, day);
 export const saveSource = (db, source, event) => db.saveSource(source, event);

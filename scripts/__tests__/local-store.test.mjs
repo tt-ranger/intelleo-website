@@ -19,6 +19,10 @@ test('model spend is reserved under the daily cap and settled to the reported co
   store.settleModel(reservations[0], 0, 'usage-1');
   assert.equal(store.spentMicros(day), 1_910_000);
   assert.equal(store.spentMicros('2099-01-02'), 0);
+  // The call's name and tokens are kept, so reservations can later be sized from real usage.
+  store.settleModel(reservations[1], 20_000, 'usage-2', { name: 'fact_check', inputTokens: 9000, outputTokens: 1200 });
+  assert.deepEqual({ ...store.db.prepare('select name, input_tokens, output_tokens from model_calls where id = ?').get(reservations[1]) },
+    { name: 'fact_check', input_tokens: 9000, output_tokens: 1200 });
   assert.throws(() => store.reserveModel('gpt-6-luna', 0, day), /Invalid/);
   assert.throws(() => new EditorialStore(':memory:', { dailyBudgetMicros: Number.NaN }), /Invalid daily budget/);
 });
