@@ -11,13 +11,10 @@ import { compose, gatherSupport, heroCandidates, pickHero, scoredCandidate } fro
 // One article a day. A new domain earns trust through depth, not volume, and
 // scaled-content signals are site-wide.
 export const DAILY_FORMATS = ['analysis', 'explainer', 'news'];
-// The search queries come in two halves; a daily run uses both.
-const SEARCH_WINDOWS = [0, 1];
-
-/** Discovers and scores today's sources. Search spend is capped per provider and day by the store. */
-export async function refreshSources(db, run, { now = Date.now(), env = process.env, log = console.log } = {}) {
+/** Discovers (from our feeds and adapters) and scores today's sources. */
+export async function refreshSources(db, run, { now = Date.now(), log = console.log } = {}) {
   const cluster = (items, events) => clusterStories(run, items, events);
-  for (const searchWindow of SEARCH_WINDOWS) await ingestSources(db, { now, searchWindow, env, cluster });
+  await ingestSources(db, { now, cluster });
   const assessed = await scoreSources(db, run, { limit: 36 });
   db.expire(now);
   log(JSON.stringify({ stage: 'sources', assessed }));

@@ -2,34 +2,61 @@
 # No API keys, no paid tiers. Add or remove freely. `primary: false` marks commentary and newsletters (default:
 # primary, the original publisher). Hacker News (Algolia), Hugging Face Daily Papers and Anthropic's news sitemap
 # have their own adapters in scripts/publishing/stories.mjs.
+# Dropped on 4 Dec 2026 as noise: the raw arXiv category lists (no paper used; Hugging Face Daily Papers is the
+# curated subset) and OpenAI's news feed (mostly customer stories). Every feed below was checked to be live and
+# readable by scripts/publishing/sources.mjs.
 feeds:
-  - url: https://rss.arxiv.org/rss/cs.AI
-    publisher: arXiv cs.AI
+  # AI labs: their own research and model announcements.
+  - url: https://deepmind.google/blog/rss.xml
+    publisher: Google DeepMind
     clusters: [ai, ml]
-  - url: https://rss.arxiv.org/rss/cs.LG
-    publisher: arXiv cs.LG
+  - url: https://research.google/blog/rss/
+    publisher: Google Research
+    clusters: [ai, ml]
+  - url: https://www.microsoft.com/en-us/research/feed/
+    publisher: Microsoft Research
+    clusters: [ai, ml]
+  - url: https://machinelearning.apple.com/rss.xml
+    publisher: Apple Machine Learning Research
     clusters: [ml]
-  - url: https://rss.arxiv.org/rss/cs.IR
-    publisher: arXiv cs.IR
-    clusters: [software-for-ai, geo]
-  - url: https://rss.arxiv.org/rss/cs.DB
-    publisher: arXiv cs.DB
-    clusters: [data]
-  - url: https://openai.com/news/rss.xml
-    publisher: OpenAI
-    clusters: [ai, software-for-ai]
+  - url: https://mistral.ai/rss.xml
+    publisher: Mistral AI
+    clusters: [ai, ml]
+  - url: https://allenai.org/rss.xml
+    publisher: Ai2
+    clusters: [ai, ml]
+  - url: https://developer.nvidia.com/blog/feed/
+    publisher: NVIDIA Technical Blog
+    clusters: [ml, software-for-ai]
+  - url: https://aws.amazon.com/blogs/machine-learning/feed/
+    publisher: AWS Machine Learning Blog
+    clusters: [ml, software-for-ai]
   - url: https://huggingface.co/blog/feed.xml
     publisher: Hugging Face
     clusters: [ml, software-for-ai]
   - url: https://developers.googleblog.com/feeds/posts/default
     publisher: Google Developers
     clusters: [ai, geo]
-  - url: https://rss.arxiv.org/rss/cs.CL
-    publisher: arXiv cs.CL
-    clusters: [ai, ml]
-  - url: https://deepmind.google/blog/rss.xml
-    publisher: Google DeepMind
-    clusters: [ai, ml]
+  # Infrastructure, developer tools and data.
+  - url: https://engineering.fb.com/feed/
+    publisher: Engineering at Meta
+    clusters: [software-for-ai, data]
+  - url: https://blog.cloudflare.com/rss/
+    publisher: Cloudflare
+    clusters: [software-for-ai, geo]
+  - url: https://github.blog/feed/
+    publisher: GitHub
+    clusters: [software-for-ai]
+  - url: https://www.databricks.com/feed
+    publisher: Databricks
+    clusters: [data, software-for-ai]
+  - url: https://duckdb.org/feed.xml
+    publisher: DuckDB
+    clusters: [data]
+  - url: https://developers.google.com/search/blog/feed.xml
+    publisher: Google Search Central
+    clusters: [geo]
+  # Independent analysis and newsletters.
   - url: https://simonwillison.net/atom/everything/
     publisher: Simon Willison
     primary: false
@@ -38,3 +65,15 @@ feeds:
     publisher: Latent Space
     primary: false
     clusters: [ai, ml, software-for-ai]
+  - url: https://www.interconnects.ai/feed
+    publisher: Interconnects
+    primary: false
+    clusters: [ai, ml]
+  - url: https://importai.substack.com/feed
+    publisher: Import AI
+    primary: false
+    clusters: [ai]
+  - url: https://eugeneyan.com/rss/
+    publisher: Eugene Yan
+    primary: false
+    clusters: [ml, software-for-ai]

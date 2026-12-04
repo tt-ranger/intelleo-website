@@ -14,7 +14,7 @@
 import { MODELS, object, list, text, integer } from './models.mjs';
 import { OWN_ORIGIN } from './local-store.mjs';
 import { searchBingNews } from './bing-news.mjs';
-import { allowedByRobots, fetchPublisher, groupEvent } from './sources.mjs';
+import { allowedByRobots, blockedSource, fetchPublisher, groupEvent } from './sources.mjs';
 import { saveSource } from './store.mjs';
 import { scoreSources } from './editorial.mjs';
 import { checkCoherence, relevantPassages, sourceProblems } from './coherence.mjs';
@@ -214,6 +214,8 @@ export async function gatherSupport(db, run, option, {
   for (const row of history) if (!wanted.has(row.url)) wanted.set(row.url, { found: 'history', row });
   for (const { url, date } of bing) if (!wanted.has(url)) wanted.set(url, { found: 'bing', date });
   wanted.delete(hero.url);
+  // Junk sites (content farms, stock tickers) are never support, unless an editor picked the page.
+  for (const [url, entry] of wanted) if (entry.found !== 'editor' && blockedSource(url)) wanted.delete(url);
   const unread = [...wanted].filter(([url, entry]) => !entry.row && !NON_ENGLISH_PATH.test(url));
   const stored = new Map(db.sourcesByUrl(unread.map(([url]) => url)).filter((row) => row.excerpts.length).map((row) => [row.url, row]));
   // Pages robots.txt disallows are skipped before the cap, so the twelve fetches go to pages we may read.
