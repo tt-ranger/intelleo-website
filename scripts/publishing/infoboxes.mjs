@@ -20,6 +20,68 @@ const MAX_LABEL_WORDS = 8;
 
 const words = (value) => clean(value).split(' ').filter(Boolean).length;
 
+/** Problems with a box itself (not its items): type, placement and title. */
+function boxProblems(box, sections) {
+  if (!INFOBOX_TYPES.includes(box.type)) return [`type must be one of ${INFOBOX_TYPES.join(', ')}.`];
+  const problems = [];
+  if (!Number.isInteger(box.placement) || box.placement < 0 || box.placement > sections) problems.push(`placement must be 0 to ${sections}.`);
+  if (clean(box.title).length > 40) problems.push('title must be at most 40 characters.');
+  return problems;
+}
+
+/** Problems with one item of a valid box, and the source its quote was found in. */
+function itemCheck(box, item, sources) {
+  const problems = [];
+  const text = clean(item.text);
+  const label = clean(item.label);
+  if (words(text) < 2 || words(text) > MAX_WORDS) problems.push(`item "${text.slice(0, 60)}" must be 2–${MAX_WORDS} words (it has ${words(text)}).`);
+  if (words(label) > MAX_LABEL_WORDS || label.length > 80) problems.push(`item labels must be at most ${MAX_LABEL_WORDS} words.`);
+  if (['mythPairs', 'verdict'].includes(box.type) && words(label) < 2) problems.push(`${box.type} items need a label.`);
+  let source = null;
+  if (QUOTED.has(box.type) || item.sourceId >= 0) {
+    source = locateQuote(item, sources);
+    if (!source) problems.push(`item "${text}": ${unquotedReason(item, sources)}`);
+  }
+  if (box.type === 'metrics') {
+    const value = clean(item.value);
+    if (!value || value.length > 24) problems.push(`each metric needs a value of at most 24 characters ("${value}" has ${value.length}).`);
+    if (source && !valueInQuote(value, item.excerpt)) problems.push(`the metric "${value}" must appear in its quoted passage.`);
+  }
+  return { problems, source, text, label };
+}
+
+/**
+ * Repairs proposed boxes in code, so small faults do not cost another design round: an item that fails its checks
+ * is dropped while its box keeps its minimum number of items (extra items beyond the maximum are dropped too), and an
+ * optional box that cannot be saved is dropped. A box the template (or the Intelleo experience source) requires is
+ * left as it is for `validateInfoboxes` to report. Returns `{ boxes, repairs }`, the repairs in words for the log.
+ */
+export function repairInfoboxes(boxes, { template, sources, sections }) {
+  if (!Array.isArray(boxes)) return { boxes, repairs: [] };
+  const required = new Set(TEMPLATES[template]?.boxes.required ?? []);
+  const repairs = [];
+  const kept = [];
+  boxes.forEach((box, index) => {
+    const essential = required.has(box.type) || clean(box.title) === EXPERIENCE_TITLE;
+    const ownProblems = boxProblems(box, sections);
+    const checked = INFOBOX_TYPES.includes(box.type) ? box.items.map((item) => itemCheck(box, item, sources)) : [];
+    const [min, max] = ITEMS[box.type] ?? [1, 0];
+    const good = box.items.filter((_item, n) => checked[n] && !checked[n].problems.length).slice(0, max);
+    const faults = checked.flatMap(({ problems }) => problems);
+    if (!ownProblems.length && good.length >= min) {
+      if (good.length < box.items.length) {
+        repairs.push(`Info box ${index + 1} (${box.type}): dropped ${box.items.length - good.length} item(s)${faults.length ? `: ${faults.join('; ')}` : ' over the maximum'}`);
+      }
+      kept.push({ ...box, items: good });
+    } else if (essential) {
+      kept.push(box);
+    } else {
+      repairs.push(`Dropped the optional ${box.type} box: ${[...ownProblems, ...faults, ...(good.length < min ? [`fewer than ${min} usable items`] : [])].join('; ')}`);
+    }
+  });
+  return { boxes: kept, repairs };
+}
+
 /**
  * Validates proposed boxes against the template, the sources and the number
  * of H2 sections (placement N puts a box after the opening paragraph of
@@ -44,32 +106,14 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
   if (new Set(boxes.map(({ type }) => type)).size !== boxes.length) problems.push('Use each info box type at most once.');
 
   const validated = boxes.map((box, index) => {
-    if (!INFOBOX_TYPES.includes(box.type)) {
-      fail(index, `type must be one of ${INFOBOX_TYPES.join(', ')}.`);
-      return null;
-    }
-    if (!Number.isInteger(box.placement) || box.placement < 0 || box.placement > sections) {
-      fail(index, `placement must be 0 to ${sections}.`);
-    }
-    if (clean(box.title).length > 40) fail(index, 'title must be at most 40 characters.');
+    const own = boxProblems(box, sections);
+    own.forEach((message) => fail(index, message));
+    if (!INFOBOX_TYPES.includes(box.type)) return null;
     const [min, max] = ITEMS[box.type];
     if (box.items.length < min || box.items.length > max) fail(index, `${box.type} needs ${min}–${max} items.`);
     const items = box.items.map((item) => {
-      const text = clean(item.text);
-      const label = clean(item.label);
-      if (words(text) < 2 || words(text) > MAX_WORDS) fail(index, `item "${text.slice(0, 60)}" must be 2–${MAX_WORDS} words (it has ${words(text)}).`);
-      if (words(label) > MAX_LABEL_WORDS || label.length > 80) fail(index, `item labels must be at most ${MAX_LABEL_WORDS} words.`);
-      if (['mythPairs', 'verdict'].includes(box.type) && words(label) < 2) fail(index, `${box.type} items need a label.`);
-      let source = null;
-      if (QUOTED.has(box.type) || item.sourceId >= 0) {
-        source = locateQuote(item, sources);
-        if (!source) fail(index, `item "${text}": ${unquotedReason(item, sources)}`);
-      }
-      if (box.type === 'metrics') {
-        const value = clean(item.value);
-        if (!value || value.length > 24) fail(index, `each metric needs a value of at most 24 characters ("${value}" has ${value.length}).`);
-        if (source && !valueInQuote(value, item.excerpt)) fail(index, `the metric "${value}" must appear in its quoted passage.`);
-      }
+      const { problems: itemProblems, source, text, label } = itemCheck(box, item, sources);
+      itemProblems.forEach((message) => fail(index, message));
       return {
         ...(label && { label }), text,
         ...(box.type === 'metrics' && { value: clean(item.value) }),

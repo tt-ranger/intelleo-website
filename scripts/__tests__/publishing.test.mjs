@@ -7,7 +7,7 @@ import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } fr
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { DRAFT_ATTEMPTS, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, PATCH_ROUNDS, VISUAL_TRIES, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -305,7 +305,7 @@ test('a blocker only in the boxes or figures re-runs the architect, not the writ
   assert.ok(attempts[1].checks.editorial.pass);
 });
 
-test('invalid boxes go back to the architect with the reason, and four failed rounds give no article', async () => {
+test('invalid boxes go back to the architect with the reason, three times an attempt, and four failed attempts give no article', async () => {
   const feedback = [];
   const run = async ({ name, data }) => {
     if (name === 'write_article') return copy;
@@ -317,7 +317,7 @@ test('invalid boxes go back to the architect with the reason, and four failed ro
   };
   const attempts = [];
   assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, onAttempt: (entry) => attempts.push(entry) }), null);
-  assert.equal(feedback.length, DRAFT_ATTEMPTS);
+  assert.equal(feedback.length, DRAFT_ATTEMPTS * VISUAL_TRIES);
   assert.deepEqual(attempts[0].visuals.infoboxes, [], 'the rejected proposal is recorded');
   assert.match(feedback[1][0], /requires these info boxes: tldr/);
 });
@@ -328,14 +328,37 @@ test('title, description and answer lengths are reported with their counts', () 
   assert.deepEqual(fieldProblems({ ...draft, description: 'd'.repeat(80), answer: 'a'.repeat(200) }), []);
 });
 
-test('a title or kicker outside the limits goes back to the writer', async () => {
+test('a title or kicker outside the limits is patched in place, and goes back to the writer only if patching fails', async () => {
   const names = [];
-  const run = async ({ name }) => {
+  const asked = [];
+  const run = async ({ name, data }) => {
     names.push(name);
-    return name === 'write_article' ? { ...copy, kicker: 'Short' } : assert.fail('The draft should not pass.');
+    if (name === 'write_article') return { ...copy, kicker: 'Short' };
+    if (name === 'patch_draft') {
+      asked.push(data.fix);
+      // Still too short, and a title change nobody asked for (ignored).
+      return { fields: [{ field: 'kicker', text: 'Tiny' }, { field: 'title', text: 'Not asked for' }], sections: [], paragraphs: [], claims: [] };
+    }
+    return assert.fail(`No ${name} call is expected.`);
   };
   assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
-  assert.deepEqual(names, Array(DRAFT_ATTEMPTS).fill('write_article'));
+  assert.deepEqual(names, Array(DRAFT_ATTEMPTS).fill(['write_article', ...Array(PATCH_ROUNDS).fill('patch_draft')]).flat());
+  assert.deepEqual(asked[0], [{ problem: 'The kicker must be 8–60 characters.', parts: [{ field: 'kicker' }] }]);
+
+  const fixed = [];
+  const patching = async ({ name }) => {
+    fixed.push(name);
+    if (name === 'write_article') return { ...copy, kicker: 'Short' };
+    if (name === 'patch_draft') return { fields: [{ field: 'kicker', text: 'For teams weighing agents' }], sections: [], paragraphs: [], claims: [] };
+    if (name === 'design_visuals') return visuals;
+    if (name === 'fact_check') return passed;
+    return goodEditorial;
+  };
+  const repairs = [];
+  const artifact = await produceDraft(patching, brief, { corpus: [], registry: loadRegistry(), now, onRepair: (entry) => repairs.push(entry) });
+  assert.match(artifact.markdown, /^kicker: For teams weighing agents$/m);
+  assert.deepEqual(fixed, ['write_article', 'patch_draft', 'design_visuals', 'fact_check', 'editorial_review']);
+  assert.equal(repairs[0].stage, 'patch');
 });
 
 test('every other header stars the mascot, recorded for rotation, with a people scene as the fallback', async () => {
