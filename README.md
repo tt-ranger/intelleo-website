@@ -85,15 +85,24 @@ The steps:
    plans one brief, with a template (`dispatch`, `teardown`,
    `scorecard`, `mythbuster`, `playbook`; see `scripts/publishing/templates.mjs`),
    a title style and a kicker style; the writer drafts the prose, the architect
-   adds info boxes and figures, then it is fact-checked and reviewed (at most
-   three rounds; prose problems go back to the writer, box or figure problems
-   only to the architect) and illustrated once it passes: on every other day
+   adds info boxes and figures, then it is fact-checked and reviewed together.
+   Problems are fixed in place where they can be: lengths and uncited sections
+   are patched, faulty box items are dropped in code, boxes and figures are
+   redesigned, and fact-check blockers are patched paragraph by paragraph and
+   rechecked (the recheck confirms the earlier blockers and checks what
+   changed). The prose is rewritten only when its problems run through it (at
+   most two writes). A draft that passes everything but the fact-check is held
+   in the desk ("Held: N fact-check issues") for you to fix or publish anyway;
+   it never publishes on its own. Every attempt is stored, and
+   `publish:daily replay <run-id>` re-checks them for free. The draft is
+   illustrated once it passes: on every other day
    (`MASCOT_EVERY`, default 2; 0 turns it off) the header stars Intelleo the
    lion, edited from the approved references in `assets/character/intelleo/`,
    wearing a t-shirt from an invented band in `src/data/shirt-bands.yaml`; a
    vision check compares each image with the reference. Other days show a
-   photorealistic scene of fictional people (checked for text, logos and
-   malformed anatomy, captioned as AI-generated), which is also the
+   photorealistic scene of fictional people (checked for people, malformed
+   anatomy and borders; text, logos and charts are allowed but logged;
+   captioned as AI-generated), which is also the
    fallback, then a title card;
 4. writes the files and runs the quality gate and the Astro build;
 5. pushes `editorial/<day>-<slug>`, opens a PR and turns on auto-merge, so

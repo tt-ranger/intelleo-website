@@ -151,7 +151,7 @@ export class DailyPublisher {
         if (!curated) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
         return this.pipeline.draftArticle(this.store, this.run, {
           now: this.now, publishAt: slot.publishAt, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
-          stage: (artifact) => this.stage(artifact),
+          stage: (artifact, options) => this.stage(artifact, options),
           record: (entry) => this.store.saveAttempt(runId, entry),
         });
       }, { day: outcome.day, finish: (id, _kind, artifact) => this.hold(id, artifact, slot.publishAt) });
@@ -180,12 +180,18 @@ export class DailyPublisher {
   hold(id, artifact, publishAt) {
     this.snapshot(id);
     this.discardChanges();
-    this.store.updateRun(id, { status: 'pending', publish_at: new Date(publishAt).toISOString(), origin: artifact.origin ?? 'automatic' });
+    // A draft with fact-check blockers left waits in the desk: publishDue never ships it until it is fixed or overridden.
+    const blockers = artifact.facts?.pass === false ? artifact.facts.blockers.length : 0;
+    this.store.updateRun(id, {
+      status: 'pending', publish_at: new Date(publishAt).toISOString(), origin: artifact.origin ?? 'automatic',
+      ...(blockers && { reason: `Held: ${blockers} fact-check issue${blockers === 1 ? '' : 's'}. Fix them in the desk, or publish anyway with a reason.` }),
+    });
     const { title } = parseArticleText(artifact.markdown, `${artifact.slug}.md`).data;
     const at = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(publishAt);
-    this.notify(`Draft ready: ${title}`, `Publishes ${at} IST unless you nix, pause or edit it. ${DESK_URL}`);
-    this.log(JSON.stringify({ day: editorialDay(publishAt), article: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString() }));
-    return { status: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString() };
+    if (blockers) this.notify(`Draft held: ${title}`, `${blockers} fact-check issue${blockers === 1 ? '' : 's'} to fix or publish over before ${at} IST. ${DESK_URL}`);
+    else this.notify(`Draft ready: ${title}`, `Publishes ${at} IST unless you nix, pause or edit it. ${DESK_URL}`);
+    this.log(JSON.stringify({ day: editorialDay(publishAt), article: blockers ? 'held' : 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { blockers }) }));
+    return { status: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { held: blockers }) };
   }
 
   notify(summary, body) {

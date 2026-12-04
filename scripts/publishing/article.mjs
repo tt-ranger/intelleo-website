@@ -842,6 +842,9 @@ export const PATCHABLE_SHARE = 0.4;
  * its problems cannot be located or run through it, or the editorial review fails. `onAttempt` receives each
  * outcome (the stage, the feedback, the draft, the visuals and the paid checks' verdicts) for the run's record;
  * `onRepair` each fix made in place.
+ * A draft that passes every code check and the editorial review but still has fact-check blockers after every
+ * attempt is returned held (`facts.pass` false, `held` true), the one with the fewest blockers: it waits in the desk
+ * for the editor to fix or publish over, and is never published on its own. Anything else that fails returns null.
  */
 export async function produceDraft(run, brief, {
   corpus, registry, now = Date.now(), existing, correction, onRejection, onAttempt, onRepair, illustrate, drawMascot, mascotEvery, publishAt = now,
@@ -935,6 +938,25 @@ export async function produceDraft(run, brief, {
     },
   });
 
+  // The finished artifact: hero image, final formatting and the evidence the desk shows.
+  const finish = async (state, attempt) => {
+    const { artifact, combined } = state.built;
+    const hero = await chooseHero(combined, brief, artifact.slug, { existing, illustrate, drawMascot, corpus, now, mascotEvery });
+    const final = { ...formatArticle(combined, brief, publishDate, { existing, correction, hero: hero.meta, mascot: hero.mascot }), figures: artifact.figures };
+    final.image = hero.image.toString('base64');
+    latest = { draft: state.prose, visuals: state.visuals.raw };
+    record(state.facts.pass ? 'passed' : 'held', attempt, state.facts.pass, state.facts.pass ? [] : state.facts.blockers,
+      { facts: state.facts, editorial: state.editorial });
+    return {
+      ...final, eventId: brief.eventId, cluster: brief.cluster, format: brief.format,
+      ...(correction && { correction }), ...(!state.facts.pass && { held: true }),
+      digest: digestOf(final), facts: state.facts, editorial: state.editorial,
+      evidence: { brief, claims: state.prose.claims, figures: state.visuals.figures, infoboxes: state.visuals.raw.infoboxes, grounding: state.facts.grounding },
+    };
+  };
+  // The best draft that failed only the fact-check: held for the editor if no attempt passes.
+  let held = null;
+
   for (let attempt = 1; attempt <= DRAFT_ATTEMPTS; attempt++) {
     started = Date.now();
     if (!prose) {
@@ -1013,25 +1035,20 @@ export async function produceDraft(run, brief, {
       facts = await verifyFactually(run, factDraft(), brief, { allowedInternal, previous: { blockers: facts.blockers, changed } });
     }
     if (!facts.pass) {
+      // Every code check and the editorial review passed on this version: keep it in case no attempt does better.
+      // (A failed patch or redesign leaves the checked version in place; a failed article check clears `built`.)
+      if (visuals && built && (!held || facts.blockers.length < held.facts.blockers.length)) {
+        held = { prose, visuals, built, facts, editorial, attempt };
+      }
       if (rewrite || visuals) {
         proseFeedback = facts.blockers.length ? facts.blockers : ['The fact-check did not pass.'];
         prose = null;
       }
       continue;
     }
-    const { artifact, combined } = built;
-    const hero = await chooseHero(combined, brief, artifact.slug, { existing, illustrate, drawMascot, corpus, now, mascotEvery });
-    const final = { ...formatArticle(combined, brief, publishDate, { existing, correction, hero: hero.meta, mascot: hero.mascot }), figures: artifact.figures };
-    final.image = hero.image.toString('base64');
-    record('passed', attempt, true, [], { facts, editorial });
-    return {
-      ...final, eventId: brief.eventId, cluster: brief.cluster, format: brief.format,
-      ...(correction && { correction }),
-      digest: digestOf(final), facts, editorial,
-      evidence: { brief, claims: prose.claims, figures: visuals.figures, infoboxes: visuals.raw.infoboxes, grounding: facts.grounding },
-    };
+    return finish({ prose, visuals, built, facts, editorial }, attempt);
   }
-  return null;
+  return held ? finish(held, held.attempt) : null;
 }
 
 export function redateArtifact(draft, now = Date.now()) {

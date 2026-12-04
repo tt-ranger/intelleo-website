@@ -481,3 +481,28 @@ test('fact-check blockers are patched while located and narrow, and rewritten wh
   assert.equal(factFix({ items: [] }, 10).kind, 'rewrite');
   assert.deepEqual(factIssues([at(0, 3)])[0].parts, [{ field: 'title' }, { field: 'kicker' }, { field: 'description' }, { field: 'answer' }, { paragraph: 3 }]);
 });
+
+test('when the fact-check never passes, the version with the fewest blockers is returned held, never approved', async () => {
+  let checks = 0;
+  const attempts = [];
+  const run = async ({ name }) => {
+    if (name === 'write_article') return copy;
+    if (name === 'design_visuals') return visuals;
+    if (name === 'editorial_review') return goodEditorial;
+    assert.equal(name, 'fact_check');
+    checks += 1;
+    // Blockers about the whole article cannot be patched, so each attempt is a rewrite; the second has fewer.
+    const issues = checks === 1 ? ['The framing overstates.', 'The answer generalises.'] : ['The framing overstates.'];
+    return { pass: false, blockers: issues.map((issue) => ({ issue, target: 'prose', paragraphs: [] })), grounding: [], answerSupported: true };
+  };
+  const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, onAttempt: (entry) => attempts.push(entry) });
+  assert.equal(checks, DRAFT_ATTEMPTS);
+  assert.deepEqual([artifact.held, artifact.facts.pass, artifact.facts.blockers], [true, false, ['The framing overstates.']]);
+  assert.throws(() => artifactPaths(artifact), /intact fact-check/, 'a held draft can never stage as verified');
+  assert.equal(artifactPaths(artifact, { verified: false }).length, 3);
+  assert.deepEqual(attempts.at(-1).stage, 'held');
+
+  const failing = async ({ name }) => (name === 'write_article' ? copy : name === 'design_visuals' ? visuals
+    : name === 'editorial_review' ? { ...goodEditorial, issues: ['Generic filler.'] } : passed);
+  assert.equal(await produceDraft(failing, brief, { corpus: [], registry: loadRegistry(), now }), null, 'an editorial failure is not held');
+});

@@ -138,7 +138,9 @@ function notes(r) {
   const out = [];
   if (r.reviewedBy) out.push('<div class="sub">edited by ' + esc(r.reviewedBy) + '</div>');
   if (r.type === 'draft' && r.reason) out.push('<div class="sub ' + (['nixed', 'failed'].includes(r.status) ? '' : 'info') + '">' + esc(r.reason) + '</div>');
-  if (r.blockers && r.blockers.length) out.push('<div class="sub warn" title="' + esc(r.blockers.join('\\n')) + '">Fact-check objections: ' + r.blockers.length + (r.override ? ' (overridden by ' + esc(r.override.by) + ')' : '') + '</div>');
+  if (r.blockers && r.blockers.length) out.push('<div class="sub warn" title="' + esc(r.blockers.join('\\n')) + '">' + (r.override
+    ? 'Fact-check objections: ' + r.blockers.length + ' (overridden by ' + esc(r.override.by) + ')'
+    : 'Held: ' + r.blockers.length + ' fact-check issue' + (r.blockers.length === 1 ? '' : 's') + ' to fix or publish over') + '</div>');
   if (r.change) out.push(r.change.status === 'failed'
     ? '<div class="sub warn">' + esc(CHANGE[r.change.action] || 'Change') + ' failed: ' + esc(r.change.reason) + '</div>'
     : '<div class="sub info">' + esc(CHANGE[r.change.action] || 'Change') + (r.change.action === 'edit' ? ' on its way' : '') + ' · ' + (r.change.pr ? 'PR #' + r.change.pr + ' merging' : r.change.status) + '</div>');
