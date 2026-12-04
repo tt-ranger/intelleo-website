@@ -167,12 +167,19 @@ test('an illustration that passes inspection becomes a 1200×630 WebP and settle
   assert.deepEqual(settled, [['r0', 7000]]);
 });
 
-test('an illustration with text is regenerated, and three failures fall back to nothing', async () => {
+test('an illustration without people, malformed or framed is regenerated, and three failures fall back to nothing', async () => {
   const [a, b, c] = [await ok(), await ok(), await ok()];
   const { client, settled } = illustrationHarness({ responses: [() => a, () => b, () => c],
-    checks: [{ ...clean, text: true }, { ...clean, people: false }, { ...clean, malformed: true }] });
+    checks: [{ ...clean, border: true }, { ...clean, people: false }, { ...clean, malformed: true }] });
   assert.equal(await client('Abstract geometric planes in teal and copper.'), null);
   assert.equal(settled.length, 3);
+  assert.deepEqual(client.rejections, ['border', 'people', 'malformed']);
+});
+
+test('text, logos and charts in a photo are allowed', async () => {
+  const image = await ok();
+  const { client } = illustrationHarness({ responses: [() => image], checks: [{ ...clean, text: true, logos: true, charts: true }] });
+  assert.ok((await client('Two engineers reviewing a dashboard together.')).image);
 });
 
 test('a provider error keeps the full reservation and falls back', async () => {

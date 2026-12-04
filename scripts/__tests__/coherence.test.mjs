@@ -60,6 +60,9 @@ test('grounding: unsupported paragraphs, too little sourced text, or an unsuppor
   assert.match(blockers[1], /Only 1 of 3 paragraphs are built on the sources/);
   assert.match(blockers[2], /opening answer is not supported/);
   assert.deepEqual(groundingBlockers([1, 2].map((paragraph) => ({ paragraph, kind: 'sourced' })), ['a', 'b'], true), []);
+  // Two of five paragraphs sourced (40%), the rest analysis: enough, since none is unsupported.
+  const mixed = [1, 2, 3, 4, 5].map((paragraph) => ({ paragraph, kind: paragraph <= 2 ? 'sourced' : 'analysis' }));
+  assert.deepEqual(groundingBlockers(mixed, ['a', 'b', 'c', 'd', 'e'], true), []);
 });
 
 test('the fact-check reports grounding, and enforces it only for briefs with a central question', async () => {

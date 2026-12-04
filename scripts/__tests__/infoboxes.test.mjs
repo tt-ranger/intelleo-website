@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EXPERIENCE_TITLE, placeMarkers, sectionCount, validateInfoboxes } from '../publishing/infoboxes.mjs';
+import { EXPERIENCE_TITLE, placeMarkers, sectionCount, validateInfoboxes, withoutUnbackedExperience } from '../publishing/infoboxes.mjs';
 import { valueInQuote } from '../publishing/quotes.mjs';
 import { checkTemplateIntegrity } from '../lib/checks.mjs';
 import remarkInfoboxes, { renderInfobox } from '../../src/plugins/remark-infoboxes.mjs';
@@ -106,4 +106,12 @@ test('the gate requires each box to be placed once and the template boxes to be 
   assert.equal(checkTemplateIntegrity(article({ infoboxes: [{ type: 'metrics', items: [{ text: 'No value here' }] }], template: undefined }, '{{box-1}}'))[0].code, 'infobox-unsourced');
   // Legacy articles have no template and no boxes.
   assert.deepEqual(checkTemplateIntegrity({ data: {}, body: 'Text.' }), []);
+});
+
+test('the "From Intelleo\'s work" title is cleared when no Intelleo source backs it, and kept when one does', () => {
+  const boxes = [{ type: 'callout', title: EXPERIENCE_TITLE, placement: 1, items: [] }, { type: 'tldr', title: '', placement: 0, items: [] }];
+  const external = [{ id: 1, kind: 'primary' }];
+  assert.deepEqual(withoutUnbackedExperience(boxes, external).map(({ title }) => title), ['', '']);
+  assert.equal(boxes[0].title, EXPERIENCE_TITLE, 'the proposed boxes are not changed in place');
+  assert.equal(withoutUnbackedExperience(boxes, [...external, { id: 2, kind: 'intelleo' }]), boxes);
 });
