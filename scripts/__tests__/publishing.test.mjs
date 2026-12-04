@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { loadRegistry, parseArticleText } from '../lib/articles.mjs';
 import { checkNewsFreshness, checkSubstance } from '../lib/checks.mjs';
-import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } from '../publishing/sources.mjs';
+import { blockedSource, canonicalUrl, extractPublisher, groupEvent, parseFeed } from '../publishing/sources.mjs';
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
@@ -17,7 +17,7 @@ const result = (id, model, data) => ({
   output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(data) }] }],
 });
 
-test('Bing News search reads publisher URLs from its RSS links, keeps the last 72 hours and respects the daily cap', async () => {
+test('Bing News search reads publisher URLs from its RSS links and keeps the last 72 hours', async () => {
   const item = (link, date) => `<item><title>T</title><link>${link}</link><pubDate>${date}</pubDate></item>`;
   const click = (url) => `http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;aid=&amp;tid=x&amp;url=${encodeURIComponent(url)}&amp;c=1`;
   const xml = `<rss><channel>${[
@@ -32,24 +32,6 @@ test('Bing News search reads publisher URLs from its RSS links, keeps the last 7
     { url: 'https://publisher.example.net/direct', date: '2026-11-23T12:00:00.000Z' },
   ]);
 
-  const providers = [];
-  const db = { reserveSearch(provider) { providers.push(provider); return providers.length < 3; } };
-  const requested = [];
-  const tasks = searchTasks(db, 0, {
-    now, env: {}, fetchImpl: async () => assert.fail('Bing is called through the injected search.'),
-    bing: async (query) => {
-      requested.push(query);
-      return [{ url: `https://example.org/lead-${requested.length}` }, { url: `https://example.org/next-${requested.length}` }];
-    },
-  });
-  const task = tasks.find(([provider]) => provider === 'bing')[1];
-  assert.deepEqual((await task()).map(({ url }) => url), [
-    'https://example.org/lead-1', 'https://example.org/lead-2',
-    'https://example.org/next-1', 'https://example.org/next-2',
-  ]);
-  // The third query hits the daily cap and is not sent.
-  assert.equal(requested.length, 2);
-  assert.deepEqual(providers, ['bing', 'bing', 'bing']);
 });
 
 test('publisher extraction uses primary metadata and discards tracking and restricted pages', () => {
@@ -74,6 +56,13 @@ test('publisher extraction uses primary metadata and discards tracking and restr
   // A company's own newsroom is primary even when search, not a feed, found it; a news site is not.
   assert.equal(extractPublisher(markup, 'https://www.aboutamazon.com/amazon-ergo', {}, now).type, 'primary');
   assert.equal(extractPublisher(markup, 'https://news.example.org/amazon-ergo', {}, now).type, 'independent');
+  // arXiv keeps the abstract in metadata, outside the page's paragraphs: it leads the excerpts instead of the footer.
+  const abstract = 'We introduce a benchmark for web agents and report that open models trail closed ones on long tasks.';
+  const paper = extractPublisher(markup.replace('</head>', `<meta name="citation_abstract" content="${abstract}"></head>`), 'https://arxiv.org/abs/2612.00001', {}, now);
+  assert.deepEqual([paper.type, paper.excerpts[0]], ['primary', abstract]);
+  // Content farms and stock-ticker sites are never sources; a subdomain is blocked too, a look-alike name is not.
+  assert.deepEqual(['https://note.com/someone/n/abc', 'https://finance.biggo.com/news/x', 'https://notenote.com/a', 'not a url'].map(blockedSource),
+    [true, true, false, false]);
 
   const xml = '<feed><entry><link rel="alternate" href="https://openai.com/article"/><published>2026-11-23</published><updated>2026-11-24</updated></entry></feed>';
   assert.deepEqual(parseFeed(xml, { primary: true }), [{ url: 'https://openai.com/article', date: '2026-11-23', primary: true }]);

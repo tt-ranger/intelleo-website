@@ -71,8 +71,11 @@ The steps:
 1. resolves any article PR left open by an earlier run (merged and live, or closed);
 2. collects publisher feeds (`src/data/feeds.yaml`, fetched with conditional
    requests), release notes, Hugging Face Daily Papers, Anthropic news (from its
-   sitemap), high-point AI stories on Hacker News (Algolia), Bing News and
-   You.com results; files the new ones into stories with one model call
+   sitemap) and high-point AI stories on Hacker News (Algolia). There is no
+   broad daily search: it brought in mostly noise. Search runs only once a hero
+   is chosen, to find its support, and skips known junk sites
+   (`BLOCKED_DOMAINS` in `scripts/publishing/sources.mjs`). Files the new
+   sources into stories with one model call
    (`clusterStories` in `scripts/publishing/stories.mjs`: a story is one event,
    and round-ups only *mention* it), then scores new sources. The planner starts
    from stories that more publishers cover; reposted press releases count once;
@@ -124,8 +127,7 @@ writer. Both are called through the Anthropic API (`ANTHROPIC_API_KEY`, the
 official `@anthropic-ai/sdk`, structured outputs, server-side refusal fallback).
 GPT-6 Luna, through LiteLLM, does only trivial high-volume work: source scoring,
 story clustering and yes/no image checks. Spend is reserved before each request against a daily cap
-(`DAILY_BUDGET_MICROS`, default $2), and Bing News and You.com are limited to 12
-queries each per IST day.
+(`DAILY_BUDGET_MICROS`, default $2).
 
 State lives in `.editorial/` (gitignored): a SQLite database of sources,
 assessments, spend and runs, the run lock, a separate git worktree the scheduled
@@ -159,7 +161,7 @@ citations.
 ### Set up the daily run
 
 1. Put `LITELLM_URL`, `LITELLM_KEY`, `GPT_IMAGE_API_KEY` (header images,
-   `MAI-Image-2.7-Flash` through the same gateway) and `YOU_DOT_COM_API_KEY` in
+   `MAI-Image-2.7-Flash` through the same gateway) in
    `.env` (see `.env.example`). Scope the LiteLLM key to
    `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol`. Run
    `npm run publisher -- preflight`.
@@ -176,8 +178,8 @@ citations.
 The scheduled run (`scripts/daily-run.sh`) uses its own worktree at
 `.editorial/worktree`, reset to `origin/main` each time, so uncommitted work or
 a feature branch in your checkout never blocks or leaks into an article PR.
-Bing News needs no key: it is read through its public RSS search feed. When it or
-You.com returns nothing, discovery also tries GDELT.
+Bing News needs no key: it is read through its public RSS search feed, and only
+to find support for a chosen hero.
 
 ## Content model
 

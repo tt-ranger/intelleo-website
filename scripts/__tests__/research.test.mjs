@@ -108,14 +108,15 @@ test('support comes from history, Bing and web search, is fetched and filed, and
   const fetched = [];
   const hints = [];
   const fetchPage = async (hint) => { hints.push(hint); const { url } = hint; fetched.push(url); return url.includes('french') ? page(url, { lang: 'fr' }) : page(url); };
-  const search = async (query, { maxAgeHours }) => { assert.equal(maxAgeHours, 720); return [{ url: 'https://news.example/m2' }, { url: 'https://site.example/it/m2' }]; };
+  const search = async (query, { maxAgeHours }) => { assert.equal(maxAgeHours, 720); return [{ url: 'https://news.example/m2' }, { url: 'https://site.example/it/m2' }, { url: 'https://note.com/someone/n/m2' }]; };
   const webResearch = async ({ data }) => { assert.equal(data.hero.title, 'Introducing MolmoWeb 2'); return [{ url: 'https://arxiv.example/molmoweb2', why: 'the paper', kind: 'primary', published: '2026-12-02' }, { url: 'https://french.example/a', why: 'x', kind: 'independent', published: '' }]; };
   const run = async ({ name, data }) => {
     if (name === 'source_quality') return { results: data.map((_item, id) => ({ id, scores: { relevance: 3, authority: 3, evidence: 3, specificity: 3, freshness: 3, novelty: 3 }, evergreen: false, syndicated: false, rationale: 'ok' })) };
     assert.equal(name, 'source_coherence');
     return { results: data.sources.map(({ id, publisher }) => ({ sourceId: id, score: publisher === 'news.example' ? 1 : 3, reason: `about ${publisher}` })) };
   };
-  // robots.txt disallows the French site, so it is never fetched and does not use up one of the twelve fetches.
+  // robots.txt disallows the French site, so it is never fetched and does not use up one of the twelve fetches; a
+  // blocked junk site (note.com) is never fetched either.
   const permitted = async (url) => !url.includes('french');
   const result = await gatherSupport(store, run, option, { now, search, webResearch, fetchPage, permitted });
   assert.deepEqual(fetched.sort(), ['https://arxiv.example/molmoweb2', 'https://news.example/m2']);

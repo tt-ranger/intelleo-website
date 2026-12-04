@@ -2,21 +2,10 @@ import { readFileSync } from 'node:fs';
 import { load } from 'cheerio';
 import { parse } from 'yaml';
 import { fetchPublic, publicUrl } from './public-fetch.mjs';
-import { hash, reserveSearch, saveSource } from './store.mjs';
-import { searchBingNews } from './bing-news.mjs';
+import { hash, saveSource } from './store.mjs';
 import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './stories.mjs';
-import { OWN_ORIGIN } from './local-store.mjs';
 
 const HOUR = 3600000;
-const QUERIES = [
-  'AI model releases enterprise AI research announcements',
-  'machine learning research model evaluation technical news',
-  'data engineering database warehouse releases technology news',
-  'developer tools open-source AI infrastructure releases news',
-  'semiconductor cloud inference compute announcements',
-  'AI search retrieval indexing web standards technology news',
-];
-
 const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/duckdb', 'apache/iceberg', 'kubernetes/kubernetes', 'pytorch/pytorch'];
 // Sites where an organization announces its own work: a page found on one by search is a primary source.
 const PRIMARY_DOMAINS = [
@@ -24,7 +13,26 @@ const PRIMARY_DOMAINS = [
   'aws.amazon.com', 'linuxfoundation.org', 'w3.org',
   'aboutamazon.com', 'amazon.science', 'blog.google', 'deepmind.google', 'ai.google.dev', 'cloud.google.com', 'ai.meta.com', 'about.fb.com',
   'mistral.ai', 'x.ai', 'machinelearning.apple.com', 'ibm.com', 'cohere.com', 'allenai.org', 'deepseek.com', 'databricks.com', 'servicenow.com',
+  'engineering.fb.com', 'blog.cloudflare.com', 'github.blog', 'duckdb.org', 'developers.google.com',
 ];
+// Content farms, AI-written aggregators, stock-ticker and user-blog sites: never used as supporting sources.
+const BLOCKED_DOMAINS = [
+  'note.com', 'news.lavx.hu', 'nocode.mba', 'biggo.com', 'lapaasvoice.com', 'wisevoter.com', 'finance.yahoo.com', 'markets.ft.com',
+  'simplywall.st', 'stocktitan.net', 'tradingview.com', 'longbridge.com', 'aitoolly.com', 'media4k.pages.dev', 'crowdgpt.net',
+  'agifans.com', 'syncai.news', 'wpnews.pro', 'aienews.org', 'digestai.news', 'thetoolnerd.com', 'paidfreedroid.com',
+  'thedigitalbriefnews.com', 'coingabbar.com', 'briefs.co', 'futuremarketinsights.com', 'analyticsinsight.net', 'rswebsols.com',
+  'techgenyz.com', 'aiedgeinsights.com', 'kbbfocus.com', 'undercodetesting.com', 'fenixara.com', 'globalbrandsmagazine.com', 'itvoice.in',
+];
+
+/** Whether `url` is on a site we never use as a source (see BLOCKED_DOMAINS). */
+export function blockedSource(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    return BLOCKED_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
 const robotsByOrigin = new Map();
 
 /** Up to 40 passages of at most 600 characters, about 12k characters in all. */
@@ -87,50 +95,6 @@ async function releases(repo) {
   const data = JSON.parse(await publicText(`https://api.github.com/repos/${repo}/releases?per_page=3`, 'application/vnd.github+json'));
   return data.filter((release) => !release.draft && !release.prerelease && release.published_at)
     .map((release) => ({ url: release.html_url, date: release.published_at, primary: true, signals: { reactions: release.reactions?.total_count ?? 0 } }));
-}
-
-async function gdelt() {
-  const endpoint = new URL('https://api.gdeltproject.org/api/v2/doc/doc');
-  endpoint.search = new URLSearchParams({
-    query: '("artificial intelligence" OR "data infrastructure" OR "semiconductor") sourcelang:english',
-    mode: 'ArtList', format: 'json', timespan: '3d', maxrecords: '20',
-  });
-  const results = JSON.parse(await publicText(endpoint, 'application/json'));
-  return (results.articles ?? []).map((item) => ({ url: item.url, primary: false }));
-}
-
-async function searchYou(query, key, now, fetchImpl) {
-  const start = new Date(now - 72 * HOUR).toISOString().slice(0, 10);
-  const end = new Date(now).toISOString().slice(0, 10);
-  const response = await fetchImpl('https://ydc-index.io/v1/search', {
-    method: 'POST', headers: { 'x-api-key': key, 'content-type': 'application/json' },
-    body: JSON.stringify({ query, count: 12, freshness: `${start}to${end}` }),
-    redirect: 'error', signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw new Error(`You.com HTTP ${response.status}.`);
-  const result = await response.json();
-  const entries = [...(result.results?.news ?? []), ...(result.results?.web ?? [])];
-  return entries.map(({ url }) => ({ url, primary: false }));
-}
-
-export function searchTasks(db, searchWindow, { now, env, fetchImpl, bing = searchBingNews }) {
-  const queries = QUERIES.slice((searchWindow % 2) * 3, (searchWindow % 2) * 3 + 3);
-  const results = queries.map((query) => ['you', async () => {
-    if (!env.YOU_DOT_COM_API_KEY) throw new Error('You.com is unconfigured.');
-    if (!await reserveSearch(db, 'you')) return [];
-    return searchYou(query, env.YOU_DOT_COM_API_KEY, now, fetchImpl);
-  }]);
-  results.push(['bing', async () => {
-    const groups = [];
-    for (const query of queries) {
-      if (!await reserveSearch(db, 'bing')) break;
-      groups.push(await bing(query, { now, fetchImpl }));
-    }
-    // Interleave by rank so the top result of every query comes first.
-    const rows = Array.from({ length: 8 }, (_, rank) => groups.map((matches) => matches[rank])).flat().filter(Boolean);
-    return [...new Map(rows.map((row) => [row.url, row])).values()].map(({ url, date }) => ({ url, date, primary: false }));
-  }]);
-  return results;
 }
 
 /**
@@ -226,8 +190,10 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
   );
   $('script, style, nav, header, footer, aside, form, .sr-only, [hidden]').remove();
   const root = $('article').first().length ? $('article').first() : $('main, [role="main"]').first();
-  const passages = (root.length ? root : $('body')).find('p, li, td, dd').toArray()
-    .map((node) => compact($(node).text())).filter((line) => line.length > 70);
+  // Scholarly pages (arXiv) keep the abstract in metadata, outside the page's paragraphs: it leads the passages.
+  const abstract = compact(meta('citation_abstract'));
+  const passages = [...(abstract.length > 70 ? [abstract] : []), ...(root.length ? root : $('body')).find('p, li, td, dd').toArray()
+    .map((node) => compact($(node).text())).filter((line) => line.length > 70)];
   const primary = hint.primary || PRIMARY_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
     || (host === 'github.com' && /\/releases\/tag\//.test(new URL(url).pathname));
   if (!passages.length) return null;
@@ -305,17 +271,14 @@ export async function fileSources(fetched, events, cluster, now) {
   });
 }
 
-export async function ingestSources(db, { searchWindow, now = Date.now(), env = process.env, fetchImpl = fetch, cluster = null } = {}) {
-  // Each task: [name, run, origin]. Feeds and adapters are our own data sources (a hero may come only from them);
-  // search results default to search:<provider>.
+export async function ingestSources(db, { now = Date.now(), cluster = null } = {}) {
+  // Each task: [name, run, origin]: our own feeds and adapters. Search is used only to find support for a chosen
+  // hero (research.mjs gatherSupport); broad daily search brought in mostly noise and was dropped.
   const tasks = [...rssSources(db, now),
     ['Hacker News', () => hackerNewsAlgolia(db, { now }), 'adapter:hacker-news'],
     ['Hugging Face Papers', () => hfDailyPapers(db, { now }), 'adapter:hf-papers'],
     ['Anthropic', () => anthropicNews(db, { now }), 'adapter:anthropic'],
     ...RELEASE_REPOS.map((repo) => [repo, () => releases(repo), 'adapter:github-releases'])];
-  if (searchWindow !== null && searchWindow !== undefined) {
-    tasks.push(...searchTasks(db, searchWindow, { now, env, fetchImpl }));
-  }
   const results = await Promise.allSettled(tasks.map(([, run]) => run()));
   const hints = new Map();
   const failures = new Set();
@@ -324,27 +287,21 @@ export async function ingestSources(db, { searchWindow, now = Date.now(), env = 
       try {
         const url = canonicalUrl(item.url);
         const previous = hints.get(url);
-        // Our own feeds and adapters win over search for the same page; then the primary hint wins.
-        const own = (value) => OWN_ORIGIN.test(value ?? '');
-        if (!previous || (own(origin) && !own(previous.origin)) || (item.primary && own(origin) === own(previous.origin))) {
+        // The primary hint wins for the same page.
+        if (!previous || item.primary) {
           hints.set(url, { ...item, url, origin });
         }
       } catch { /* Ignore malformed or non-public discovery URLs. */ }
     }
   }
-  const originOf = (index) => tasks[index][2] ?? `search:${String(tasks[index][0]).toLowerCase()}`;
+  const originOf = (index) => tasks[index][2];
   results.forEach((result, index) => {
     if (result.status === 'rejected') failures.add(tasks[index][0]);
   });
-  const bingResult = results[tasks.findIndex(([name]) => name === 'bing')];
-  if (bingResult?.status === 'fulfilled' && !bingResult.value.length) failures.add('bing');
   for (let rank = 0; rank < 8; rank++) {
     results.forEach((result, index) => {
       if (result.status === 'fulfilled' && result.value[rank]) add([result.value[rank]], originOf(index));
     });
-  }
-  if (failures.has('bing') || failures.has('you') || hints.size < 4) {
-    try { add(await gdelt(), 'search:gdelt'); } catch { failures.add('GDELT'); }
   }
   const events = db.recentEvents(now);
   const recentlyFetched = db.recentlyFetched([...hints.keys()], now);
