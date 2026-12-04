@@ -70,7 +70,10 @@ or useful comparison, that examples substantiate the explanation, and that prose
 Return only blocking issues, including material paraphrase of a single source or insinuations not supported in context.
 Judge news on what changed, who it affects, and a specific takeaway that follows from the reported facts.
 A clearly labeled hypothetical example can be useful analysis. Require evidence for claimed outcomes and avoid
-penalizing a release report for leaving unsupported performance claims out.`,
+penalizing a release report for leaving unsupported performance claims out.
+If a context is given, judge the draft against it: the central question it must answer, the gaps the sources leave
+(what the article cannot claim) and each source's role. Do not ask for material the sources cannot provide, and do
+not penalize a draft for attributing what only one source reports.`,
     data: article,
   });
   const values = Object.values(result.scores);

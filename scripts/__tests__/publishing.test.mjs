@@ -7,7 +7,7 @@ import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } fr
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { DRAFT_ATTEMPTS, PATCH_ROUNDS, VISUAL_TRIES, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -212,7 +212,7 @@ test('verified inline evidence is required and drafts cannot add hidden HTML', (
   assert.deepEqual(verifyEvidence({ ...copy, claims: unsupported }, sources), [claims[0].claim.replace(/\s+/g, ' ').trim()], 'listed for the fact-check to judge the prose');
 });
 
-test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a prose blocker forces a new draft', async () => {
+test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a blocker that names no paragraph forces a new draft', async () => {
   const calls = [];
   let checked = 0;
   const run = async ({ model, name }) => {
@@ -224,8 +224,9 @@ test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a 
     return goodEditorial;
   };
   const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
+  // The fact-check and the editorial review run together on each draft.
   assert.deepEqual(calls, [
-    [MODELS.opus, 'write_article'], [MODELS.sonnet, 'design_visuals'], [MODELS.sonnet, 'fact_check'],
+    [MODELS.opus, 'write_article'], [MODELS.sonnet, 'design_visuals'], [MODELS.sonnet, 'fact_check'], [MODELS.sonnet, 'editorial_review'],
     [MODELS.opus, 'write_article'], [MODELS.sonnet, 'design_visuals'], [MODELS.sonnet, 'fact_check'], [MODELS.sonnet, 'editorial_review'],
   ]);
   const checkedArticle = parseArticleText(artifact.markdown, artifact.slug);
@@ -296,9 +297,9 @@ test('a blocker only in the boxes or figures re-runs the architect, not the writ
   };
   const attempts = [];
   assert.ok(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, onAttempt: (entry) => attempts.push(entry) }));
-  assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'design_visuals', 'fact_check', 'editorial_review']);
+  assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'editorial_review', 'design_visuals', 'fact_check']);
   // Each attempt is recorded with its draft, visuals and the paid checks' verdicts, for replay.
-  assert.deepEqual(attempts.map(({ attempt, stage, passed }) => [attempt, stage, passed]), [[1, 'fact-check', false], [2, 'passed', true]]);
+  assert.deepEqual(attempts.map(({ attempt, stage, passed }) => [attempt, stage, passed]), [[1, 'fact-check', false], [1, 'passed', true]]);
   assert.equal(attempts[0].draft.title, copy.title);
   assert.equal(attempts[0].visuals.infoboxes.length, visuals.infoboxes.length);
   assert.equal(attempts[0].checks.facts.pass, false);
@@ -433,4 +434,50 @@ test('a draft for a later publish slot is dated for that slot, so the one-a-day 
   const held = await produceDraft(run, brief, { corpus: today, registry: loadRegistry(), now, publishAt: slot });
   assert.ok(held);
   assert.equal(new Date(parseArticleText(held.markdown, 'x.md').data.publishDate).toISOString(), new Date(slot).toISOString());
+});
+
+test('a fact-check blocker that names its paragraph is patched there and rechecked, without a new draft', async () => {
+  const paragraphs = bodyParagraphs(copy.body);
+  const calls = [];
+  const factData = [];
+  let editorialData;
+  const run = async ({ name, data }) => {
+    calls.push(name);
+    if (name === 'write_article') return copy;
+    if (name === 'design_visuals') return visuals;
+    if (name === 'editorial_review') {
+      editorialData = data;
+      return goodEditorial;
+    }
+    if (name === 'patch_draft') {
+      assert.deepEqual(data.fix, [{ problem: 'Paragraph 2 overstates the gain.', parts: [{ paragraph: 2 }] }]);
+      return { fields: [], sections: [], paragraphs: [{ paragraph: 2, text: `${paragraphs[1]} Ai2 reports this.` }, { paragraph: 1, text: 'Not asked for.' }], claims: [] };
+    }
+    assert.equal(name, 'fact_check');
+    factData.push(data);
+    return factData.length === 1
+      ? { pass: false, blockers: [{ issue: 'Paragraph 2 overstates the gain.', target: 'prose', paragraphs: [2] }], grounding: [], answerSupported: true }
+      : passed;
+  };
+  const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
+  assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'editorial_review', 'patch_draft', 'fact_check']);
+  assert.match(artifact.markdown, /Ai2 reports this\./);
+  assert.ok(artifact.markdown.includes(paragraphs[0]), 'paragraphs not asked for are kept');
+  assert.deepEqual(factData[1].previousBlockers, ['Paragraph 2 overstates the gain.']);
+  assert.deepEqual(factData[1].changedParagraphs, [2]);
+  assert.equal(factData[0].previousBlockers, undefined);
+  // The editorial review judges the draft against the question, the gaps and the sources' roles.
+  assert.equal(editorialData.context.centralQuestion, brief.centralQuestion);
+  assert.ok(Array.isArray(editorialData.context.sources));
+});
+
+test('fact-check blockers are patched while located and narrow, and rewritten when they run through the draft', () => {
+  const at = (...paragraphs) => ({ issue: 'x', target: 'prose', paragraphs });
+  assert.equal(factFix({ items: [at(2), at(0)] }, 10).kind, 'patch');
+  assert.equal(factFix({ items: [at(1, 2, 3, 4, 5)] }, 10).kind, 'rewrite', 'half the paragraphs');
+  assert.equal(factFix({ items: [at()] }, 10).kind, 'rewrite', 'a blocker about the whole article');
+  assert.equal(factFix({ items: [at(42)] }, 10).kind, 'rewrite', 'a paragraph that does not exist');
+  assert.equal(factFix({ items: [{ issue: 'box', target: 'visuals', paragraphs: [] }] }, 10).kind, 'visuals');
+  assert.equal(factFix({ items: [] }, 10).kind, 'rewrite');
+  assert.deepEqual(factIssues([at(0, 3)])[0].parts, [{ field: 'title' }, { field: 'kicker' }, { field: 'description' }, { field: 'answer' }, { paragraph: 3 }]);
 });
