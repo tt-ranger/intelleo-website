@@ -6,7 +6,7 @@
  * Numbers and belief-vs-evidence claims must be quoted from a source, like
  * figures and the claim ledger, because readers skim boxes more than prose.
  */
-import { clean, locateQuote, quotedSource, valueInQuote } from './quotes.mjs';
+import { clean, locateQuote, quotedSource, throwAll, valueInQuote } from './quotes.mjs';
 import { EXPERIENCE_KIND } from './experience.mjs';
 import { TEMPLATES } from './templates.mjs';
 
@@ -20,33 +20,34 @@ const MAX_LABEL_WORDS = 8;
 
 const words = (value) => clean(value).split(' ').filter(Boolean).length;
 
-function fail(index, message) {
-  throw new Error(`Info box ${index + 1}: ${message}`);
-}
-
 /**
  * Validates proposed boxes against the template, the sources and the number
  * of H2 sections (placement N puts a box after the opening paragraph of
  * section N; 0 puts it before the first section). Returns frontmatter boxes.
+ * Every problem is reported at once, so one revision can fix them all.
  */
 export function validateInfoboxes(boxes, { template, sources, sections }) {
+  if (!Array.isArray(boxes)) throw new Error('Supply at most four info boxes.');
+  const problems = [];
+  const fail = (index, message) => problems.push(`Info box ${index + 1}: ${message}`);
   const spec = TEMPLATES[template];
-  if (!Array.isArray(boxes) || boxes.length > 4) throw new Error('Supply at most four info boxes.');
+  if (boxes.length > 4) problems.push('Supply at most four info boxes.');
   if (spec) {
     const missing = spec.boxes.required.filter((type) => !boxes.some((box) => box.type === type));
-    if (missing.length) throw new Error(`The ${template} template requires these info boxes: ${missing.join(', ')}.`);
+    if (missing.length) problems.push(`The ${template} template requires these info boxes: ${missing.join(', ')}.`);
   }
   const experience = sources.filter(({ kind }) => kind === EXPERIENCE_KIND);
   if (experience.length && !boxes.some((box) => box.type === 'callout' && box.title === EXPERIENCE_TITLE
     && box.items.some((item) => experience.some(({ id }) => id === item.sourceId) && quotedSource(item, sources)))) {
-    throw new Error(`Add a callout titled "${EXPERIENCE_TITLE}" quoting the Intelleo experience source.`);
+    problems.push(`Add a callout titled "${EXPERIENCE_TITLE}" quoting the Intelleo experience source.`);
   }
-  if (new Set(boxes.map(({ type }) => type)).size !== boxes.length) throw new Error('Use each info box type at most once.');
+  if (new Set(boxes.map(({ type }) => type)).size !== boxes.length) problems.push('Use each info box type at most once.');
 
-  // Quote problems are collected across every box, so one rewrite can fix them all.
-  const problems = [];
   const validated = boxes.map((box, index) => {
-    if (!INFOBOX_TYPES.includes(box.type)) fail(index, `type must be one of ${INFOBOX_TYPES.join(', ')}.`);
+    if (!INFOBOX_TYPES.includes(box.type)) {
+      fail(index, `type must be one of ${INFOBOX_TYPES.join(', ')}.`);
+      return null;
+    }
     if (!Number.isInteger(box.placement) || box.placement < 0 || box.placement > sections) {
       fail(index, `placement must be 0 to ${sections}.`);
     }
@@ -56,18 +57,18 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
     const items = box.items.map((item) => {
       const text = clean(item.text);
       const label = clean(item.label);
-      if (words(text) < 2 || words(text) > MAX_WORDS) fail(index, `item text must be 2–${MAX_WORDS} words.`);
+      if (words(text) < 2 || words(text) > MAX_WORDS) fail(index, `item "${text.slice(0, 60)}" must be 2–${MAX_WORDS} words (it has ${words(text)}).`);
       if (words(label) > MAX_LABEL_WORDS || label.length > 80) fail(index, `item labels must be at most ${MAX_LABEL_WORDS} words.`);
       if (['mythPairs', 'verdict'].includes(box.type) && words(label) < 2) fail(index, `${box.type} items need a label.`);
       let source = null;
       if (QUOTED.has(box.type) || item.sourceId >= 0) {
         source = locateQuote(item, sources);
-        if (!source) problems.push(`Info box ${index + 1}, item "${text}": ${unquotedReason(item, sources)}`);
+        if (!source) fail(index, `item "${text}": ${unquotedReason(item, sources)}`);
       }
       if (box.type === 'metrics') {
         const value = clean(item.value);
-        if (!value || value.length > 24) fail(index, 'each metric needs a value of at most 24 characters.');
-        if (source && !valueInQuote(value, item.excerpt)) problems.push(`Info box ${index + 1}: the metric "${value}" must appear in its quoted passage.`);
+        if (!value || value.length > 24) fail(index, `each metric needs a value of at most 24 characters ("${value}" has ${value.length}).`);
+        if (source && !valueInQuote(value, item.excerpt)) fail(index, `the metric "${value}" must appear in its quoted passage.`);
       }
       return {
         ...(label && { label }), text,
@@ -77,8 +78,7 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
     });
     return { placement: box.placement, box: { type: box.type, ...(clean(box.title) && { title: clean(box.title) }), items } };
   });
-  if (problems.length === 1) throw new Error(problems[0]);
-  if (problems.length) throw new Error(`Fix all of these: ${problems.map((problem, n) => `(${n + 1}) ${problem}`).join(' ')}`);
+  throwAll(problems);
   return validated;
 }
 

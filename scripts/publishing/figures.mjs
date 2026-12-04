@@ -4,7 +4,7 @@
  * source passage that states them, like the claim ledger.
  */
 import sharp from 'sharp';
-import { clean, numbersIn, quotedSource } from './quotes.mjs';
+import { clean, numbersIn, quotedSource, throwAll } from './quotes.mjs';
 
 export const FIGURE_KINDS = ['flow', 'decision', 'comparison', 'timeline', 'quadrant', 'chart', 'stat'];
 const SOURCED = new Set(['timeline', 'chart', 'stat']);
@@ -51,21 +51,13 @@ function textBlock(text, { x, y, width, size = 20, color = C.text, weight = 'nor
 
 const len = (value, min, max) => clean(value).length >= min && clean(value).length <= max;
 
-function fail(index, message) {
-  throw new Error(`Figure ${index + 1}: ${message}`);
-}
-
-function checkQuote(item, sources, index) {
-  if (!quotedSource(item, sources)) fail(index, 'each sourced value needs a source ID and an exact quote from that source.');
-  return clean(item.excerpt);
-}
 export function validateFigures(figures, sources) {
   if (!Array.isArray(figures) || figures.length < 1 || figures.length > 3) {
     throw new Error('Supply one to three figures.');
   }
-  if (new Set(figures.map(({ kind }) => kind)).size !== figures.length) {
-    throw new Error('Use a different kind for each figure.');
-  }
+  const problems = [];
+  const fail = (index, message) => problems.push(`Figure ${index + 1}: ${message}`);
+  if (new Set(figures.map(({ kind }) => kind)).size !== figures.length) problems.push('Use a different kind for each figure.');
   figures.forEach((figure, index) => {
     const { kind, items = [], columns = [], axes = {} } = figure;
     if (!FIGURE_KINDS.includes(kind)) fail(index, `kind must be one of ${FIGURE_KINDS.join(', ')}.`);
@@ -112,7 +104,11 @@ export function validateFigures(figures, sources) {
     }
     if (SOURCED.has(kind)) {
       for (const item of items) {
-        const quote = checkQuote(item, sources, index);
+        if (!quotedSource(item, sources)) {
+          fail(index, 'each sourced value needs a source ID and an exact quote from that source.');
+          continue;
+        }
+        const quote = clean(item.excerpt);
         if ((kind === 'chart' || kind === 'stat')
             && (!Number.isFinite(item.value) || item.value < 0 || !numbersIn(quote).includes(item.value))) {
           fail(index, 'each value must appear in its quoted passage.');
@@ -120,6 +116,7 @@ export function validateFigures(figures, sources) {
       }
     }
   });
+  throwAll(problems);
 }
 
 const formatValue = (value) => (Number.isInteger(value) ? value.toLocaleString('en-US') : String(value));

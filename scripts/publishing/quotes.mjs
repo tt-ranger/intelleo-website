@@ -40,3 +40,10 @@ export function valueInQuote(value, quote) {
   const quoted = numbersIn(quote);
   return shown.length > 0 && shown.every((number) => quoted.includes(number));
 }
+
+/** Throws every problem found at once ("Fix all of these: …"), so one revision can fix them all. */
+export function throwAll(problems) {
+  const unique = [...new Set(problems)];
+  if (unique.length === 1) throw new Error(unique[0]);
+  if (unique.length) throw new Error(`Fix all of these: ${unique.map((problem, n) => `(${n + 1}) ${problem}`).join(' ')}`);
+}

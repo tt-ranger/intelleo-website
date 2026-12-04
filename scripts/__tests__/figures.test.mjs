@@ -247,3 +247,10 @@ test('model requests can carry an inline image', async () => {
   assert.deepEqual(sent.input[0].content.map(({ type }) => type), ['input_text', 'input_image']);
   await assert.rejects(run({ ...params, images: ['https://example.com/a.png'] }), /inline data URLs/);
 });
+
+test('every figure problem is reported at once', () => {
+  assert.throws(() => validateFigures([{ ...valid.flow, caption: 'Too short', alt: 'x' }], sources), (error) => {
+    assert.match(error.message, /^Fix all of these: \(1\) Figure 1: caption.*\(2\) Figure 1: alt text/);
+    return true;
+  });
+});

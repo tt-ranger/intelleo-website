@@ -4,7 +4,8 @@ import { RUBRIC_VERSION, scoreSources, scoredSources } from './editorial.mjs';
 import { ingestSources, fetchPublisher } from './sources.mjs';
 import { attachExperience, EXPERIENCE_KIND } from './experience.mjs';
 import { clusterStories } from './stories.mjs';
-import { focusSources } from './coherence.mjs';
+import { focusSources, sourceProblems } from './coherence.mjs';
+import { checkSources } from '../link-check.mjs';
 import { compose, gatherSupport, heroCandidates, pickHero, scoredCandidate } from './research.mjs';
 
 // One article a day. A new domain earns trust through depth, not volume, and
@@ -26,11 +27,23 @@ export async function refreshSources(db, run, { now = Date.now(), env = process.
  * Re-fetches a brief's publisher sources so the draft is written against what is live now. A page that cannot be
  * re-fetched (blocked, briefly down, redirected) keeps the copy we stored, which the brief's quotes were checked
  * against; only a lead that no longer resolves drops the brief.
+ * Every source is also link-checked the way the publishing gate will check it. One the gate would fail (a dead link,
+ * a page that no longer matches its title) is dropped before writing; the brief is dropped if that loses its lead or
+ * breaks the source rules. A site that only refuses automated checks is kept, as the gate only warns about it.
  */
-export async function refreshBriefSources(brief, now) {
+export async function refreshBriefSources(brief, now, { fetchPage = fetchPublisher, checkLinks = checkSources, log = () => {} } = {}) {
+  const linked = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
+  const results = await checkLinks(linked.map(({ url, title }) => ({ url, title })));
+  const failing = new Map(results.filter((result) => !result.ok && (result.level ?? 'error') === 'error').map((result) => [result.url, result]));
+  if (failing.size) {
+    log({ stage: 'link check', dropped: [...failing.values()].map(({ url, code, message }) => `${url}: ${code} (${message})`) });
+    const kept = linked.filter(({ url }) => !failing.has(url));
+    if (failing.has(brief.lead.url) || sourceProblems(kept).length) return null;
+    brief = withoutSources(brief, new Set(failing.keys()));
+  }
   const external = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
   const fresh = await Promise.allSettled(external.map((source) =>
-    fetchPublisher({ url: source.url, primary: source.kind === 'primary', date: source.date }, now)));
+    fetchPage({ url: source.url, primary: source.kind === 'primary', date: source.date }, now)));
   const usable = (index) => fresh[index].status === 'fulfilled' && fresh[index].value?.url === external[index].url;
   const leadIndex = external.findIndex(({ id }) => id === brief.lead.id);
   if (leadIndex >= 0 && fresh[leadIndex].status === 'fulfilled' && fresh[leadIndex].value === null) return null;
@@ -49,6 +62,20 @@ export async function refreshBriefSources(brief, now) {
 export function newsEligible(row, now = Date.now()) {
   const published = Date.parse(row?.published_at ?? '');
   return row?.source_type === 'primary' && Number.isFinite(published) && published <= now && now - published <= 72 * 3_600_000;
+}
+
+/** The brief without the given source URLs, and without every reference to them (IDs, dossier, composition). */
+export function withoutSources(brief, urls) {
+  const gone = new Set(brief.sources.filter(({ url }) => urls.has(url)).map(({ id }) => id));
+  return {
+    ...brief,
+    sources: brief.sources.filter(({ id }) => !gone.has(id)),
+    ...(brief.sourceIds && { sourceIds: brief.sourceIds.filter((id) => !gone.has(id)) }),
+    ...(brief.relevance && { relevance: brief.relevance.filter(({ sourceId }) => !gone.has(sourceId)) }),
+    ...(brief.dossier && { dossier: brief.dossier.filter(({ sourceId }) => !gone.has(sourceId)) }),
+    ...(brief.coherence && { coherence: brief.coherence.filter(({ url }) => !urls.has(url)) }),
+    ...(brief.composition && { composition: { ...brief.composition, sources: brief.composition.sources.filter(({ url }) => !urls.has(url)) } }),
+  };
 }
 
 /** What the planner is told about a composed brief: the question to answer, each source's role, and the limits. */
@@ -134,9 +161,9 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       coherence: urls.slice(1).map((url) => ({ id: idOf.get(url), url, publisher: composed.sources.find((source) => source.url === url).publisher, ...(coherenceOf.get(url) ?? { score: 2, reason: "the editor's pick" }) })),
       ...(curated && { origin: 'curated' }),
     };
-    const current = await refreshBriefSources(brief, now);
+    const current = await refreshBriefSources(brief, now, { log: note });
     if (!current) {
-      note({ stage: 'sources changed', title: brief.title });
+      note({ stage: 'sources changed', title: brief.title, reason: 'the lead no longer resolves, or a dead link left too few sources' });
       continue;
     }
     const focused = focusSources(current);
