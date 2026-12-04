@@ -88,9 +88,9 @@ The steps:
    adds info boxes and figures, then it is fact-checked and reviewed together.
    Problems are fixed in place where they can be: lengths and uncited sections
    are patched, faulty box items are dropped in code, boxes and figures are
-   redesigned, and fact-check blockers are patched paragraph by paragraph and
-   rechecked (the recheck confirms the earlier blockers and checks what
-   changed). The prose is rewritten only when its problems run through it (at
+   redesigned, and fact-check blockers and editorial-review issues are patched
+   paragraph by paragraph and rechecked (the recheck confirms the earlier
+   issues and checks what changed). The prose is rewritten only when its problems run through it (at
    most two writes). A draft that passes everything but the fact-check is held
    in the desk ("Held: N fact-check issues") for you to fix or publish anyway;
    it never publishes on its own. Every attempt is stored, and

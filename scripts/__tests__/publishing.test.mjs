@@ -7,7 +7,7 @@ import { canonicalUrl, extractPublisher, groupEvent, parseFeed, searchTasks } fr
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { DRAFT_ATTEMPTS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, draftFix, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -249,7 +249,7 @@ test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a 
   const image = await sharp(Buffer.from(artifact.image, 'base64')).metadata();
   assert.deepEqual([image.format, image.width, image.height], ['webp', 1200, 630]);
   assert.notEqual(redateArtifact(artifact, now + 3600000).digest, artifact.digest);
-  assert.equal((await reviewEditorial(async () => ({ ...goodEditorial, issues: ['Generic filler'] }), copy)).pass, false);
+  assert.equal((await reviewEditorial(async () => ({ ...goodEditorial, issues: [{ issue: 'Generic filler', paragraphs: [] }] }), copy)).pass, false);
 
   const url = `https://www.intelleo.in/blog/${artifact.slug}`;
   const served = new Map([
@@ -506,6 +506,52 @@ test('when the fact-check never passes, the version with the fewest blockers is 
   assert.deepEqual(attempts.at(-1).stage, 'held');
 
   const failing = async ({ name }) => (name === 'write_article' ? copy : name === 'design_visuals' ? visuals
-    : name === 'editorial_review' ? { ...goodEditorial, issues: ['Generic filler.'] } : passed);
+    : name === 'editorial_review' ? { ...goodEditorial, issues: [{ issue: 'Generic filler throughout.', paragraphs: [] }] } : passed);
   assert.equal(await produceDraft(failing, brief, { corpus: [], registry: loadRegistry(), now }), null, 'an editorial failure is not held');
+});
+
+test('an editorial issue that names its paragraph is patched there and re-reviewed, without a new draft', async () => {
+  const paragraphs = bodyParagraphs(copy.body);
+  const calls = [];
+  const reviews = [];
+  const factData = [];
+  const run = async ({ name, data }) => {
+    calls.push(name);
+    if (name === 'write_article') return copy;
+    if (name === 'design_visuals') return visuals;
+    if (name === 'fact_check') {
+      factData.push(data);
+      return passed;
+    }
+    if (name === 'patch_draft') {
+      assert.deepEqual(data.fix, [{ problem: 'Paragraph 3 leaves two cost figures unreconciled.', parts: [{ paragraph: 3 }] }]);
+      return { fields: [], sections: [], paragraphs: [{ paragraph: 3, text: `${paragraphs[2]} The figures measure different things.` }], claims: [] };
+    }
+    assert.equal(name, 'editorial_review');
+    reviews.push(data);
+    return reviews.length === 1
+      ? { ...goodEditorial, issues: [{ issue: 'Paragraph 3 leaves two cost figures unreconciled.', paragraphs: [3] }] }
+      : goodEditorial;
+  };
+  const artifact = await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now });
+  assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'editorial_review', 'patch_draft', 'fact_check', 'editorial_review']);
+  assert.match(artifact.markdown, /The figures measure different things\./);
+  // The reviewer sees numbered paragraphs, and the re-review is told what it found and what changed.
+  assert.deepEqual(reviews[0].paragraphs[0], { n: 1, text: paragraphs[0] });
+  assert.deepEqual([reviews[1].previousIssues, reviews[1].changedParagraphs], [['Paragraph 3 leaves two cost figures unreconciled.'], [3]]);
+  // The patch is fact-checked too, even though the facts passed before it.
+  assert.deepEqual([factData[1].previousBlockers, factData[1].changedParagraphs], [[], [3]]);
+});
+
+test('editorial issues are patched with the fact-check blockers, and rewritten when they concern the whole draft', () => {
+  const failedFacts = { pass: false, items: [{ issue: 'f', target: 'prose', paragraphs: [2] }] };
+  const passedFacts = { pass: true, items: [] };
+  const review = (paragraphs, scores = goodEditorial.scores) => ({ pass: false, scores, items: [{ issue: 'e', paragraphs }] });
+  const fix = draftFix(failedFacts, review([0]), 10);
+  assert.equal(fix.kind, 'patch');
+  assert.deepEqual(fix.prose.map(({ issue }) => issue), ['f', 'e']);
+  assert.equal(draftFix(passedFacts, review([]), 10).kind, 'rewrite', 'an issue about the whole article');
+  assert.equal(draftFix(passedFacts, review([3], { ...goodEditorial.scores, substance: 1 }), 10).kind, 'rewrite', 'a dimension scored below 2');
+  assert.equal(draftFix(passedFacts, { pass: false, scores: { ...goodEditorial.scores, clarity: 2 }, items: [] }, 10).kind, 'rewrite', 'low scores, no issue named');
+  assert.equal(draftFix(failedFacts, { ...goodEditorial, pass: true, items: [] }, 10).kind, 'patch');
 });
