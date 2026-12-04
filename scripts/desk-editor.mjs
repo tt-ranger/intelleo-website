@@ -41,14 +41,16 @@ input.ed-f.kicker{font-family:var(--mono);font-size:13px;letter-spacing:.06em;co
 .ed-add{display:flex;gap:6px;justify-content:center;opacity:0;height:14px;transition:opacity .15s}.ed-add:hover,.ed-block:hover+.ed-add{opacity:1}
 .ed-add button{font:11px var(--mono);background:none;border:1px dashed var(--line);color:var(--muted);border-radius:4px;padding:0 8px;cursor:pointer}
 .ed-add button:hover{color:var(--copper-bright);border-color:var(--copper)}
-.infobox .ed-item{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:start}
+/* Grid and flex items default to their content's width; a long source title would widen the tile past its column. */
+.infobox li,.infobox .ed-item,.infobox .ed-item .fields{min-width:0}
+.infobox .ed-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start}
 .infobox .ed-item .fields{display:flex;flex-direction:column;gap:4px}
 .ed-in{width:100%;font:inherit;font-size:14px;background:rgba(0,0,0,.18);color:inherit;border:1px solid transparent;border-radius:5px;padding:4px 7px}
 .ed-in:focus{outline:none;border-color:var(--copper)}.ed-in.lbl{font-weight:700}.ed-in.val{font:700 18px var(--display);width:140px}
 select.ed-in{font-size:12.5px;color:var(--muted)}
 .infobox .ed-in{background:transparent;border-color:transparent;color:inherit}.infobox .ed-in:hover{border-color:var(--line)}.infobox .ed-in:focus{border-color:var(--copper);background:rgba(224,147,90,.06)}
 .ed-in{resize:none}.infobox input.ib-k,.infobox input.ib-k::placeholder{color:var(--ib-accent);font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase}:root{color-scheme:dark}select.ed-in option{background:var(--panel);color:var(--text)}
-.infobox select.ed-in{width:auto;max-width:100%;font-size:11.5px;opacity:.7;padding:1px 4px}
+.infobox select.ed-in{width:100%;min-width:0;text-overflow:ellipsis;font-size:11.5px;opacity:.7;padding:1px 4px}
 .ed-boxbar{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:12px;color:var(--muted)}
 .ed-fig{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:24px 0}
 .ed-fig .svg svg{width:100%;height:auto;display:block;border-radius:8px}
