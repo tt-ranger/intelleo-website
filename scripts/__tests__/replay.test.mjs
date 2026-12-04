@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { listPublished, loadRegistry } from '../lib/articles.mjs';
-import { applyPatch, bodyParagraphs, checkVisuals, draftContext, preflight, proseIssues, replaceParagraphs, replaceSection } from '../publishing/article.mjs';
+import { applyPatch, bodyParagraphs, checkVisuals, draftContext, preflight, proseIssues, repairClaims, replaceParagraphs, replaceSection } from '../publishing/article.mjs';
 import { EditorialStore } from '../publishing/local-store.mjs';
 import { replayRun } from '../publishing/replay.mjs';
 
@@ -38,6 +38,30 @@ test('a box item with a bad quote is dropped in code when its box keeps enough i
   const visuals = checkVisuals(boxes, structuredClone(golden.draft), golden.brief, golden.brief.template);
   assert.equal(visuals.raw.infoboxes[metrics].items.length, golden.visuals.infoboxes[metrics].items.length);
   assert.match(visuals.repairs[0], /dropped 1 item\(s\): item .* is not in source/);
+});
+
+test('a claim-ledger quote that is not in its source is dropped in code while three claims remain', () => {
+  const draft = structuredClone(golden.draft);
+  draft.claims[0].evidence = [{ ...draft.claims[0].evidence[0], excerpt: 'words joined from two passages that no source has' }];
+  const { draft: repaired, dropped } = repairClaims(draft, golden.brief.sources);
+  assert.equal(repaired.claims.length, golden.draft.claims.length - 1);
+  assert.deepEqual(dropped, [draft.claims[0].claim.replace(/\s+/g, ' ').trim().slice(0, 100)]);
+  assert.deepEqual(preflight(draft, golden.visuals, golden.brief, contextFor(golden)), { prose: [], visuals: [], article: [] });
+  // Too few claims would be left: the ledger is kept as it is, and the check reports the quote.
+  const few = { ...draft, claims: draft.claims.slice(0, 3) };
+  assert.equal(repairClaims(few, golden.brief.sources).draft, few);
+  assert.ok(proseIssues(structuredClone(few), golden.brief, contextFor(golden)).some(({ message }) => /is not in source/.test(message)));
+});
+
+test('a figure that fails its checks is dropped when another figure passes, and reported when none does', () => {
+  const broken = { kind: 'comparison', title: 'Download size', caption: 'A comparison with only one column heading in it.', alt: 'A table of download sizes.',
+    placement: 1, columns: ['Download size'], items: [{ label: 'Model', cells: ['20 GB'] }, { label: 'Other', cells: ['9 GB'] }] };
+  const proposal = { ...structuredClone(golden.visuals), figures: [...structuredClone(golden.visuals.figures), broken] };
+  const visuals = checkVisuals(proposal, structuredClone(golden.draft), golden.brief, golden.brief.template);
+  assert.deepEqual(visuals.figures.map(({ kind }) => kind), golden.visuals.figures.map(({ kind }) => kind));
+  assert.ok(visuals.repairs.some((repair) => /^Dropped figure \d \(comparison\): .*column headings/.test(repair)), visuals.repairs.join('\n'));
+  const only = { ...structuredClone(golden.visuals), figures: [broken] };
+  assert.throws(() => checkVisuals(only, structuredClone(golden.draft), golden.brief, golden.brief.template), /column headings/);
 });
 
 test('replay re-checks stored attempts and reports what changed since', async () => {

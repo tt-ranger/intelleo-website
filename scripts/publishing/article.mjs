@@ -8,7 +8,7 @@ import { MODELS, object, list, text, boolean, integer, number } from './models.m
 import { reviewEditorial } from './editorial.mjs';
 import { hash } from './store.mjs';
 import { EXPERIENCE_KIND } from './experience.mjs';
-import { FIGURE_KINDS, renderFigure, renderTitleCard, validateFigures } from './figures.mjs';
+import { FIGURE_KINDS, renderFigure, renderTitleCard, repairFigures, validateFigures } from './figures.mjs';
 import { TEMPLATES, TEMPLATE_NAMES, availableTemplates, fitTemplate, recentTemplates } from './templates.mjs';
 import { TITLE_STYLES, KICKER_STYLES, chooseKickerStyle, chooseTitleStyle, headerProblems } from './headers.mjs';
 import { EXPERIENCE_TITLE, INFOBOX_TYPES, placeMarkers, repairInfoboxes, sectionCount, validateInfoboxes, withoutUnbackedExperience } from './infoboxes.mjs';
@@ -301,6 +301,22 @@ export function verifyEvidence(draft, sources) {
   if (problems.length) throw new Error(problems.length === 1 ? problems[0] : `Fix all of these: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join(' ')}`);
   if (draft.figures) validateFigures(draft.figures, sources);
   return singleSource;
+}
+
+/**
+ * Drops claim-ledger evidence whose quote is not in its source, and claims left with none, while at least three claims
+ * remain: the ledger then holds only quotes that check, and the prose is still fact-checked against the sources.
+ * Returns `{ draft, dropped }` (the claims that lost evidence); the draft is unchanged when nothing can be dropped.
+ */
+export function repairClaims(draft, sources) {
+  const dropped = [];
+  const claims = (draft.claims ?? []).flatMap((record) => {
+    const evidence = (record.evidence ?? []).filter((entry) => locateQuote(entry, sources));
+    if (evidence.length < (record.evidence ?? []).length || !evidence.length) dropped.push(clean(record.claim ?? '').slice(0, 100));
+    return evidence.length ? [{ ...record, evidence }] : [];
+  });
+  if (!dropped.length || claims.length < 3) return { draft, dropped: [] };
+  return { draft: { ...draft, claims }, dropped };
 }
 
 function slugFor(title, eventId) {
@@ -647,7 +663,8 @@ export function checkVisuals(proposal, prose, brief, template) {
   const unbacked = withoutUnbackedExperience(proposal.infoboxes, brief.sources);
   const { boxes: repaired, repairs } = template
     ? repairInfoboxes(unbacked, { template, sources: brief.sources, sections }) : { boxes: unbacked, repairs: [] };
-  const raw = { ...proposal, infoboxes: repaired };
+  const kept = repairFigures(proposal.figures, brief.sources);
+  const raw = { ...proposal, infoboxes: repaired, figures: kept.figures };
   // Legacy articles (no template) carry figures only.
   const boxes = template ? validateInfoboxes(raw.infoboxes, { template, sources: brief.sources, sections }) : [];
   validateFigures(raw.figures, brief.sources);
@@ -658,7 +675,7 @@ export function checkVisuals(proposal, prose, brief, template) {
     ...boxes.map(({ placement }, index) => ({ marker: `{{box-${index + 1}}}`, placement })),
     ...raw.figures.map(({ placement }, index) => ({ marker: `{{figure-${index + 1}}}`, placement })),
   ]);
-  return { raw, body, infoboxes: boxes.map(({ box }) => box), figures: raw.figures, repairs };
+  return { raw, body, infoboxes: boxes.map(({ box }) => box), figures: raw.figures, repairs: [...repairs, ...kept.repairs] };
 }
 
 /**
@@ -817,7 +834,8 @@ export function articleProblems(prose, visuals, brief, { publishDate, checks, ex
  * fixes them: `prose` (the writer), `visuals` (the architect) and `article` (the site's checks on the result).
  * Visuals are checked only on prose that passes, as in drafting.
  */
-export function preflight(draft, proposal, brief, context) {
+export function preflight(proposed, proposal, brief, context) {
+  const { draft } = repairClaims(proposed, brief.sources);
   const prose = proseProblems(draft, brief, context);
   const result = { prose, visuals: [], article: [] };
   if (prose.length || !proposal) return result;
@@ -884,10 +902,16 @@ export async function produceDraft(run, brief, {
 
   // Code-checks prose, patching problems a patch can fix. Returns the prose, or null with the feedback for a rewrite.
   const settleProse = async (draft, attempt) => {
-    let current = draft;
+    // Evidence quotes that do not check are dropped from the claim ledger first, in code.
+    const quoted = (candidate) => {
+      const { draft: repaired, dropped } = repairClaims(candidate, brief.sources);
+      if (dropped.length) onRepair?.({ stage: 'claim repairs', attempt, dropped });
+      return repaired;
+    };
+    let current = quoted(draft);
     let issues = proseIssues(current, brief, context);
     for (let round = 1; round <= PATCH_ROUNDS && issues.length && issues.every(({ parts }) => parts.length); round++) {
-      current = await patchDraft(run, current, issues, brief, context);
+      current = quoted(await patchDraft(run, current, issues, brief, context));
       onRepair?.({ stage: 'patch', attempt, round, fixed: issues.map(({ message }) => message) });
       issues = proseIssues(current, brief, context);
     }

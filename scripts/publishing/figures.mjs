@@ -51,6 +51,26 @@ function textBlock(text, { x, y, width, size = 20, color = C.text, weight = 'nor
 
 const len = (value, min, max) => clean(value).length >= min && clean(value).length <= max;
 
+/**
+ * Drops proposed figures that fail their own checks while at least one good figure remains, so one broken figure does
+ * not cost a redesign. Returns `{ figures, repairs }`; when no figure passes, the proposal is returned as it is for
+ * `validateFigures` to report.
+ */
+export function repairFigures(figures, sources) {
+  if (!Array.isArray(figures) || figures.length < 2) return { figures, repairs: [] };
+  const repairs = [];
+  const good = figures.filter((figure, index) => {
+    try {
+      validateFigures([figure], sources);
+      return true;
+    } catch (error) {
+      repairs.push(`Dropped figure ${index + 1} (${figure.kind}): ${error.message}`);
+      return false;
+    }
+  });
+  return good.length ? { figures: good, repairs } : { figures, repairs: [] };
+}
+
 export function validateFigures(figures, sources) {
   if (!Array.isArray(figures) || figures.length < 1 || figures.length > 3) {
     throw new Error('Supply one to three figures.');
