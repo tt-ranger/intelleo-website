@@ -213,11 +213,18 @@ const RENDER = {
         const x = 64 + labelWidth + c * colWidth;
         return textBlock(cell, { x: x + colWidth / 2, y: y + row / 2, width: colWidth - 28, size: 16, anchor: 'middle', center: true, maxLines: 2 });
       });
-      return `<rect x="64" y="${y}" width="${WIDTH - 128}" height="${row}" fill="${r % 2 ? C.bg : C.panel}"/>
+      return `<rect x="64" y="${y}" width="${WIDTH - 128}" height="${row}" fill="${r % 2 ? C.bg : C.panel2}" fill-opacity="${r % 2 ? 1 : 0.7}"/>
         ${textBlock(item.label, { x: 84, y: y + row / 2, width: labelWidth - 30, size: 17, weight: 'bold', center: true, maxLines: 2 })}
         ${cells.join('')}`;
     });
-    return frame(title, top + head + items.length * row + 48, header.join('') + rows.join(''));
+    // Rules between rows and between columns, so each cell reads as its own.
+    const body = top + head;
+    const bottom = body + items.length * row;
+    const rules = [
+      ...items.slice(1).map((_item, r) => `<line x1="64" y1="${body + (r + 1) * row}" x2="${WIDTH - 64}" y2="${body + (r + 1) * row}" stroke="${C.line}" stroke-width="1.5"/>`),
+      ...columns.map((_column, c) => `<line x1="${64 + labelWidth + c * colWidth}" y1="${body}" x2="${64 + labelWidth + c * colWidth}" y2="${bottom}" stroke="${C.line}" stroke-width="1.5"/>`),
+    ];
+    return frame(title, bottom + 48, header.join('') + rows.join('') + rules.join(''));
   },
 
   timeline({ title, items }) {
@@ -271,12 +278,18 @@ const RENDER = {
   },
 
   stat({ title, items: [item], units }) {
-    const big = withUnits(item.value, units);
-    const size = big.length > 12 ? 92 : 128;
-    return frame(title, 470, `
-      <text x="64" y="${170 + size}" font-size="${size}" font-weight="bold" fill="${C.copper}">${xml(big)}</text>
-      ${textBlock(item.label, { x: 64, y: 340, width: WIDTH - 128, size: 24, weight: 'bold', maxLines: 2 })}
-      ${textBlock(item.detail, { x: 64, y: 400, width: WIDTH - 128, size: 18, color: C.muted, maxLines: 2 })}`);
+    // The number leads; a word unit ("minutes") is set smaller beside it, a symbol ("%", "×") stays attached.
+    const unit = clean(units);
+    const word = unit && !/^[^a-z0-9]{1,2}$/i.test(unit);
+    const number = word ? formatValue(item.value) : withUnits(item.value, units);
+    const size = number.length > 8 ? 76 : 96;
+    const base = 150 + size;
+    const label = base + 58;
+    return frame(title, label + 130, `
+      <text x="64" y="${base}" font-size="${size}" font-weight="bold" fill="${C.copper}">${xml(number)}${word
+        ? `<tspan dx="${Math.round(size * 0.18)}" font-size="${Math.round(size * 0.42)}">${xml(unit)}</tspan>` : ''}</text>
+      ${textBlock(item.label, { x: 64, y: label, width: WIDTH - 128, size: 24, weight: 'bold', maxLines: 2 })}
+      ${textBlock(item.detail, { x: 64, y: label + 62, width: WIDTH - 128, size: 18, color: C.muted, maxLines: 2 })}`);
   },
 };
 
