@@ -12,7 +12,7 @@ export const WIDTH = 1200;
 
 const C = {
   bg: '#0E1320', panel: '#121828', panel2: '#18203A', line: '#2A3552',
-  text: '#E8ECF4', muted: '#8A93AB', copper: '#E0935A', bright: '#F2B07C',
+  text: '#E8ECF4', muted: '#8A93AB', copper: '#E0935A', bright: '#F2B07C', rule: '#46557E',
 };
 const FONT = 'DejaVu Sans, sans-serif';
 
@@ -221,8 +221,9 @@ const RENDER = {
     const body = top + head;
     const bottom = body + items.length * row;
     const rules = [
-      ...items.slice(1).map((_item, r) => `<line x1="64" y1="${body + (r + 1) * row}" x2="${WIDTH - 64}" y2="${body + (r + 1) * row}" stroke="${C.line}" stroke-width="1.5"/>`),
-      ...columns.map((_column, c) => `<line x1="${64 + labelWidth + c * colWidth}" y1="${body}" x2="${64 + labelWidth + c * colWidth}" y2="${bottom}" stroke="${C.line}" stroke-width="1.5"/>`),
+      ...items.slice(1).map((_item, r) => `<line x1="64" y1="${body + (r + 1) * row}" x2="${WIDTH - 64}" y2="${body + (r + 1) * row}" stroke="${C.rule}" stroke-width="2"/>`),
+      ...columns.map((_column, c) => `<line x1="${64 + labelWidth + c * colWidth}" y1="${body}" x2="${64 + labelWidth + c * colWidth}" y2="${bottom}" stroke="${C.rule}" stroke-width="2"/>`),
+      `<rect x="64" y="${body}" width="${WIDTH - 128}" height="${bottom - body}" fill="none" stroke="${C.rule}" stroke-width="2"/>`,
     ];
     return frame(title, bottom + 48, header.join('') + rows.join('') + rules.join(''));
   },
@@ -282,9 +283,9 @@ const RENDER = {
     const unit = clean(units);
     const word = unit && !/^[^a-z0-9]{1,2}$/i.test(unit);
     const number = word ? formatValue(item.value) : withUnits(item.value, units);
-    const size = number.length > 8 ? 76 : 96;
+    const size = number.length > 8 ? 60 : 72;
     const base = 150 + size;
-    const label = base + 58;
+    const label = base + 52;
     return frame(title, label + 130, `
       <text x="64" y="${base}" font-size="${size}" font-weight="bold" fill="${C.copper}">${xml(number)}${word
         ? `<tspan dx="${Math.round(size * 0.18)}" font-size="${Math.round(size * 0.42)}">${xml(unit)}</tspan>` : ''}</text>
