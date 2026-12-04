@@ -167,3 +167,26 @@ test('news is offered only for a primary hero published in the last 72 hours', a
   assert.equal(newsEligible({ source_type: 'primary', published_at: hours(80) }, now), false);
   assert.equal(newsEligible({ source_type: 'primary', published_at: null }, now), false);
 });
+
+test('before writing, a source the gate would fail is dropped, and a brief that then breaks the source rules is skipped', async () => {
+  const { refreshBriefSources, withoutSources } = await import('../publishing/pipeline.mjs');
+  const source = (id, kind, publisher) => ({ id, url: `https://${publisher}.example/${id}`, title: `MolmoWeb 2 ${id}`, publisher, kind, date: '2026-12-02T00:00:00Z', excerpts: [`Source ${id} text.`] });
+  const sources = [source(0, 'primary', 'ai2'), source(1, 'independent', 'unite'), source(2, 'independent', 'decoder'), source(3, 'independent', 'mtp')];
+  const brief = {
+    format: 'analysis', subject: 'none', cluster: 'ai', lead: sources[0], sources, sourceIds: [0, 1, 2, 3],
+    relevance: [{ sourceId: 3, quote: 'x' }], dossier: [{ label: 'a', value: '1', sourceId: 3, excerpt: 'x' }],
+    composition: { sources: sources.map(({ url, publisher }) => ({ url, publisher })), gaps: [] },
+  };
+  const fetchPage = async () => { throw new Error('offline'); };
+  const checkLinks = (dead, blocked = []) => async (links) => links.map(({ url }) => (dead.includes(url)
+    ? { url, ok: false, code: 'dead-citation', message: 'HTTP 404' }
+    : blocked.includes(url) ? { url, ok: false, level: 'warn', code: 'citation-blocked', message: 'HTTP 403' } : { url, ok: true }));
+  const logged = [];
+  const current = await refreshBriefSources(brief, now, { fetchPage, checkLinks: checkLinks([sources[3].url], [sources[1].url]), log: (entry) => logged.push(entry) });
+  assert.deepEqual(current.sources.filter(({ kind }) => kind !== 'intelleo').map(({ id }) => id), [0, 1, 2], 'the dead link is dropped; the blocked site is kept');
+  assert.deepEqual([current.sourceIds, current.relevance, current.dossier, current.composition.sources.length], [[0, 1, 2], [], [], 3]);
+  assert.match(logged[0].dropped[0], /mtp\.example\/3: dead-citation/);
+  assert.equal(await refreshBriefSources(brief, now, { fetchPage, checkLinks: checkLinks([sources[0].url]) }), null, 'a dead lead drops the brief');
+  assert.equal(await refreshBriefSources(brief, now, { fetchPage, checkLinks: checkLinks([sources[1].url, sources[2].url]) }), null, 'too few sources left');
+  assert.equal(withoutSources(brief, new Set()).sources.length, 4);
+});
