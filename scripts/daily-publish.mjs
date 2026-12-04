@@ -29,6 +29,7 @@ import { illustrationClient } from './publishing/illustration.mjs';
 import { mascotClient } from './publishing/mascot.mjs';
 import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
 import { redateArtifact } from './publishing/article.mjs';
+import { replayRun } from './publishing/replay.mjs';
 import { findCorrection } from './publishing/corrections.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
 import { setFrontmatter } from './publishing/review.mjs';
@@ -145,12 +146,13 @@ export class DailyPublisher {
     const curated = brief && { leadUrl: brief.lead_url, sourceUrls: brief.source_urls, notes: brief.notes, format: brief.format };
     this.prepareCheckout();
     try {
-      outcome.article = await this.attempt('article', async () => {
+      outcome.article = await this.attempt('article', async (runId) => {
         // The editor already chose from the pool; refreshing it would only cost time.
         if (!curated) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
         return this.pipeline.draftArticle(this.store, this.run, {
           now: this.now, publishAt: slot.publishAt, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
           stage: (artifact) => this.stage(artifact),
+          record: (entry) => this.store.saveAttempt(runId, entry),
         });
       }, { day: outcome.day, finish: (id, _kind, artifact) => this.hold(id, artifact, slot.publishAt) });
     } catch (error) {
@@ -314,7 +316,7 @@ export class DailyPublisher {
     const id = this.store.startRun(day, kind, this.now);
     let artifact;
     try {
-      artifact = await produce();
+      artifact = await produce(id);
     } catch (error) {
       this.discardChanges();
       if (error instanceof BudgetExhausted) {
@@ -526,8 +528,33 @@ export class DailyPublisher {
   }
 }
 
+/** `replay <run-id> [--attempt n] [--fact-check]`: re-checks a run's stored attempts; free unless --fact-check. */
+async function replay(args) {
+  const runId = Number(args.shift());
+  const attemptAt = args.indexOf('--attempt');
+  const attempt = attemptAt >= 0 ? Number(args.splice(attemptAt, 2)[1]) : null;
+  const factCheck = args.includes('--fact-check');
+  const unknown = args.filter((arg) => arg !== '--fact-check');
+  if (!Number.isInteger(runId) || (attemptAt >= 0 && !Number.isInteger(attempt)) || unknown.length) {
+    throw new Error('Usage: publish:daily replay <run-id> [--attempt <n>] [--fact-check]');
+  }
+  // The paid check spends the budget, so it takes the run lock like any other paid work.
+  const release = factCheck ? acquireLock(join(editorialHome(), 'run.lock')) : () => {};
+  const store = openStore();
+  try {
+    const results = await replayRun(store, runId, {
+      attempt, factCheck, run: factCheck ? modelClient(store) : null, corpus: listPublished(), registry: loadRegistry(),
+    });
+    for (const result of results) console.log(JSON.stringify(result));
+  } finally {
+    store.close();
+    release();
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === 'replay') return replay(args.slice(1));
   const command = ['draft', 'publish', 'preview', 'apply'].includes(args[0]) ? args.shift() : 'once';
   const id = ['preview', 'apply'].includes(command) ? Number(args.shift()) : null;
   if (['preview', 'apply'].includes(command) && !Number.isInteger(id)) throw new Error(`Usage: publish:daily ${command} <run-id>`);

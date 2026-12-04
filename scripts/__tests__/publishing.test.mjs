@@ -106,7 +106,7 @@ test('the LiteLLM client spends through its reservation and rejects a substitute
   });
   const params = { model: MODELS.luna, name: 'test', schema: object({ ready: boolean }), instructions: 'Respond.', data: null, maxOutput: 512 };
   assert.deepEqual(await fixture(MODELS.luna)(params), { ready: true });
-  assert.deepEqual(settlements[0], ['reservation', 170, 'gateway-request']);
+  assert.deepEqual(settlements[0], ['reservation', 170, 'gateway-request', { name: 'test', inputTokens: 500, outputTokens: 200 }]);
   await assert.rejects(fixture('gpt-6.2-sol')(params), /unexpected model/);
   const capped = modelClient(null, { env, reserve: async () => null, fetchImpl: async () => assert.fail('network call without budget') });
   await assert.rejects(capped(params), BudgetExhausted);
@@ -130,7 +130,7 @@ test('Claude calls stream structured output, reserve the budget, settle from usa
   });
   const params = { model: MODELS.sonnet, name: 'check', schema: object({ ready: boolean }), instructions: 'Respond.', data: { a: 1 }, maxOutput: 512, effort: 'high' };
   assert.deepEqual(await run(params), { ready: true });
-  assert.deepEqual(settlements[0], ['r', 1000 * 2 + 200 * 10, 'msg_1']);
+  assert.deepEqual(settlements[0], ['r', 1000 * 2 + 200 * 10, 'msg_1', { name: 'check', inputTokens: 1000, outputTokens: 200 }]);
   assert.equal(sent[0].model, MODELS.sonnet);
   assert.equal(sent[0].system, 'Respond.');
   assert.deepEqual(sent[0].output_config, { effort: 'high', format: { type: 'json_schema', schema: params.schema } });
@@ -294,8 +294,15 @@ test('a blocker only in the boxes or figures re-runs the architect, not the writ
     if (name === 'fact_check') return ++checked === 1 ? blocked('The tldr overstates the guide.', 'visuals') : passed;
     return goodEditorial;
   };
-  assert.ok(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }));
+  const attempts = [];
+  assert.ok(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, onAttempt: (entry) => attempts.push(entry) }));
   assert.deepEqual(calls, ['write_article', 'design_visuals', 'fact_check', 'design_visuals', 'fact_check', 'editorial_review']);
+  // Each attempt is recorded with its draft, visuals and the paid checks' verdicts, for replay.
+  assert.deepEqual(attempts.map(({ attempt, stage, passed }) => [attempt, stage, passed]), [[1, 'fact-check', false], [2, 'passed', true]]);
+  assert.equal(attempts[0].draft.title, copy.title);
+  assert.equal(attempts[0].visuals.infoboxes.length, visuals.infoboxes.length);
+  assert.equal(attempts[0].checks.facts.pass, false);
+  assert.ok(attempts[1].checks.editorial.pass);
 });
 
 test('invalid boxes go back to the architect with the reason, and four failed rounds give no article', async () => {
@@ -308,8 +315,10 @@ test('invalid boxes go back to the architect with the reason, and four failed ro
     }
     assert.fail(`No ${name} call is expected for invalid boxes.`);
   };
-  assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now }), null);
+  const attempts = [];
+  assert.equal(await produceDraft(run, brief, { corpus: [], registry: loadRegistry(), now, onAttempt: (entry) => attempts.push(entry) }), null);
   assert.equal(feedback.length, DRAFT_ATTEMPTS);
+  assert.deepEqual(attempts[0].visuals.infoboxes, [], 'the rejected proposal is recorded');
   assert.match(feedback[1][0], /requires these info boxes: tldr/);
 });
 

@@ -560,8 +560,7 @@ async function chooseHero(draft, brief, slug, { existing, illustrate, drawMascot
 
 /** Asks the architect for boxes and figures on frozen prose, validates them and returns them with markers placed. */
 async function designVisuals(run, prose, brief, template, { feedback, prior, existing }) {
-  const sections = sectionCount(prose.body);
-  const visuals = await run({
+  const raw = await run({
     model: MODELS.sonnet, name: 'design_visuals', schema: visualsSchema, maxOutput: 5000, effort: 'medium',
     instructions: architect(brief.sources.some(({ kind }) => kind === EXPERIENCE_KIND)),
     data: {
@@ -571,53 +570,149 @@ async function designVisuals(run, prose, brief, template, { feedback, prior, exi
       existingBoxes: existing?.data.infoboxes,
     },
   });
-  visuals.infoboxes = withoutUnbackedExperience(visuals.infoboxes, brief.sources);
+  try {
+    return checkVisuals(raw, prose, brief, template);
+  } catch (error) {
+    // The proposal travels with the error, so a failed attempt can be recorded and replayed.
+    throw Object.assign(error, { visuals: raw });
+  }
+}
+
+/**
+ * Validates the architect's boxes and figures against the prose and sources and places their markers. Clears an
+ * unbacked "From Intelleo's work" title first. Returns `{ raw, body, infoboxes, figures }`; throws on a problem.
+ */
+export function checkVisuals(proposal, prose, brief, template) {
+  const raw = { ...proposal, infoboxes: withoutUnbackedExperience(proposal.infoboxes, brief.sources) };
+  const sections = sectionCount(prose.body);
   // Legacy articles (no template) carry figures only.
-  const boxes = template ? validateInfoboxes(visuals.infoboxes, { template, sources: brief.sources, sections }) : [];
-  validateFigures(visuals.figures, brief.sources);
-  if (visuals.figures.some(({ placement }) => !Number.isInteger(placement) || placement < 1 || placement > sections)) {
+  const boxes = template ? validateInfoboxes(raw.infoboxes, { template, sources: brief.sources, sections }) : [];
+  validateFigures(raw.figures, brief.sources);
+  if (raw.figures.some(({ placement }) => !Number.isInteger(placement) || placement < 1 || placement > sections)) {
     throw new Error(`Place every figure in a section from 1 to ${sections}.`);
   }
   const body = placeMarkers(prose.body, [
     ...boxes.map(({ placement }, index) => ({ marker: `{{box-${index + 1}}}`, placement })),
-    ...visuals.figures.map(({ placement }, index) => ({ marker: `{{figure-${index + 1}}}`, placement })),
+    ...raw.figures.map(({ placement }, index) => ({ marker: `{{figure-${index + 1}}}`, placement })),
   ]);
-  return { raw: visuals, body, infoboxes: boxes.map(({ box }) => box), figures: visuals.figures };
+  return { raw, body, infoboxes: boxes.map(({ box }) => box), figures: raw.figures };
+}
+
+/**
+ * What writing and checking a brief depend on besides the draft: the template, the internal links allowed, the
+ * header styles, the publish date and the context the site's own checks run in. Shared with `replay`.
+ */
+export function draftContext(brief, { corpus, registry, now = Date.now(), existing, correction, publishAt = now }) {
+  const nearby = [...corpus].filter((post) => post.slug !== existing?.slug)
+    .sort((a, b) => Number(b.data.cluster === brief.cluster) - Number(a.data.cluster === brief.cluster)).slice(0, 12);
+  const template = brief.template ?? existing?.data.template;
+  const spec = template ? TEMPLATES[template] : null;
+  const checks = articleContext(corpus.filter((entry) => entry.slug !== existing?.slug), registry, now);
+  if (correction) checks.asOf = new Date(existing.data.publishDate).valueOf();
+  return {
+    allowedInternal: [`/topics/${brief.cluster}`, ...nearby.map(({ slug }) => `/blog/${slug}`)],
+    template, spec,
+    words: spec?.words ?? (brief.format === 'news' ? [550, 900] : [1250, 1550]),
+    header: {
+      titleStyle: brief.titleStyle && { name: brief.titleStyle, guide: TITLE_STYLES[brief.titleStyle] },
+      kickerStyle: brief.kickerStyle && { name: brief.kickerStyle, guide: KICKER_STYLES[brief.kickerStyle] },
+    },
+    // A draft held for review is dated for its publish slot, so the one-a-day rule counts it on the right day.
+    publishDate: new Date(publishAt).toISOString(),
+    checks, existing, correction,
+  };
+}
+
+/**
+ * The writer's draft checked in code, every problem at once: markers, header and field lengths, the evidence ledger,
+ * section citations and links. Cleans the title, description and answer, and records the claims that rest on a
+ * single publisher on the draft (`singleSource`) for the fact-check.
+ */
+export function proseProblems(draft, brief, { template, publishDate, allowedInternal }) {
+  const problems = [];
+  if (/\{\{/.test(draft.body)) problems.push('Remove {{…}} markers; boxes and figures are placed by another step.');
+  for (const field of ['title', 'description', 'answer']) draft[field] = clean(draft[field] ?? '');
+  problems.push(...(template ? headerProblems(draft.title, draft.kicker) : []), ...fieldProblems(draft));
+  try {
+    draft.singleSource = verifyEvidence(draft, brief.sources);
+  } catch (error) {
+    problems.push(error.message);
+  }
+  problems.push(...checkSectionCitations({ data: { automated: true, publishDate }, body: draft.body }).map(({ message }) => message));
+  try {
+    validateMarkdown(draft.body, brief.sources, allowedInternal);
+  } catch (error) {
+    problems.push(error.message);
+  }
+  return problems;
+}
+
+/** The site's own checks (the gate's pure checks) on the formatted article. Returns `{ artifact, problems }`. */
+export function articleProblems(prose, visuals, brief, { publishDate, checks, existing, correction }) {
+  const combined = { ...prose, body: visuals.body, infoboxes: visuals.infoboxes, figures: visuals.figures };
+  const artifact = formatArticle(combined, brief, publishDate, { existing, correction, hero: titleCardHero(combined) });
+  const article = parseArticleText(artifact.markdown, `${artifact.slug}.md`);
+  const problems = runPureChecks(article, checks).filter((issue) => issue.level === 'error').map(({ message }) => message);
+  return { artifact, combined, problems };
+}
+
+/**
+ * Every check that costs nothing, on a draft and (optionally) the architect's proposal, as lists grouped by what
+ * fixes them: `prose` (the writer), `visuals` (the architect) and `article` (the site's checks on the result).
+ * Visuals are checked only on prose that passes, as in drafting.
+ */
+export function preflight(draft, proposal, brief, context) {
+  const prose = proseProblems(draft, brief, context);
+  const result = { prose, visuals: [], article: [] };
+  if (prose.length || !proposal) return result;
+  let visuals;
+  try {
+    visuals = checkVisuals(proposal, draft, brief, context.template);
+  } catch (error) {
+    result.visuals.push(error.message);
+    return result;
+  }
+  try {
+    result.article = articleProblems(draft, visuals, brief, context).problems;
+  } catch (error) {
+    result.article.push(error.message);
+  }
+  return result;
 }
 
 export const DRAFT_ATTEMPTS = 4;
 
 /**
- * Writes, illustrates with boxes and figures, and checks an article in at
- * most three rounds. Prose problems go back to the writer (and the boxes are
- * redesigned on the new prose); problems only in boxes or figures go back to
- * the architect, leaving the approved prose untouched.
+ * Writes, illustrates with boxes and figures, and checks an article in at most `DRAFT_ATTEMPTS` rounds. Prose
+ * problems go back to the writer (and the boxes are redesigned on the new prose); problems only in boxes or figures
+ * go back to the architect, leaving the approved prose untouched. `onAttempt` receives each attempt's outcome (the
+ * stage it ended at, the feedback, the draft, the visuals and the paid checks' verdicts) for the run's record.
  */
 export async function produceDraft(run, brief, {
-  corpus, registry, now = Date.now(), existing, correction, onRejection, illustrate, drawMascot, mascotEvery, publishAt = now,
+  corpus, registry, now = Date.now(), existing, correction, onRejection, onAttempt, illustrate, drawMascot, mascotEvery, publishAt = now,
 } = {}) {
-  const nearby = [...corpus].filter((post) => post.slug !== existing?.slug)
-    .sort((a, b) => Number(b.data.cluster === brief.cluster) - Number(a.data.cluster === brief.cluster)).slice(0, 12);
-  const allowedInternal = [`/topics/${brief.cluster}`, ...nearby.map(({ slug }) => `/blog/${slug}`)];
-  const template = brief.template ?? existing?.data.template;
-  const spec = template ? TEMPLATES[template] : null;
-  const words = spec?.words ?? (brief.format === 'news' ? [550, 900] : [1250, 1550]);
-  const header = {
-    titleStyle: brief.titleStyle && { name: brief.titleStyle, guide: TITLE_STYLES[brief.titleStyle] },
-    kickerStyle: brief.kickerStyle && { name: brief.kickerStyle, guide: KICKER_STYLES[brief.kickerStyle] },
-  };
-  // A draft held for review is dated for its publish slot, so the one-a-day rule counts it on the right day.
-  const publishDate = new Date(publishAt).toISOString();
+  const context = draftContext(brief, { corpus, registry, now, existing, correction, publishAt });
+  const { allowedInternal, template, spec, words, header, publishDate } = context;
   let prose = null;
   let visuals = null;
   let proseFeedback = [];
   let visualFeedback = [];
   let priorDraft;
   let priorVisuals;
-  const reject = (stage, attempt, feedback, extra = {}) => onRejection?.({ stage, attempt, feedback, ...extra });
+  let started = Date.now();
+  let latest = {};
+  const record = (stage, attempt, passed, feedback, checks = null) => onAttempt?.({
+    attempt, stage, passed, feedback, draft: latest.draft ?? null, visuals: latest.visuals ?? null, checks,
+    context: { publishAt: publishDate, now, existing: existing?.slug ?? null }, startedAt: started,
+  });
+  const reject = (stage, attempt, feedback, extra = {}) => {
+    onRejection?.({ stage, attempt, feedback, ...extra });
+    record(stage, attempt, false, feedback, extra.checks ?? null);
+  };
 
   // Four attempts: the last one usually only has to fix what the fact-check found.
   for (let attempt = 1; attempt <= DRAFT_ATTEMPTS; attempt++) {
+    started = Date.now();
     if (!prose) {
       const draft = await run({
         model: MODELS.opus, name: 'write_article', schema: draftSchema, maxOutput: 12000, effort: 'medium',
@@ -631,46 +726,37 @@ export async function produceDraft(run, brief, {
         },
       });
       priorDraft = { ...draft, tags: [] };
-      try {
-        if (/\{\{/.test(draft.body)) throw new Error('Remove {{…}} markers; boxes and figures are placed by another step.');
-        // Header, evidence and section-citation problems are reported together, so one rewrite can fix them all.
-        for (const field of ['title', 'description', 'answer']) draft[field] = clean(draft[field]);
-        const problems = [...(template ? headerProblems(draft.title, draft.kicker) : []), ...fieldProblems(draft)];
-        try {
-          draft.singleSource = verifyEvidence(draft, brief.sources);
-        } catch (error) {
-          problems.push(error.message);
-        }
-        problems.push(...checkSectionCitations({ data: { automated: true, publishDate }, body: draft.body }).map(({ message }) => message));
-        if (problems.length) throw new Error(problems.join(' '));
-        validateMarkdown(draft.body, brief.sources, allowedInternal);
-        prose = draft;
-        visuals = null;
-      } catch (error) {
-        proseFeedback = [error.message];
+      latest = { draft };
+      // Header, evidence, section-citation and link problems are reported together, so one rewrite can fix them all.
+      const problems = proseProblems(draft, brief, context);
+      if (problems.length) {
+        proseFeedback = [problems.join(' ')];
         reject('draft checks', attempt, proseFeedback);
         continue;
       }
+      prose = draft;
+      visuals = null;
     }
+    latest = { ...latest, draft: prose };
     if (!visuals) {
       try {
         visuals = await designVisuals(run, prose, brief, template, { feedback: visualFeedback, prior: priorVisuals, existing });
         priorVisuals = visuals.raw;
+        latest.visuals = visuals.raw;
       } catch (error) {
         visualFeedback = [error.message];
+        latest.visuals = error.visuals ?? null;
         reject('visual checks', attempt, visualFeedback);
         continue;
       }
     }
-    const combined = { ...prose, body: visuals.body, infoboxes: visuals.infoboxes, figures: visuals.figures };
+    latest.visuals = visuals.raw;
     let artifact;
+    let combined;
     try {
-      artifact = formatArticle(combined, brief, publishDate, { existing, correction, hero: titleCardHero(combined) });
-      const article = parseArticleText(artifact.markdown, `${artifact.slug}.md`);
-      const context = articleContext(corpus.filter((entry) => entry.slug !== existing?.slug), registry, now);
-      if (correction) context.asOf = new Date(existing.data.publishDate).valueOf();
-      const errors = runPureChecks(article, context).filter((issue) => issue.level === 'error');
-      if (errors.length) throw new Error(errors.map(({ message }) => message).join(' '));
+      const checked = articleProblems(prose, visuals, brief, context);
+      if (checked.problems.length) throw new Error(checked.problems.join(' '));
+      ({ artifact, combined } = checked);
       artifact.figures = await Promise.all(visuals.figures.map(async (figure, index) => ({
         src: figureSrc(artifact.slug, index + 1), image: (await renderFigure(figure)).toString('base64'),
       })));
@@ -691,19 +777,20 @@ export async function produceDraft(run, brief, {
         visualFeedback = feedback;
         visuals = null;
       }
-      reject('fact-check', attempt, feedback, { target: prose ? 'visuals' : 'prose' });
+      reject('fact-check', attempt, feedback, { target: prose ? 'visuals' : 'prose', checks: { facts } });
       continue;
     }
     const editorial = await reviewEditorial(run, { ...prose, claims: undefined, illustration: undefined, format: brief.format });
     if (!editorial.pass) {
       proseFeedback = editorial.issues.length ? editorial.issues : ['Improve the lowest-scored editorial dimensions.'];
       prose = null;
-      reject('editorial review', attempt, proseFeedback, { scores: editorial.scores });
+      reject('editorial review', attempt, proseFeedback, { scores: editorial.scores, checks: { facts, editorial } });
       continue;
     }
     const hero = await chooseHero(combined, brief, artifact.slug, { existing, illustrate, drawMascot, corpus, now, mascotEvery });
     const final = { ...formatArticle(combined, brief, publishDate, { existing, correction, hero: hero.meta, mascot: hero.mascot }), figures: artifact.figures };
     final.image = hero.image.toString('base64');
+    record('passed', attempt, true, [], { facts, editorial });
     return {
       ...final, eventId: brief.eventId, cluster: brief.cluster, format: brief.format,
       ...(correction && { correction }),

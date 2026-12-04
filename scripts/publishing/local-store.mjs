@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { editorialDay } from '../lib/articles.mjs';
@@ -43,6 +43,12 @@ create table if not exists feed_cache (
   url text primary key, etag text, last_modified text, body text not null, fetched_at text not null);
 create table if not exists edit_autosaves (
   key text primary key, base_hash text not null, state text not null, hero text, saved_at text not null);
+create table if not exists attempt_briefs (hash text primary key, brief text not null, saved_at text not null);
+create table if not exists attempts (
+  id integer primary key autoincrement, run_id integer not null, brief_hash text not null, attempt integer not null,
+  stage text not null, passed integer not null, feedback text not null, draft text, visuals text, checks text,
+  context text not null, started_at text not null, finished_at text not null);
+create index if not exists attempts_run_idx on attempts(run_id, id);
 `;
 
 const sourceRow = (row) => row && {
@@ -61,8 +67,10 @@ const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', 
 // story or only mentions it (round-ups, release lists).
 // origin: where intake found a source (feed:<publisher>, adapter:<name>, search:<provider>, research, editor); only
 // feed and adapter items can be a day's hero (research.mjs). signals: popularity the source reports (HN points, HF upvotes).
+// model_calls: the call's name and token counts, so retries and reservations can be sized from real usage.
 const EXTRA_COLUMNS = {
   events: { summary: 'text' },
+  model_calls: { name: 'text', input_tokens: 'integer', output_tokens: 'integer' },
   sources: { role: "text not null default 'coverage'", passages: 'text', origin: 'text', signals: 'text' },
 };
 // Our own data sources: the only places a hero may come from.
@@ -138,12 +146,13 @@ export class EditorialStore {
     });
   }
 
-  settleModel(id, micros, providerId) {
+  settleModel(id, micros, providerId, { name = null, inputTokens = null, outputTokens = null } = {}) {
     if (!Number.isSafeInteger(micros) || micros < 0) throw new Error('Invalid reported model spend.');
     this.transaction(() => {
       const call = this.db.prepare('select * from model_calls where id = ? and charged_micros is null').get(id);
       if (!call) return;
-      this.db.prepare('update model_calls set charged_micros = ?, provider_id = ? where id = ?').run(micros, providerId, id);
+      this.db.prepare('update model_calls set charged_micros = ?, provider_id = ?, name = ?, input_tokens = ?, output_tokens = ? where id = ?')
+        .run(micros, providerId, name, inputTokens, outputTokens, id);
       this.db.prepare('update budgets set model_micros = model_micros + ? where editorial_day = ?')
         .run(micros - call.reserved_micros, call.editorial_day);
     });
@@ -280,7 +289,40 @@ export class EditorialStore {
       this.db.prepare('delete from events where first_seen < ? and not exists (select 1 from sources s where s.event_id = events.id)')
         .run(ago(90, now));
       this.db.prepare("delete from model_calls where started_at < ?").run(ago(90, now));
+      this.db.prepare('delete from attempts where finished_at < ?').run(ago(90, now));
+      this.db.prepare('delete from attempt_briefs where not exists (select 1 from attempts a where a.brief_hash = attempt_briefs.hash)').run();
     });
+  }
+
+  // Attempts -------------------------------------------------------------
+
+  /**
+   * One drafting attempt of a run: the stage it reached, whether it passed, the feedback, the draft and visuals it
+   * produced, the paid checks' verdicts and the context needed to re-check it later (`replay`). Briefs are stored once.
+   */
+  saveAttempt(runId, { brief, attempt, stage, passed, feedback = [], draft = null, visuals = null, checks = null, context = {}, startedAt, finishedAt = Date.now() }) {
+    const briefText = JSON.stringify(brief);
+    const briefHash = createHash('sha256').update(briefText).digest('hex');
+    this.transaction(() => {
+      this.db.prepare('insert or ignore into attempt_briefs (hash, brief, saved_at) values (?, ?, ?)').run(briefHash, briefText, iso(finishedAt));
+      this.db.prepare(`insert into attempts (run_id, brief_hash, attempt, stage, passed, feedback, draft, visuals, checks, context, started_at, finished_at)
+        values (?,?,?,?,?,?,?,?,?,?,?,?)`).run(runId, briefHash, attempt, stage, passed ? 1 : 0, JSON.stringify(feedback),
+        draft && JSON.stringify(draft), visuals && JSON.stringify(visuals), checks && JSON.stringify(checks), JSON.stringify(context),
+        iso(startedAt ?? finishedAt), iso(finishedAt));
+    });
+  }
+
+  /** A run's attempts in order, with their briefs and what the model calls made during each cost. */
+  attemptsFor(runId) {
+    return this.db.prepare(`select a.*, b.brief,
+        (select coalesce(sum(coalesce(m.charged_micros, m.reserved_micros)), 0) from model_calls m
+          where m.started_at >= a.started_at and m.started_at <= a.finished_at) as cost_micros
+      from attempts a join attempt_briefs b on b.hash = a.brief_hash where a.run_id = ? order by a.id`).all(runId)
+      .map((row) => ({
+        ...row, passed: Boolean(row.passed), brief: JSON.parse(row.brief), feedback: JSON.parse(row.feedback),
+        draft: row.draft ? JSON.parse(row.draft) : null, visuals: row.visuals ? JSON.parse(row.visuals) : null,
+        checks: row.checks ? JSON.parse(row.checks) : null, context: JSON.parse(row.context),
+      }));
   }
 
   // Runs -----------------------------------------------------------------
