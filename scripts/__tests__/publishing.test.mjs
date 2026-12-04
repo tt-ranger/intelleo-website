@@ -71,6 +71,9 @@ test('publisher extraction uses primary metadata and discards tracking and restr
   assert.equal(source.excerpts.length, 1);
   assert.equal(extractPublisher(markup.replace('</head>', '<meta name="robots" content="noai"></head>'), 'https://openai.com/x', {}, now), null);
   assert.equal(extractPublisher(markup.replace('2026-11-23', '2026-12-01'), 'https://openai.com/x', {}, now).date, null);
+  // A company's own newsroom is primary even when search, not a feed, found it; a news site is not.
+  assert.equal(extractPublisher(markup, 'https://www.aboutamazon.com/amazon-ergo', {}, now).type, 'primary');
+  assert.equal(extractPublisher(markup, 'https://news.example.org/amazon-ergo', {}, now).type, 'independent');
 
   const xml = '<feed><entry><link rel="alternate" href="https://openai.com/article"/><published>2026-11-23</published><updated>2026-11-24</updated></entry></feed>';
   assert.deepEqual(parseFeed(xml, { primary: true }), [{ url: 'https://openai.com/article', date: '2026-11-23', primary: true }]);

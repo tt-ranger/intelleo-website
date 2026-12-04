@@ -18,7 +18,13 @@ const QUERIES = [
 ];
 
 const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/duckdb', 'apache/iceberg', 'kubernetes/kubernetes', 'pytorch/pytorch'];
-const PRIMARY_DOMAINS = ['openai.com', 'anthropic.com', 'huggingface.co', 'arxiv.org', 'developers.googleblog.com', 'research.google', 'nvidia.com', 'microsoft.com', 'aws.amazon.com', 'linuxfoundation.org', 'w3.org'];
+// Sites where an organization announces its own work: a page found on one by search is a primary source.
+const PRIMARY_DOMAINS = [
+  'openai.com', 'anthropic.com', 'huggingface.co', 'arxiv.org', 'developers.googleblog.com', 'research.google', 'nvidia.com', 'microsoft.com',
+  'aws.amazon.com', 'linuxfoundation.org', 'w3.org',
+  'aboutamazon.com', 'amazon.science', 'blog.google', 'deepmind.google', 'ai.google.dev', 'cloud.google.com', 'ai.meta.com', 'about.fb.com',
+  'mistral.ai', 'x.ai', 'machinelearning.apple.com', 'ibm.com', 'cohere.com', 'allenai.org', 'deepseek.com', 'databricks.com', 'servicenow.com',
+];
 const robotsByOrigin = new Map();
 
 /** Up to 40 passages of at most 600 characters, about 12k characters in all. */
