@@ -180,6 +180,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
       onRejection: ({ stage: step, attempt, feedback }) => note({ stage: step, attempt, rejected: feedback }),
       onAttempt: (entry) => { last = entry; keep(entry); },
+      onRepair: (entry) => note(entry),
     });
     if (!artifact) continue;
     artifact.origin = curated ? 'curated' : 'automatic';

@@ -263,13 +263,17 @@ export function checkRateLimit(article, { published = [], maxPerDay = 4, dayLimi
 // Automated articles published from this date are written to the grounding rules (scripts/publishing/coherence.mjs).
 export const GROUNDING_SINCE = '2026-12-04';
 
-/** Each H2 section of a grounded automated article cites at least one source with an inline external link. */
-export function checkSectionCitations(article) {
+/** The headings of H2 sections of a grounded automated article that cite no source with an inline external link. */
+export function uncitedSections(article) {
   const { data, body } = article;
   if (!data.automated || !data.publishDate || new Date(data.publishDate) < new Date(GROUNDING_SINCE)) return [];
-  const sections = body.split(/^## /m).slice(1);
-  const bare = sections.filter((section) => !/\]\(https?:\/\/[^)]+\)/.test(section))
+  return body.split(/^## /m).slice(1).filter((section) => !/\]\(https?:\/\/[^)]+\)/.test(section))
     .map((section) => section.split('\n')[0].trim());
+}
+
+/** Each H2 section of a grounded automated article cites at least one source with an inline external link. */
+export function checkSectionCitations(article) {
+  const bare = uncitedSections(article);
   return bare.length ? [err('uncited-section', `Each section must cite a source; these do not: ${bare.map((title) => `"${title}"`).join(', ')}.`)] : [];
 }
 

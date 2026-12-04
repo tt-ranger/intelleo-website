@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EXPERIENCE_TITLE, placeMarkers, sectionCount, validateInfoboxes, withoutUnbackedExperience } from '../publishing/infoboxes.mjs';
+import { EXPERIENCE_TITLE, placeMarkers, repairInfoboxes, sectionCount, validateInfoboxes, withoutUnbackedExperience } from '../publishing/infoboxes.mjs';
 import { valueInQuote } from '../publishing/quotes.mjs';
 import { checkTemplateIntegrity } from '../lib/checks.mjs';
 import remarkInfoboxes, { renderInfobox } from '../../src/plugins/remark-infoboxes.mjs';
@@ -126,4 +126,17 @@ test('every box problem is reported at once, so one revision can fix them all', 
     assert.match(error.message, /item "one" must be 2–14 words \(it has 1\)/);
     return true;
   });
+});
+
+test('repair drops a failing optional box, and leaves a required box it cannot save for validation to report', () => {
+  const optional = { type: 'tldr', title: '', placement: 0, items: [{ label: '', text: 'one', ...none }, { label: '', text: 'Latency fell after the change', ...none }] };
+  const { boxes, repairs } = repairInfoboxes([...scorecard, optional], { template: 'scorecard', sources: external, sections: 2 });
+  assert.deepEqual(boxes.map(({ type }) => type), ['metrics', 'verdict']);
+  assert.match(repairs[0], /Dropped the optional tldr box: .*fewer than 2 usable items/);
+  const broken = structuredClone(scorecard);
+  broken[0].items[1] = { ...broken[0].items[1], excerpt: 'words the source never wrote' };
+  const kept = repairInfoboxes(broken, { template: 'scorecard', sources: external, sections: 2 });
+  assert.deepEqual(kept.repairs, [], 'a required box with too few good items is not repaired');
+  assert.throws(() => validateInfoboxes(kept.boxes, { template: 'scorecard', sources: external, sections: 2 }), /not in source/);
+  assert.deepEqual(repairInfoboxes(scorecard, { template: 'scorecard', sources: external, sections: 2 }), { boxes: scorecard, repairs: [] });
 });
