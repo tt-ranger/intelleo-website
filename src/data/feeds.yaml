@@ -4,7 +4,8 @@
 # have their own adapters in scripts/publishing/stories.mjs.
 # Dropped on 4 Dec 2026 as noise: the raw arXiv category lists (no paper used; Hugging Face Daily Papers is the
 # curated subset) and OpenAI's news feed (mostly customer stories). Every feed below was checked to be live and
-# readable by scripts/publishing/sources.mjs.
+# readable by scripts/publishing/sources.mjs. Eight more were picked from Feedspot's AI list on 8 Dec 2026; most of
+# that list was unreadable (paywalls, bot blocks), stale, high-volume round-ups or vendor marketing.
 feeds:
   # AI labs: their own research and model announcements.
   - url: https://deepmind.google/blog/rss.xml
@@ -37,6 +38,15 @@ feeds:
   - url: https://developers.googleblog.com/feeds/posts/default
     publisher: Google Developers
     clusters: [ai, geo]
+  - url: https://bair.berkeley.edu/blog/feed.xml
+    publisher: Berkeley AI Research
+    clusters: [ai, ml]
+  - url: https://aws.amazon.com/blogs/aws/category/artificial-intelligence/feed/
+    publisher: AWS News Blog
+    clusters: [ai, software-for-ai]
+  - url: https://news.microsoft.com/source/topics/ai/feed/
+    publisher: Microsoft Source
+    clusters: [ai]
   # Infrastructure, developer tools and data.
   - url: https://engineering.fb.com/feed/
     publisher: Engineering at Meta
@@ -77,3 +87,23 @@ feeds:
     publisher: Eugene Yan
     primary: false
     clusters: [ml, software-for-ai]
+  - url: https://www.technologyreview.com/topic/artificial-intelligence/feed
+    publisher: MIT Technology Review
+    primary: false
+    clusters: [ai]
+  - url: https://www.oreilly.com/radar/feed/
+    publisher: O'Reilly Radar
+    primary: false
+    clusters: [ai, software-for-ai, data]
+  - url: https://www.normaltech.ai/feed
+    publisher: AI as Normal Technology
+    primary: false
+    clusters: [ai]
+  - url: https://www.oneusefulthing.org/feed
+    publisher: One Useful Thing
+    primary: false
+    clusters: [ai]
+  - url: https://www.transformernews.ai/feed
+    publisher: Transformer
+    primary: false
+    clusters: [ai]

@@ -13,7 +13,7 @@ const PRIMARY_DOMAINS = [
   'aws.amazon.com', 'linuxfoundation.org', 'w3.org',
   'aboutamazon.com', 'amazon.science', 'blog.google', 'deepmind.google', 'ai.google.dev', 'cloud.google.com', 'ai.meta.com', 'about.fb.com',
   'mistral.ai', 'x.ai', 'machinelearning.apple.com', 'ibm.com', 'cohere.com', 'allenai.org', 'deepseek.com', 'databricks.com', 'servicenow.com',
-  'engineering.fb.com', 'blog.cloudflare.com', 'github.blog', 'duckdb.org', 'developers.google.com',
+  'engineering.fb.com', 'blog.cloudflare.com', 'github.blog', 'duckdb.org', 'developers.google.com', 'bair.berkeley.edu',
 ];
 // Content farms, AI-written aggregators, stock-ticker and user-blog sites: never used as supporting sources.
 const BLOCKED_DOMAINS = [
