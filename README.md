@@ -74,7 +74,13 @@ The steps:
    sitemap) and high-point AI stories on Hacker News (Algolia). There is no
    broad daily search: it brought in mostly noise. Search runs only once a hero
    is chosen, to find its support, and skips known junk sites
-   (`BLOCKED_DOMAINS` in `scripts/publishing/sources.mjs`). Files the new
+   (`BLOCKED_DOMAINS` in `scripts/publishing/sources.mjs`). An arXiv paper
+   (from Hugging Face, Hacker News or search) is read in full from arXiv's
+   HTML rendering, one request every 15 seconds as arXiv's robots.txt asks,
+   and left out when it has no HTML (an abstract is too thin to write from);
+   its ID, version and licence are kept (`scripts/publishing/arxiv.mjs`). The
+   full text stays private: the writer quotes it briefly and a free check
+   rejects 15 or more words copied without quotation marks. Files the new
    sources into stories with one model call
    (`clusterStories` in `scripts/publishing/stories.mjs`: a story is one event,
    and round-ups only *mention* it), then scores new sources. The planner starts

@@ -56,6 +56,7 @@ const sourceRow = (row) => row && {
   excerpts: JSON.parse(row.excerpts),
   passages: row.passages ? JSON.parse(row.passages) : [],
   signals: row.signals ? JSON.parse(row.signals) : {},
+  paper: row.paper ? JSON.parse(row.paper) : null,
   ...(row.verdict !== undefined && { verdict: JSON.parse(row.verdict) }),
 };
 const runRow = (row) => row && {
@@ -67,11 +68,12 @@ const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', 
 // story or only mentions it (round-ups, release lists).
 // origin: where intake found a source (feed:<publisher>, adapter:<name>, search:<provider>, research, editor); only
 // feed and adapter items can be a day's hero (research.mjs). signals: popularity the source reports (HN points, HF upvotes).
+// paper: an arXiv paper's { id, version, license } (arxiv.mjs), for citing the version and quoting within its licence.
 // model_calls: the call's name and token counts, so retries and reservations can be sized from real usage.
 const EXTRA_COLUMNS = {
   events: { summary: 'text' },
   model_calls: { name: 'text', input_tokens: 'integer', output_tokens: 'integer' },
-  sources: { role: "text not null default 'coverage'", passages: 'text', origin: 'text', signals: 'text' },
+  sources: { role: "text not null default 'coverage'", passages: 'text', origin: 'text', signals: 'text', paper: 'text' },
 };
 // Our own data sources: the only places a hero may come from.
 export const OWN_ORIGIN = /^(feed|adapter):/;
@@ -179,16 +181,17 @@ export class EditorialStore {
         .run(event.id, event.title, JSON.stringify(event.keywords ?? []), iso(now), event.summary ?? null);
       if (event.summary) this.db.prepare('update events set summary = coalesce(summary, ?) where id = ?').run(event.summary, event.id);
       this.db.prepare(`
-        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role, passages, origin, signals)
-        values (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role, passages, origin, signals, paper)
+        values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         on conflict (url) do update set event_id=excluded.event_id, title=excluded.title, publisher=excluded.publisher,
           published_at=excluded.published_at, source_type=excluded.source_type, content_hash=excluded.content_hash,
           excerpts=excluded.excerpts, fetched_at=excluded.fetched_at, role=excluded.role, passages=excluded.passages,
           origin=case when sources.origin like 'feed:%' or sources.origin like 'adapter:%' then sources.origin else coalesce(excluded.origin, sources.origin) end,
-          signals=coalesce(excluded.signals, sources.signals)
+          signals=coalesce(excluded.signals, sources.signals), paper=coalesce(excluded.paper, sources.paper)
       `).run(source.url, event.id, source.title, source.publisher, isoOrNull(source.date),
         source.type, source.hash, JSON.stringify(source.excerpts), iso(now), source.role === 'mention' ? 'mention' : 'coverage',
-        JSON.stringify(source.passages ?? source.excerpts), source.origin ?? null, source.signals ? JSON.stringify(source.signals) : null);
+        JSON.stringify(source.passages ?? source.excerpts), source.origin ?? null, source.signals ? JSON.stringify(source.signals) : null,
+        source.paper ? JSON.stringify(source.paper) : null);
       // A source our feeds found stays ours (origin) even if a search finds it later.
       this.db.prepare('delete from sources_fts where url = ?').run(source.url);
       this.db.prepare('insert into sources_fts (url, title, body) values (?,?,?)')

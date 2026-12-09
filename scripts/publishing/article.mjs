@@ -15,7 +15,9 @@ import { EXPERIENCE_TITLE, INFOBOX_TYPES, placeMarkers, repairInfoboxes, section
 import { comparable, locateQuote, quotedSource, valueInQuote } from './quotes.mjs';
 import { chooseMascot, mascotDay } from './mascot.mjs';
 import { storyCoverage } from './stories.mjs';
-import { quotedIn } from './coherence.mjs';
+import { quotedIn, relevantPassages } from './coherence.mjs';
+import { licenseLabel } from './arxiv.mjs';
+import { cappedPassages } from './sources.mjs';
 
 const HOUR = 3600000;
 const candidateSchema = object({
@@ -115,7 +117,20 @@ function sourceInput(source, id, full = false) {
     event: source.event_id, ...(source.role === 'mention' && { role: 'mention' }), excerpts: source.excerpts.slice(0, full ? 10 : 4),
     // The fuller text travels with a chosen source until coherence.mjs focuses it on the central question.
     ...(full && { passages: source.passages ?? [] }),
+    // A research paper: its arXiv ID and version (cited in the article's source list) and how its licence lets us quote.
+    ...(source.paper && { paper: { id: source.paper.id, version: source.paper.version, license: licenseLabel(source.paper.license) } }),
   };
+}
+
+/**
+ * A source as the planner reads it. A full paper can run to 100k+ characters, so the planner gets at most about 12k:
+ * the passages that bear on the hero's central question (when one is known), else the opening passages.
+ */
+function plannerInput(source, id, full, question) {
+  const input = sourceInput(source, id, full);
+  if (!full) return input;
+  const lines = question ? relevantPassages(source, question, { k: 24 }) : source.passages ?? [];
+  return { ...input, passages: cappedPassages(lines) };
 }
 
 /** A news brief's event: dated in the last 72 hours, with the date quoted from the lead's excerpts or passages. */
@@ -191,7 +206,7 @@ Follow the editor's notes for the angle, reader and emphasis; they are guidance,
       templates: Object.fromEntries(templates.map((name) => [name, { formats: TEMPLATES[name].formats, structure: TEMPLATES[name].structure }])),
       clusterMix: clusterCounts(recent), newsShare, newsTarget: registry.balance.minNewsHookShare,
       priorCoverage: latest.map(({ data }) => ({ title: data.title, subject: data.subject, event: data.eventId })),
-      sources: available.map((source, id) => sourceInput(source, id, Boolean(curated))),
+      sources: available.map((source, id) => plannerInput(source, id, Boolean(curated), curated?.question)),
       ...(curated && { editorNotes: curated.notes ?? '' }),
     },
   });
@@ -388,7 +403,9 @@ function formatArticle(draft, brief, publishDate, { existing, correction, hero: 
     ...(draft.infoboxes?.length && { infoboxes: draft.infoboxes }),
     publishDate: existing?.data.publishDate ?? publishDate,
     tags: [...new Set(draft.tags.filter((tag) => /^[a-z0-9][a-z0-9-]{0,35}$/.test(tag)))].slice(0, 6),
-    sources: brief.sources.map(({ url, title, publisher, date }) => ({ url, title, publisher, date })),
+    // A paper is cited with its arXiv ID and the version we read, since sections change between versions.
+    sources: brief.sources.map(({ url, title, publisher, date, paper }) => ({
+      url, title, publisher: paper ? `arXiv · ${paper.id}v${paper.version}` : publisher, date })),
     hero,
     ...((mascot ?? existing?.data.mascot) && { mascot: mascot ?? existing.data.mascot }),
     ...(brief.format === 'news' && { newsHook: { headline: brief.lead.title, url: brief.lead.url, date: brief.eventAt } }),
@@ -540,6 +557,11 @@ Use 50–155 characters for the description and 120–400 for the direct opening
 phrased as useful questions where that reads naturally. Cite at least three provided URLs inline where you use their
 evidence. Link the relevant topic hub and two of the supplied article links when at least two exist. Use no raw HTML,
 images or {{…}} markers.
+Write in your own words. Any wording taken from a source goes in quotation marks, at most 30 words at a time; a run of
+15 or more words copied from a source without quotation marks is rejected. Sources with a "paper" field are research
+papers, supplied in part from their full text: comment on and synthesise them, never retell a paper section by
+section or reproduce its abstract, and quote at most 25 words at a time and at most twice per paper (its licence is
+given in paper.license).
 Return a claim ledger with exact short source excerpts and their numeric IDs. Flag consequential or disputed material
 claims and corroborate each through independent sources.
 Describe the hero image as a warm, human scene for a photograph in one or two sentences (20–240 characters): one to
@@ -568,6 +590,7 @@ ${experience ? `An "intelleo" source is supplied: add a callout titled exactly "
 Placement: 0 puts a box before the first section; N puts it after the opening paragraph of section N (counting H2s from 1).
 Spread boxes through the article; put the tldr at 0 and a checklist or verdict in the last section.
 Figures: one to three, of different kinds, each making something clearer than prose would; prefer the template's kinds.
+A figure may show a few values from a research paper to make a point, never a copy of the paper's table, chart or diagram.
 Place each at a section from 1 upward, next to the text it supports. Figure kinds:
 - flow: 2–5 ordered steps; label up to 40 characters, optional detail up to 90.
 - decision: 2–4 rows; label is the condition (6–70 characters), detail is the action (3–70).
@@ -709,6 +732,48 @@ export function draftContext(brief, { corpus, registry, now = Date.now(), existi
  * heading) when a patch can fix it, or none when only a rewrite can. Cleans the title, description and answer, and
  * records the claims that rest on a single publisher on the draft (`singleSource`) for the fact-check.
  */
+// Wording copied from a source must be quoted: a run of COPY_RUN words outside quotation marks is copying, and a
+// quotation may run to MAX_QUOTE_WORDS. Commentary and short attributed quotes are fine; long verbatim runs are not.
+export const COPY_RUN = 15;
+export const MAX_QUOTE_WORDS = 30;
+const wordsOf = (text) => comparable(text).toLowerCase().match(/[\p{L}\p{N}]+(?:['.][\p{L}\p{N}]+)*/gu) ?? [];
+
+/**
+ * Paragraphs that copy a source's wording without quotation marks (COPY_RUN or more consecutive words, at least two
+ * thirds of them words rather than numbers: numbers alone are facts, not wording), or quote more than MAX_QUOTE_WORDS
+ * words. Link text (usually a page's title) is not counted. Returns issues `{ message, parts: [{ paragraph }] }`.
+ */
+export function verbatimIssues(body, sources) {
+  const runs = new Map();
+  for (const source of sources) {
+    for (const line of [...(source.excerpts ?? []), ...(source.passages ?? [])]) {
+      const words = wordsOf(line);
+      for (let start = 0; start + COPY_RUN <= words.length; start++) runs.set(words.slice(start, start + COPY_RUN).join(' '), source.id);
+    }
+  }
+  const issues = [];
+  bodyParagraphs(body).forEach((paragraph, index) => {
+    const text = comparable(paragraph);
+    const parts = [{ paragraph: index + 1 }];
+    const long = [...text.matchAll(/"([^"]+)"/g)].map((match) => match[1]).find((quote) => wordsOf(quote).length > MAX_QUOTE_WORDS);
+    if (long) {
+      issues.push({ message: `Paragraph ${index + 1} quotes ${wordsOf(long).length} words ("${long.slice(0, 80)}…"): quote at most ${MAX_QUOTE_WORDS} words, or say it in your own words.`, parts });
+    }
+    for (const segment of text.split(/"[^"]*"|\[[^\]]*\]\([^)]*\)/)) {
+      const words = wordsOf(segment);
+      for (let start = 0; start + COPY_RUN <= words.length; start++) {
+        const window = words.slice(start, start + COPY_RUN);
+        if (window.filter((word) => /\p{L}/u.test(word)).length < (COPY_RUN * 2) / 3) continue;
+        const source = runs.get(window.join(' '));
+        if (source === undefined) continue;
+        issues.push({ message: `Paragraph ${index + 1} copies "${window.join(' ')}…" word for word from source ${source} without quotation marks: say it in your own words, or quote it (at most ${MAX_QUOTE_WORDS} words, in quotation marks).`, parts });
+        return;
+      }
+    }
+  });
+  return issues;
+}
+
 export function proseIssues(draft, brief, { template, publishDate, allowedInternal }) {
   const issues = [];
   const add = (message, parts = []) => issues.push({ message, parts });
@@ -734,6 +799,7 @@ export function proseIssues(draft, brief, { template, publishDate, allowedIntern
   } catch (error) {
     add(error.message);
   }
+  issues.push(...verbatimIssues(draft.body, brief.sources));
   return issues;
 }
 

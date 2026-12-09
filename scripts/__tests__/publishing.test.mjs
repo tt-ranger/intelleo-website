@@ -7,7 +7,7 @@ import { blockedSource, canonicalUrl, extractPublisher, groupEvent, parseFeed } 
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { DRAFT_ATTEMPTS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, draftFix, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, MAX_QUOTE_WORDS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, verbatimIssues, draftFix, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -36,7 +36,10 @@ test('Bing News search reads publisher URLs from its RSS links and keeps the las
 
 test('publisher extraction uses primary metadata and discards tracking and restricted pages', () => {
   assert.equal(canonicalUrl('https://news.example.org/a?utm_source=search&p=2#top'), 'https://news.example.org/a?p=2');
-  assert.equal(canonicalUrl('https://arxiv.org/pdf/2512.01234v2'), 'https://arxiv.org/abs/2512.01234v2');
+  // A paper is one source whatever page names it: its unversioned abstract page.
+  for (const url of ['https://arxiv.org/pdf/2512.01234v2', 'https://arxiv.org/html/2512.01234v3', 'https://huggingface.co/papers/2512.01234', 'https://arxiv.org/abs/2512.01234']) {
+    assert.equal(canonicalUrl(url), 'https://arxiv.org/abs/2512.01234');
+  }
   assert.equal(canonicalUrl('https://arxiv.org/pdf/2512.01234.pdf'), 'https://arxiv.org/abs/2512.01234');
   for (const url of ['file:///tmp/a', 'http://127.0.0.1/', 'http://2130706433/', 'https://user:hunter@public.com', 'https://safe.org:123/a']) {
     assert.throws(() => canonicalUrl(url));
@@ -250,6 +253,35 @@ test('Opus writes; Sonnet designs boxes and figures, fact-checks and reviews; a 
   assert.equal(await verifyLive(artifact, { fetchImpl: async (path) => served.get(path).clone() }), true);
   served.delete('https://www.intelleo.in/rss.xml');
   assert.equal(await verifyLive(artifact, { fetchImpl: async (path) => served.get(path)?.clone() ?? new Response('', { status: 404 }) }), false);
+});
+
+test('wording copied from a source must be quoted and short; numbers alone and link text are not copying', () => {
+  const source = { id: 3, excerpts: ['The authors trained the model on four million synthetic browsing trajectories collected over six weeks of crawling.'] };
+  const copied = 'Ai2 says the authors trained the model on four million synthetic browsing trajectories collected over six weeks.';
+  const [issue] = verbatimIssues(`## Training\n\n${copied}`, [source]);
+  assert.match(issue.message, /^Paragraph 1 copies "the authors trained .*" word for word from source 3 without quotation marks/);
+  assert.deepEqual(issue.parts, [{ paragraph: 1 }], 'patched in place, paragraph by paragraph');
+  // Quoted (curly or straight quotes), or in our own words: fine.
+  assert.deepEqual(verbatimIssues('Ai2 says “the authors trained the model on four million synthetic browsing trajectories” in six weeks.', [source]), []);
+  assert.deepEqual(verbatimIssues('Ai2 built its training set from about four million synthetic browsing runs gathered in six weeks.', [source]), []);
+  // A quotation longer than the limit is flagged even when it is quoted.
+  const long = Array.from({ length: MAX_QUOTE_WORDS + 1 }, (_, n) => `word${n}`).join(' ');
+  assert.match(verbatimIssues(`The paper says "${long}".`, [source])[0].message, /quotes 31 words/);
+  // Numbers are facts, not wording; a page title in link text is a citation.
+  const table = { id: 4, excerpts: ['Accuracy 74.2 75.1 76.3 77.0 78.4 79.9 80.2 81.0 82.5 83.3 84.1 85.6 for runs one to twelve.'] };
+  assert.deepEqual(verbatimIssues('Scores: 74.2 75.1 76.3 77.0 78.4 79.9 80.2 81.0 82.5 83.3 84.1 85.6 across the twelve runs.', [table]), []);
+  const titled = { id: 5, excerpts: ['Introducing the open web agent recipe that teams can reproduce on their own hardware today.'] };
+  assert.deepEqual(verbatimIssues('See [the open web agent recipe that teams can reproduce on their own hardware today](https://x.example/a).', [titled]), []);
+});
+
+test('a paper is cited in the source list with its arXiv ID and the version we read', async () => {
+  const paper = { ...sources[2], paper: { id: '2612.00001', version: 2, license: 'cc-by' } };
+  const run = async ({ name }) => name === 'write_article' ? copy : name === 'design_visuals' ? visuals
+    : name === 'fact_check' ? passed : goodEditorial;
+  const artifact = await produceDraft(run, { ...brief, sources: [sources[0], sources[1], paper] }, { corpus: [], registry: loadRegistry(), now });
+  const listed = parseArticleText(artifact.markdown, artifact.slug).data.sources;
+  assert.deepEqual(listed.map(({ publisher }) => publisher), ['Test Labs', 'Reviewer', 'arXiv · 2612.00001v2']);
+  assert.equal(listed[2].url, sources[2].url, 'the link stays the page we cite');
 });
 
 test('the hero illustration is generated once, only after a draft passes every check', async () => {
