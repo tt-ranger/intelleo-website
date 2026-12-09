@@ -330,7 +330,7 @@ test('a draft held with fact-check blockers waits in the desk, says so, and is n
   const outcome = await publisher.draftDaily();
   assert.deepEqual([outcome.article.status, outcome.article.held], ['pending', 2]);
   const [run] = store.pendingRuns();
-  assert.match(run.reason, /^Held: 2 fact-check issues/);
+  assert.match(run.reason, /^Held: 2 issues/);
   assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft held: Batch or streaming?')));
   publisher.now = afternoon;
   assert.deepEqual((await publisher.publishDue()).published, []);

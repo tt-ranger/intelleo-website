@@ -86,6 +86,10 @@ function plannerNotes(option, composition, editorNotes = '') {
   ].join('\n');
 }
 const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+const DAY = 86_400_000;
+// The daily run tries this many heroes before giving up for the day; a story that fails is skipped for this many days.
+const HEROES_PER_RUN = 5;
+const FAILED_STORY_DAYS = 7;
 
 /**
  * Hero-first drafting (research.mjs): pick the day's hero from our own feeds (or take the editor's), gather material
@@ -98,6 +102,9 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
   const registry = loadRegistry();
   const usedEvents = db.usedEvents();
   const note = (entry) => log(JSON.stringify(entry));
+  // A story the daily run could not use is skipped for a week, so one stubborn story cannot take every day's slot.
+  // An editor's own pick is never remembered as failed.
+  const failed = (option) => { if (!curated) db.failEvent(option.row.event_id, now); };
   let options;
   let mustInclude = [];
   if (curated) {
@@ -109,7 +116,15 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     });
     if (!options.length) throw new Error('The chosen hero could not be framed (its subject may be at its cap).');
   } else {
-    options = await pickHero(run, heroCandidates(scoredSources(db), { now, usedEvents }), { now, corpus, registry, formats: DAILY_FORMATS });
+    const skipped = [...usedEvents, ...db.failedEvents(now - FAILED_STORY_DAYS * DAY)];
+    options = await pickHero(run, heroCandidates(scoredSources(db), { now, usedEvents: skipped }), { now, corpus, registry, formats: DAILY_FORMATS, limit: HEROES_PER_RUN });
+  }
+  // A hero on the organisation's own site is the primary source for its story, whatever its feed was typed as.
+  for (const option of options) {
+    if (option.firstParty && option.row.source_type !== 'primary') {
+      db.setSourceType(option.row.url, 'primary');
+      option.row = { ...option.row, source_type: 'primary' };
+    }
   }
   note({ stage: 'hero', options: options.map(({ row, total, scores, reason, centralQuestion, searchQueries }) => ({
     title: row.title, publisher: row.publisher, origin: row.origin, total, scores, reason, centralQuestion, searchQueries })) });
@@ -119,12 +134,14 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     if (gathered.shortlist.length < 2) {
       note({ stage: 'research', hero: option.row.title, rejected: `only ${gathered.shortlist.length} sources address the question` });
       if (curated) throw new Error(`Too little material addresses "${option.centralQuestion}": ${gathered.shortlist.length} source(s) found.`);
+      failed(option);
       continue;
     }
     const composed = await compose(run, { option, hero: gathered.hero, shortlist: gathered.shortlist, now, mustInclude });
     if (!composed.sources) {
       note({ stage: 'compose', hero: option.row.title, rejected: composed.reason });
       if (curated) throw new Error(`The sources do not compose into an article: ${composed.reason}.`);
+      failed(option);
       continue;
     }
     note({ stage: 'compose', hero: option.row.title, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
@@ -147,6 +164,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     }
     if (!planned) {
       if (curated) throw new Error(`The planner could not make a sound brief around "${option.row.title}"; see the log.`);
+      failed(option);
       continue;
     }
     const idOf = new Map(planned.sources.map(({ url, id }) => [url, id]));
@@ -161,6 +179,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     const current = await refreshBriefSources(brief, now, { log: note });
     if (!current) {
       note({ stage: 'sources changed', title: brief.title, reason: 'the lead no longer resolves, or a dead link left too few sources' });
+      failed(option);
       continue;
     }
     const focused = focusSources(current);
@@ -179,7 +198,10 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       onAttempt: (entry) => { last = entry; keep(entry); },
       onRepair: (entry) => note(entry),
     });
-    if (!artifact) continue;
+    if (!artifact) {
+      failed(option);
+      continue;
+    }
     artifact.origin = curated ? 'curated' : 'automatic';
     const staged = Date.now();
     try {
@@ -190,6 +212,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     } catch (error) {
       note({ stage: 'validation', slug: artifact.slug, reason: error.message });
       keep({ ...last, stage: 'validation', passed: false, feedback: [error.message], startedAt: staged });
+      failed(option);
     }
   }
   return null;

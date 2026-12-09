@@ -71,7 +71,7 @@ const RUN_COLUMNS = { publish_at: 'text', edited_by: 'text', edit_note: 'text', 
 // paper: an arXiv paper's { id, version, license } (arxiv.mjs), for citing the version and quoting within its licence.
 // model_calls: the call's name and token counts, so retries and reservations can be sized from real usage.
 const EXTRA_COLUMNS = {
-  events: { summary: 'text' },
+  events: { summary: 'text', failed_at: 'text' },
   model_calls: { name: 'text', input_tokens: 'integer', output_tokens: 'integer' },
   sources: { role: "text not null default 'coverage'", passages: 'text', origin: 'text', signals: 'text', paper: 'text' },
 };
@@ -251,6 +251,11 @@ export class EditorialStore {
 
   sourceEventId(url) {
     return this.db.prepare('select event_id from sources where url = ?').get(url)?.event_id ?? null;
+  }
+
+  /** Re-types a stored source, e.g. a hero found to be the organisation's own page ('primary'). */
+  setSourceType(url, type) {
+    this.db.prepare('update sources set source_type = ? where url = ?').run(type, url);
   }
 
   setEventTime(id, eventAt) {
@@ -483,6 +488,16 @@ export class EditorialStore {
 
   isAssessed(url, contentHash, rubric) {
     return Boolean(this.db.prepare('select 1 from assessments where url = ? and content_hash = ? and rubric = ?').get(url, contentHash, rubric));
+  }
+
+  /** Marks a story the daily run could not turn into an article, so the next runs try others first. */
+  failEvent(id, at = Date.now()) {
+    if (id) this.db.prepare('update events set failed_at = ? where id = ?').run(new Date(at).toISOString(), id);
+  }
+
+  /** Event IDs whose story failed since `since` (ms). */
+  failedEvents(since) {
+    return this.db.prepare('select id from events where failed_at >= ?').all(new Date(since).toISOString()).map(({ id }) => id);
   }
 
   /** Event IDs already drafted, published or nixed, so a retry never repeats (or revives) a story. */
