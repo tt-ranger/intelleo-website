@@ -797,7 +797,10 @@ export function proseIssues(draft, brief, { template, publishDate, allowedIntern
   try {
     validateMarkdown(draft.body, brief.sources, allowedInternal);
   } catch (error) {
-    add(error.message);
+    // Too few citations is fixed in place by linking sources in the sections; other markup problems need a rewrite.
+    const sections = /inline citations/.test(error.message)
+      ? draft.body.split('\n').filter((line) => /^##\s/.test(line)).map((line) => ({ section: clean(line.slice(3)) })) : [];
+    add(error.message, sections);
   }
   issues.push(...verbatimIssues(draft.body, brief.sources));
   return issues;
@@ -1046,6 +1049,13 @@ export async function produceDraft(run, brief, {
   // The finished artifact: hero image, final formatting and the evidence the desk shows.
   const finish = async (state, attempt) => {
     const { artifact, combined } = state.built;
+    // A held draft waits in the desk until fixed or published over: its editorial-review issues join the fact-check's
+    // blockers, so the desk lists them and the publish gate holds the draft until they are dealt with.
+    const facts = state.editorial.pass ? state.facts : {
+      ...state.facts, pass: false,
+      blockers: [...state.facts.blockers, ...editorialBlockers(state.editorial)],
+    };
+    state = { ...state, facts };
     const hero = await chooseHero(combined, brief, artifact.slug, { existing, illustrate, drawMascot, corpus, now, mascotEvery });
     const final = { ...formatArticle(combined, brief, publishDate, { existing, correction, hero: hero.meta, mascot: hero.mascot }), figures: artifact.figures };
     final.image = hero.image.toString('base64');
@@ -1059,8 +1069,11 @@ export async function produceDraft(run, brief, {
       evidence: { brief, claims: state.prose.claims, figures: state.visuals.figures, infoboxes: state.visuals.raw.infoboxes, grounding: state.facts.grounding },
     };
   };
-  // The best draft that failed only the fact-check: held for the editor if no attempt passes.
+  // The best version that passed every code check but not the fact-check or the editorial review: held for the editor
+  // if no attempt passes. One the review passed beats one it did not; then the one with fewer issues.
   let held = null;
+  const rank = ({ facts, editorial }) => [editorial.pass ? 0 : 1, facts.blockers.length + (editorial.pass ? 0 : Math.max(1, editorial.issues.length))];
+  const better = (a, b) => { const [x, y] = [rank(a), rank(b)]; return x[0] < y[0] || (x[0] === y[0] && x[1] < y[1]); };
 
   for (let attempt = 1; attempt <= DRAFT_ATTEMPTS; attempt++) {
     started = Date.now();
@@ -1139,11 +1152,10 @@ export async function produceDraft(run, brief, {
       ]);
     }
     if (!(facts.pass && editorial.pass)) {
-      // Every code check and the editorial review passed on this version: keep it in case no attempt does better.
+      // Every code check passed on this version: keep it in case no attempt does better.
       // (A failed patch or redesign leaves the checked version in place; a failed article check clears `built`.)
-      if (editorial.pass && visuals && built && (!held || facts.blockers.length < held.facts.blockers.length)) {
-        held = { prose, visuals, built, facts, editorial, attempt };
-      }
+      const candidate = { prose, visuals, built, facts, editorial, attempt };
+      if (visuals && built && (!held || better(candidate, held))) held = candidate;
       if (rewrite || visuals) {
         const issues = editorial.pass ? [] : editorial.issues.length ? editorial.issues : ['Improve the lowest-scored editorial dimensions.'];
         proseFeedback = [...issues, ...facts.blockers];
@@ -1155,6 +1167,14 @@ export async function produceDraft(run, brief, {
     return finish({ prose, visuals, built, facts, editorial }, attempt);
   }
   return held ? finish(held, held.attempt) : null;
+}
+
+/** The editorial review's objections, as blockers a held draft carries into the desk. */
+export function editorialBlockers(editorial) {
+  if (editorial.pass) return [];
+  const low = Object.entries(editorial.scores ?? {}).filter(([, score]) => score < 3).map(([name]) => name);
+  const issues = editorial.issues.length ? editorial.issues : [`The review scored ${low.join(', ') || 'the draft'} too low.`];
+  return issues.map((issue) => `Editorial review: ${issue}`);
 }
 
 export function redateArtifact(draft, now = Date.now()) {

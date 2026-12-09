@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EditorialStore } from '../publishing/local-store.mjs';
-import { compose, gatherSupport, heroCandidates, HERO_WEIGHTS, historySearch, pickHero, popularityOf } from '../publishing/research.mjs';
+import { compose, gatherSupport, heroCandidates, HERO_WEIGHTS, historySearch, ownPage, pickHero, popularityOf } from '../publishing/research.mjs';
 import { modelClient } from '../publishing/models.mjs';
 import { loadRegistry } from '../lib/articles.mjs';
 
@@ -190,4 +190,28 @@ test('before writing, a source the gate would fail is dropped, and a brief that 
   assert.equal(await refreshBriefSources(brief, now, { fetchPage, checkLinks: checkLinks([sources[0].url]) }), null, 'a dead lead drops the brief');
   assert.equal(await refreshBriefSources(brief, now, { fetchPage, checkLinks: checkLinks([sources[1].url, sources[2].url]) }), null, 'too few sources left');
   assert.equal(withoutSources(brief, new Set()).sources.length, 4);
+});
+
+test("a hero on the organisation's own site is first-party; someone else's coverage is not", () => {
+  assert.equal(ownPage('https://openeurollm.eu/blog/prelude', 'OpenEuroLLM'), true);
+  assert.equal(ownPage('https://huggingface.co/blog/smol', 'Hugging Face'), true);
+  assert.equal(ownPage('https://developers.google.com/news/tuning', 'Google'), true);
+  assert.equal(ownPage('https://www.example-news.com/openeurollm-prelude', 'OpenEuroLLM'), false);
+  assert.equal(ownPage('https://techblog.example.com/post', ''), false);
+  assert.equal(ownPage('https://ai.example.com/post', 'AI'), false, 'a name too short to match safely');
+  assert.equal(ownPage('not a url', 'OpenEuroLLM'), false);
+});
+
+test('a story the daily run failed is remembered, and skipped while the memory lasts', () => {
+  const store = new EditorialStore(':memory:');
+  const at = Date.parse('2026-12-06T09:00:00Z');
+  store.saveSource({ url: 'https://openeurollm.eu/prelude', title: 'Prelude 9B', publisher: 'OpenEuroLLM',
+    date: '2026-12-05T10:00:00Z', type: 'independent', hash: 'h', excerpts: ['A 9B model.'] }, { id: 'prelude', title: 'Prelude', keywords: ['prelude'] }, at);
+  assert.deepEqual(store.failedEvents(at - 7 * 86_400_000), []);
+  store.failEvent('prelude', at);
+  store.failEvent(null, at);
+  assert.deepEqual(store.failedEvents(at - 7 * 86_400_000), ['prelude']);
+  assert.deepEqual(store.failedEvents(at + 1), [], 'a failure older than the window is forgotten');
+  store.setSourceType('https://openeurollm.eu/prelude', 'primary');
+  assert.equal(store.db.prepare('select source_type from sources where url = ?').get('https://openeurollm.eu/prelude').source_type, 'primary');
 });

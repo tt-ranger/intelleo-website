@@ -87,7 +87,10 @@ The steps:
    from stories that more publishers cover; reposted press releases count once;
 3. picks the day's hero, only from our own feeds and adapters, on explicit
    criteria (recency, popularity, source quality, novelty, interest, balance;
-   `scripts/publishing/research.mjs`); then gathers material on its central
+   `scripts/publishing/research.mjs`). It tries up to five heroes a run, best
+   first; a story that cannot be turned into an article is skipped for seven
+   days, and a hero on the organisation's own site counts as its primary source.
+   For each hero it gathers material on its central
    question from our stored history (full-text search), Bing News and Claude web
    search; a composing editor (Opus) gives each source a role, keeps older
    material only as dated background and drops anything superseded; then it
@@ -101,8 +104,9 @@ The steps:
    fact-check blockers and editorial-review issues are patched paragraph by
    paragraph and rechecked (the recheck confirms the earlier issues and checks
    what changed). The prose is rewritten only when its problems run through it
-   (at most two writes). A draft that passes everything but the fact-check is held
-   in the desk ("Held: N fact-check issues") for you to fix or publish anyway;
+   (at most two writes). A draft that passes every code check but not the fact-check or
+   the editorial review is held in the desk ("Held: N issues", the review's
+   objections listed with the fact-check's) for you to fix or publish anyway;
    it never publishes on its own. Every attempt is stored, and
    `publish:daily replay <run-id>` re-checks them for free. The draft is
    illustrated once it passes: on every other day

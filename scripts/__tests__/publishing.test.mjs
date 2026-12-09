@@ -7,7 +7,7 @@ import { blockedSource, canonicalUrl, extractPublisher, groupEvent, parseFeed } 
 import { bingNewsUrls } from '../publishing/bing-news.mjs';
 import { qualifiesAsLead, reviewEditorial } from '../publishing/editorial.mjs';
 import { MODELS, modelClient, object, boolean, BudgetExhausted } from '../publishing/models.mjs';
-import { DRAFT_ATTEMPTS, MAX_QUOTE_WORDS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, verbatimIssues, draftFix, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
+import { DRAFT_ATTEMPTS, MAX_QUOTE_WORDS, PATCH_ROUNDS, VISUAL_TRIES, bodyParagraphs, editorialBlockers, proseIssues, verbatimIssues, draftFix, factFix, factIssues, fieldProblems, produceDraft, validateMarkdown, verifyEvidence, validEvent, redateArtifact } from '../publishing/article.mjs';
 import { artifactPaths, verifyLive } from '../publishing/github.mjs';
 
 const now = Date.parse('2026-11-24T09:00:00Z');
@@ -528,7 +528,25 @@ test('when the fact-check never passes, the version with the fewest blockers is 
 
   const failing = async ({ name }) => (name === 'write_article' ? copy : name === 'design_visuals' ? visuals
     : name === 'editorial_review' ? { ...goodEditorial, issues: [{ issue: 'Generic filler throughout.', paragraphs: [] }] } : passed);
-  assert.equal(await produceDraft(failing, brief, { corpus: [], registry: loadRegistry(), now }), null, 'an editorial failure is not held');
+  // A draft the editorial review never passes is held too, its objections listed as blockers for the desk.
+  const near = await produceDraft(failing, brief, { corpus: [], registry: loadRegistry(), now });
+  assert.deepEqual([near.held, near.facts.pass, near.facts.blockers], [true, false, ['Editorial review: Generic filler throughout.']]);
+  assert.throws(() => artifactPaths(near), /intact fact-check/, 'an editorially failed draft can never stage as verified');
+});
+
+test("the editorial review's objections become a held draft's blockers", () => {
+  assert.deepEqual(editorialBlockers({ ...goodEditorial, pass: true }), []);
+  assert.deepEqual(editorialBlockers({ pass: false, issues: ['Too vague.'], scores: goodEditorial.scores }), ['Editorial review: Too vague.']);
+  // A review that names no issue failed on its scores: the low ones are named.
+  assert.deepEqual(editorialBlockers({ pass: false, issues: [], scores: { ...goodEditorial.scores, substance: 2, originality: 1 } }),
+    ['Editorial review: The review scored substance, originality too low.']);
+});
+
+test('too few inline citations names every section, so a patch can add links instead of ending the attempt', () => {
+  const body = copy.body.replace(/\[([^\]]+)\]\(https?:[^)]+\)/g, '$1');
+  const issues = proseIssues({ ...copy, body }, brief, { publishDate: new Date(now).toISOString(), allowedInternal: ['/topics/ml'] });
+  const issue = issues.find(({ message }) => /inline citations/.test(message));
+  assert.deepEqual(issue.parts, [{ section: 'What changed in the guide?' }, { section: 'How should teams reproduce results?' }]);
 });
 
 test('an editorial issue that names its paragraph is patched there and re-reviewed, without a new draft', async () => {

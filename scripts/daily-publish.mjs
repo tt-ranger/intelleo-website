@@ -184,11 +184,11 @@ export class DailyPublisher {
     const blockers = artifact.facts?.pass === false ? artifact.facts.blockers.length : 0;
     this.store.updateRun(id, {
       status: 'pending', publish_at: new Date(publishAt).toISOString(), origin: artifact.origin ?? 'automatic',
-      ...(blockers && { reason: `Held: ${blockers} fact-check issue${blockers === 1 ? '' : 's'}. Fix them in the desk, or publish anyway with a reason.` }),
+      ...(blockers && { reason: `Held: ${blockers} issue${blockers === 1 ? '' : 's'}. Fix them in the desk, or publish anyway with a reason.` }),
     });
     const { title } = parseArticleText(artifact.markdown, `${artifact.slug}.md`).data;
     const at = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(publishAt);
-    if (blockers) this.notify(`Draft held: ${title}`, `${blockers} fact-check issue${blockers === 1 ? '' : 's'} to fix or publish over before ${at} IST. ${DESK_URL}`);
+    if (blockers) this.notify(`Draft held: ${title}`, `${blockers} issue${blockers === 1 ? '' : 's'} to fix or publish over before ${at} IST. ${DESK_URL}`);
     else this.notify(`Draft ready: ${title}`, `Publishes ${at} IST unless you nix, pause or edit it. ${DESK_URL}`);
     this.log(JSON.stringify({ day: editorialDay(publishAt), article: blockers ? 'held' : 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { blockers }) }));
     return { status: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { held: blockers }) };
