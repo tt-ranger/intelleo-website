@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { fetchPublic, publicUrl } from './public-fetch.mjs';
 import { hash, saveSource } from './store.mjs';
 import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './stories.mjs';
+import { arxivAbsUrl, arxivId, fetchArxivPaper } from './arxiv.mjs';
 
 const HOUR = 3600000;
 const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/duckdb', 'apache/iceberg', 'kubernetes/kubernetes', 'pytorch/pytorch'];
@@ -51,8 +52,10 @@ export function cappedPassages(lines, { count = 40, length = 600, total = 12000 
 export function canonicalUrl(value) {
   const url = publicUrl(value);
   url.hash = '';
-  // An arXiv PDF link becomes its abstract page, which is HTML and carries the date and abstract.
-  if (/^(www\.)?arxiv\.org$/i.test(url.hostname)) url.pathname = url.pathname.replace(/^\/pdf\/(.+?)(\.pdf)?$/i, '/abs/$1');
+  // A paper is one source whichever page names it (arXiv abstract, PDF or HTML, any version, or its Hugging Face
+  // paper page): its unversioned arXiv abstract page, which arXiv asks us to link.
+  const paper = arxivId(url.href);
+  if (paper) return arxivAbsUrl(paper);
   for (const name of [...url.searchParams.keys()]) {
     if (/^utm_|^(fbclid|gclid|mc_cid|mc_eid|ref_src|trk)$/i.test(name)) url.searchParams.delete(name);
   }
@@ -212,6 +215,8 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
 
 export async function fetchPublisher(hint, now) {
   const url = canonicalUrl(hint.url);
+  const paper = arxivId(url);
+  if (paper) return fetchArxivPaper(paper, { hint, now, get: fetchPublic, permitted: allowedByRobots });
   if (!await allowedByRobots(url)) return null;
   // Some publisher pages (heavy announcement pages) exceed the default limit; 5 MB still bounds the download.
   const response = await fetchPublic(url, { limit: 5_000_000 });

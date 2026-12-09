@@ -138,7 +138,7 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       try {
         [planned] = await planCandidates(run, {
           sources: db.scoredByUrl(RUBRIC_VERSION, urls), corpus, registry, formats: [format], excludedEvents: usedEvents, now, log,
-          curated: { leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format },
+          curated: { leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format, question: option.centralQuestion },
         });
         break;
       } catch (error) {

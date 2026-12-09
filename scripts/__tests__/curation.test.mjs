@@ -39,6 +39,22 @@ test('a curated plan sees only the chosen sources, lead first, with the editor n
   assert.equal(seen.data.sources[0].excerpts.length, 1, 'the planner sees up to four passages per source');
 });
 
+test('a full paper reaches the planner as its passages on the central question, about 12k characters, cited with its version', async () => {
+  const filler = (n) => `Section ${n} discusses unrelated architecture details at length without touching the topic of interest here.`;
+  const passages = [...Array.from({ length: 1500 }, (_, n) => filler(n)), 'Serving cost per token falls by 40% when requests are batched, the paper reports.'];
+  const paper = { ...pool[0], url: 'https://arxiv.org/abs/2612.00001', publisher: 'arXiv', passages, paper: { id: '2612.00001', version: 2, license: 'arxiv' } };
+  let seen;
+  const [brief] = await planCandidates(async ({ data }) => { seen = data; return candidate(); },
+    { sources: [paper, pool[1], pool[2]], corpus: [], registry: loadRegistry(), formats: ['analysis'], now,
+      curated: { ...curated, leadUrl: paper.url, question: 'What drives the serving cost per token?' } });
+  const sent = seen.sources[0];
+  assert.ok(sent.passages.join('').length <= 12000, 'capped near today\'s size');
+  assert.ok(sent.passages.some((line) => /Serving cost per token/.test(line)), 'the passage on the question is kept, though it is last');
+  assert.deepEqual([sent.paper.id, sent.paper.version], ['2612.00001', 2]);
+  assert.match(sent.paper.license, /authors keep all rights/);
+  assert.equal(brief.lead.passages.length, passages.length, 'the brief keeps the whole paper for the writer and the fact-check');
+});
+
 test('a curated plan explains why it cannot be used', async () => {
   const plan = (overrides, extra = {}) => planCandidates(async () => candidate(overrides),
     { sources: pool, corpus: [], registry: loadRegistry(), formats: ['analysis'], now, curated, ...extra });
