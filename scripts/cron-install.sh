@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Schedules the daily editorial runs on this machine.
 #
-#   scripts/cron-install.sh [--draft-time=HH:MM] [--publish-time=HH:MM] [--uninstall]
+#   scripts/cron-install.sh [--draft-time=HH:MM] [--publish-time=HH:MM] [--desk-host=LAN-IP] [--no-desk] [--uninstall]
 #
 # Two runs a day, Asia/Kolkata time:
 #   draft   (default 09:00) drafts the day's article into the review window
 #   publish (default 14:30) publishes it unless it was nixed or paused in the desk
+# With systemd, the editor's desk also runs as a service (intelleo-editorial-desk): started at boot, restarted if it
+# stops, and independent of any terminal. --desk-host also serves it on that LAN address; --no-desk leaves it out.
+# After pulling new desk code: systemctl --user restart intelleo-editorial-desk
 # Uses systemd user timers when available (Persistent=true, so a run missed
 # while the machine was asleep happens at next boot), otherwise crontab entries.
 # A day the machine is off is a missed day.
@@ -14,8 +17,12 @@ set -euo pipefail
 DRAFT_TIME="09:00"
 PUBLISH_TIME="14:30"
 UNINSTALL=0
+DESK=1
+DESK_HOST=""
 for arg in "$@"; do
   case "$arg" in
+    --desk-host=*) DESK_HOST="${arg#--desk-host=}" ;;
+    --no-desk) DESK=0 ;;
     --draft-time=*) DRAFT_TIME="${arg#--draft-time=}" ;;
     --publish-time=*) PUBLISH_TIME="${arg#--publish-time=}" ;;
     --uninstall) UNINSTALL=1 ;;
@@ -47,6 +54,8 @@ remove_units() {
     systemctl --user disable --now "$unit.timer" 2>/dev/null || true
     rm -f "$UNIT_DIR/$unit.service" "$UNIT_DIR/$unit.timer"
   done
+  systemctl --user disable --now "$PREFIX-desk.service" 2>/dev/null || true
+  rm -f "$UNIT_DIR/$PREFIX-desk.service"
   systemctl --user daemon-reload
 }
 
@@ -99,15 +108,46 @@ WantedBy=timers.target
 UNIT
 }
 
+# The desk as a long-running service: restarted whenever it stops (a crash, or the LAN address not up yet at boot).
+write_desk_unit() {
+  cat >"$UNIT_DIR/$PREFIX-desk.service" <<UNIT
+[Unit]
+Description=Intelleo editor's desk
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=$REPO
+Environment=PATH=$RUN_PATH
+Environment=PUBLISH_TIME=$PUBLISH_TIME
+ExecStart=$NODE --disable-warning=ExperimentalWarning --env-file-if-exists=$REPO/.env $REPO/scripts/desk.mjs${DESK_HOST:+ --host=$DESK_HOST}
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+UNIT
+}
+
 if have_systemd; then
   mkdir -p "$UNIT_DIR"
   remove_units
   write_unit draft draft "$DRAFT_TIME" "Intelleo editorial: draft into the review window"
   write_unit publish publish "$PUBLISH_TIME" "Intelleo editorial: publish due drafts"
+  [ "$DESK" = 1 ] && write_desk_unit
   systemctl --user daemon-reload
   systemctl --user enable --now "$PREFIX-draft.timer" "$PREFIX-publish.timer"
   echo "Installed systemd timers:"
   systemctl --user list-timers "$PREFIX-*" --no-pager --no-legend || true
+  if [ "$DESK" = 1 ]; then
+    systemctl --user enable --now "$PREFIX-desk.service"
+    echo
+    echo "The editor's desk runs as $PREFIX-desk.service: http://${DESK_HOST:-127.0.0.1}:4400"
+    echo "  logs:    journalctl --user -u $PREFIX-desk -f"
+    echo "  restart: systemctl --user restart $PREFIX-desk   (after pulling new desk code)"
+  fi
   if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
     echo
     echo "Note: the timers only run while you are logged in. To run them when logged out too:"
@@ -121,5 +161,5 @@ else
   { crontab -l 2>/dev/null | grep -v "$CRON_MARK" || true; cron_line draft "$DRAFT_TIME"; cron_line publish "$PUBLISH_TIME"; } | crontab -
   echo "Installed crontab entries for draft ($DRAFT_TIME) and publish ($PUBLISH_TIME)."
 fi
-echo "Review drafts: npm run desk, then open http://127.0.0.1:4400"
+[ "$DESK" = 1 ] && have_systemd || echo "Review drafts: npm run desk, then open http://127.0.0.1:4400"
 echo "Logs: $REPO/.editorial/logs/"
