@@ -30,7 +30,10 @@ expires after a week) or **edit** a draft. An edit re-runs the quality checks
 and the fact-check; if the fact-check objects you can fix it or publish anyway,
 and the override is recorded on the run and in the PR. Edited articles show
 "Reviewed and edited by …" (`reviewedBy` in frontmatter). A desktop notice
-(`notify-send`) says when a draft is ready.
+(`notify-send`) says when a draft is ready. With systemd, `scripts/cron-install.sh`
+also runs the desk as a service (`intelleo-editorial-desk`), so it stays up
+across reboots, crashes and closed terminals; after pulling new desk code,
+`systemctl --user restart intelleo-editorial-desk`.
 
 The desk's **Articles** tab is one table (20, 50 or 100 a page, filterable) of
 drafts and every article on `origin/main`. Published articles can be **edited**
@@ -182,8 +185,11 @@ citations.
 4. Try it: `scripts/daily-run.sh --dry-run`, then read `.editorial/logs/`.
 5. Schedule it: `scripts/cron-install.sh` (systemd user timers, or crontab where
    systemd is unavailable; `--draft-time=HH:MM` and `--publish-time=HH:MM` in IST,
-   `--uninstall` to remove). For
-   runs while logged out, enable lingering: `sudo loginctl enable-linger $USER`.
+   `--uninstall` to remove). With systemd it also installs the desk as a service
+   that restarts whenever it stops (`--desk-host=<LAN IP>` to serve it on the
+   network, `--no-desk` to leave it out; logs: `journalctl --user -u
+   intelleo-editorial-desk`). For runs while logged out, enable lingering:
+   `sudo loginctl enable-linger $USER`.
 
 The scheduled run (`scripts/daily-run.sh`) uses its own worktree at
 `.editorial/worktree`, reset to `origin/main` each time, so uncommitted work or
