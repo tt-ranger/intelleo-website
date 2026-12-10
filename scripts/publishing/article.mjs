@@ -904,21 +904,27 @@ export function readerIssues(draft, brief) {
   // at most, which is acceptable).
   const dataPoints = (text) => (text.match(/(?<![\p{L}\d.,-])\d[\d,]*(?:\.\d+)?(?![\p{L}\d])/gu) ?? [])
     .map((value) => Number(value.replace(/,/g, ''))).filter((value) => !(Number.isInteger(value) && value >= 1900 && value <= 2100));
-  const counted = paragraphs.map((paragraph) => dataPoints(prose(paragraph)));
+  // The reader brief's own numbers (core finding and results) must stay, so they do not count against the budget:
+  // otherwise trimming numbers and restoring the results undo each other on every patch.
+  const points = [['core finding', reader.coreFinding, 2], ...reader.results.map((result, n) => [`result ${n + 1}`, result, 4])];
+  const required = points.flatMap(([, point]) => (point ? dataPoints(point.text) : []));
+  const isRequired = (value) => required.some((kept) => kept === value || Math.round(kept) === value);
+  const counted = paragraphs.map((paragraph) => dataPoints(prose(paragraph)).filter((value) => !isRequired(value)));
   const total = counted.reduce((sum, values) => sum + values.length, 0);
   if (total > MAX_READER_NUMBERS) {
     const heavy = counted.map((values, index) => ({ index, n: values.length })).filter(({ n }) => n >= 2)
       .sort((a, b) => b.n - a.n).slice(0, 3).map(({ index }) => ({ paragraph: index + 1 }));
-    issues.push({ message: `The body uses ${total} numbers; a general reader can follow at most ${MAX_READER_NUMBERS}. Keep the few that carry the finding, round them, and say what each means.`, parts: heavy });
+    const keep = required.length ? ` Keep the key results' numbers (${[...new Set(required)].join(', ')}); cut others.` : '';
+    issues.push({ message: `The body uses ${total} numbers beyond the key results; a general reader can follow at most ${MAX_READER_NUMBERS}. Keep the few that carry the finding, round them, and say what each means.${keep}`, parts: heavy });
   }
   const body = numbersIn(prose(paragraphs.join(' ')));
   // The template's sections: 2 carries the finding, 4 the results (by position, whatever their headings say).
   const headings = (draft.body ?? '').split('\n').filter((line) => /^##\s/.test(line)).map((line) => clean(line.slice(3)));
   const section = (n) => (headings[n - 1] ? [{ section: headings[n - 1] }] : []);
-  for (const [label, point, at] of [['core finding', reader.coreFinding, 2], ...reader.results.map((result, n) => [`result ${n + 1}`, result, 4])]) {
+  for (const [label, point, at] of points) {
     const values = point ? dataPoints(point.text) : [];
     if (values.length && !values.some((value) => body.includes(value) || body.includes(Math.round(value)))) {
-      issues.push({ message: `The article leaves out the reader brief's ${label} ("${point.text.slice(0, 140)}"): state it, with its number, where it belongs.`, parts: section(at) });
+      issues.push({ message: `The article leaves out the reader brief's ${label} ("${point.text.slice(0, 140)}"): state it, with its number, where it belongs, without adding other numbers.`, parts: section(at) });
     }
   }
   return issues;

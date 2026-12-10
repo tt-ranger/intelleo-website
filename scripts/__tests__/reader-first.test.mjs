@@ -101,8 +101,10 @@ test('reader checks: no machinery words, few numbers, and the brief\'s results i
   const body = (text) => ({ body: `## What is it?\n\n${text}\n\n## What did they find?\n\nA finding.\n\n## How?\n\nA test.\n\n## Results?\n\nResults.`, description: 'x', answer: 'y' });
   const meta = readerIssues(body('The supplied sources show agents falter by 8.1% and 30% of the gap.'), brief);
   assert.match(meta.map(({ message }) => message).join(), /supplied sources/);
-  const crowded = readerIssues(body('Scores of 8.1, 20.4, 30, 41, 55, 40, 37, 12, 19 and 77 were seen on GPT-5 and Qwen3 in 2026.'), brief);
-  assert.match(crowded.map(({ message }) => message).join(), /uses 10 numbers/);
+  const crowded = readerIssues(body('Scores of 8.1, 20.4, 30, 41, 55, 40, 37, 12, 19, 77, 64 and 91 were seen on GPT-5 and Qwen3 in 2026.'), brief);
+  assert.match(crowded.map(({ message }) => message).join(), /uses 9 numbers beyond the key results.*Keep the key results' numbers \(8\.1, 20\.4, 30\)/);
+  const kept = readerIssues(body('Agents fell 8.1% to 20.4%, closing 30% of the gap; others scored 41, 55, 40, 37, 12, 19, 77 and 64.'), brief);
+  assert.ok(!kept.some(({ message }) => /numbers beyond/.test(message)), 'the key results\' numbers do not count against the budget');
   const missing = readerIssues(body('Agents did worse on hidden tasks.'), brief);
   assert.ok(missing.some(({ message, parts }) => /result 1/.test(message) && parts[0].section === 'Results?'), 'a missing result is patched in its section');
   assert.equal(readerIssues(body('Agents fell 8.1% to 20.4%, and the best closed 30% of the gap.'), brief).length, 0);
