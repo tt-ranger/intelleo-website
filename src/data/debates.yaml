@@ -1,0 +1,29 @@
+# Live debates: the questions the field is actively arguing about.
+#
+# The hero editor (scripts/publishing/research.mjs) scores each candidate's `salience`: how much it advances one of
+# these debates (or another of similar weight). A new measurement, result or reversal on one of them can lead the day
+# even when it changes no engineering decision yet. Edit freely: add a debate when a question heats up, remove one
+# when it cools. `id` is recorded with the hero pick; `question` is what readers want answered.
+
+debates:
+  - id: self-improvement
+    name: Recursive self-improvement and AI-automated research
+    question: Can AI systems improve AI research, and themselves, in ways that hold up and compound?
+  - id: eval-integrity
+    name: Whether benchmarks measure what they claim
+    question: Do benchmark gains reflect real capability, or contamination, overfitting and gaming?
+  - id: agent-reliability
+    name: Agent reliability
+    question: Can autonomous agents be trusted to finish long tasks correctly without supervision?
+  - id: open-vs-closed
+    name: The open versus closed model gap
+    question: How far behind the frontier are open-weight models, and is the gap closing?
+  - id: inference-cost
+    name: The cost of intelligence
+    question: How fast is the cost of running capable models falling, and what does that unlock?
+  - id: safety-refusals
+    name: Safety, refusals and control
+    question: How well do safety measures work, and what do they cost in usefulness?
+  - id: small-local-models
+    name: Small and local models
+    question: How much capability fits on a laptop or phone, and when is it enough?

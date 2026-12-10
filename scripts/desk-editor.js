@@ -19,7 +19,7 @@ const SVG = new Map();   // figure index -> { svg, problem }
 
 const BOX_TYPES = { tldr: 'In brief', metrics: 'By the numbers', steps: 'The steps', mythPairs: 'Belief vs evidence', verdict: 'Verdict', checklist: 'Checklist', callout: 'Note' };
 const LABELLED = new Set(['steps', 'mythPairs', 'verdict', 'callout', 'checklist']);
-const SOURCED_KINDS = new Set(['timeline', 'chart', 'stat']);
+const SOURCED_KINDS = new Set(['timeline', 'chart', 'paired', 'stat']);
 
 function toast(text, ms = 6000) { const t = $('#ed-toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, ms); }
 // ---- Autosave: work in progress is kept on the desk (no checks, no cost); "Save and check" commits it. ----
@@ -118,7 +118,8 @@ function figureHtml(block) {
     return `<label>${label}<input class="ed-in" data-fig="${block.index}" data-k="${k}" ${n !== null ? `data-item="${n}"` : ''} ${sub !== null ? `data-sub="${sub}"` : ''} value="${esc(value ?? '')}"></label>`;
   };
   const rows = f.items.map((item, n) => `<div class="row">${input('label', 'Label', n)}${['flow', 'decision', 'timeline', 'quadrant', 'stat'].includes(f.kind) ? input('detail', 'Detail', n) : ''}
-    ${['chart', 'stat'].includes(f.kind) ? input('value', 'Value', n) : ''}
+    ${['chart', 'paired', 'stat'].includes(f.kind) ? input('value', f.kind === 'paired' ? esc(f.columns?.[0] ?? 'Value') : 'Value', n) : ''}
+    ${f.kind === 'paired' ? input('value2', esc(f.columns?.[1] ?? 'Second value'), n) : ''}
     ${f.kind === 'comparison' ? (f.columns ?? []).map((_c, c) => input('cells', `${esc(f.columns[c])}`, n, c)).join('') : ''}
     ${sourced ? `<label>Source<select class="ed-in" data-fig="${block.index}" data-item="${n}" data-k="sourceId">${sourceOptions(item.sourceId, 'id')}</select></label>
       <label style="grid-column:1/-1">Exact quote from the source<textarea class="ed-in" rows="2" data-fig="${block.index}" data-item="${n}" data-k="excerpt">${esc(item.excerpt ?? '')}</textarea></label>` : ''}</div>`).join('');
@@ -126,8 +127,8 @@ function figureHtml(block) {
     ${shown?.problem ? `<div class="problem">${esc(shown.problem)}</div>` : ''}
     <input class="ed-f" style="font-style:italic;color:var(--muted);margin-top:8px" data-fig="${block.index}" data-k="caption" value="${esc(f.caption)}" placeholder="Caption">
     <details><summary>Edit figure data (${esc(f.kind)})</summary>
-      <div class="row">${input('title', 'Title')}${input('alt', 'Alt text')}${['chart', 'stat'].includes(f.kind) ? input('units', 'Units') : ''}
-      ${f.kind === 'comparison' ? (f.columns ?? []).map((_c, c) => `<label>Column ${c + 1}<input class="ed-in" data-fig="${block.index}" data-k="columns" data-col="${c}" value="${esc(f.columns[c])}"></label>`).join('') : ''}
+      <div class="row">${input('title', 'Title')}${input('alt', 'Alt text')}${['chart', 'paired', 'stat'].includes(f.kind) ? input('units', 'Units') : ''}
+      ${['comparison', 'paired'].includes(f.kind) ? (f.columns ?? []).map((_c, c) => `<label>${f.kind === 'paired' ? 'Series' : 'Column'} ${c + 1}<input class="ed-in" data-fig="${block.index}" data-k="columns" data-col="${c}" value="${esc(f.columns[c])}"></label>`).join('') : ''}
       ${f.kind === 'quadrant' ? `<label>X axis<input class="ed-in" data-fig="${block.index}" data-k="axes" data-sub="x" value="${esc(f.axes?.x)}"></label><label>Y axis<input class="ed-in" data-fig="${block.index}" data-k="axes" data-sub="y" value="${esc(f.axes?.y)}"></label>` : ''}</div>
       ${rows}${sourced ? '<p style="font-size:12px;color:var(--muted)">Values and dates must appear in the quoted passage; the fact-check re-verifies them on save.</p>' : ''}
     </details></div>`;
@@ -302,7 +303,7 @@ document.addEventListener('input', (event) => {
     else if (k === 'axes') f.axes = { ...f.axes, [sub]: el.value };
     else if (item === undefined) f[k] = el.value;
     else if (k === 'cells') f.items[Number(item)].cells[Number(sub)] = el.value;
-    else if (k === 'value') f.items[Number(item)].value = el.value === '' ? null : Number(el.value);
+    else if (k === 'value' || k === 'value2') f.items[Number(item)][k] = el.value === '' ? null : Number(el.value);
     else f.items[Number(item)][k] = el.value;
     touch(); scheduleFigure(index);
   }

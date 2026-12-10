@@ -3,11 +3,14 @@
  * SVG and encoded as WebP. Figures that carry numbers or dates must quote the
  * source passage that states them, like the claim ledger.
  */
+import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { clean, numbersIn, quotedSource, throwAll } from './quotes.mjs';
 
-export const FIGURE_KINDS = ['flow', 'decision', 'comparison', 'timeline', 'quadrant', 'chart', 'stat'];
-const SOURCED = new Set(['timeline', 'chart', 'stat']);
+// "paired": two values per row (visible vs hidden, before vs after). "paper": a research paper's own figure, reused
+// unchanged where its licence allows (paper-figures.mjs), read from its cached file and always credited.
+export const FIGURE_KINDS = ['flow', 'decision', 'comparison', 'timeline', 'quadrant', 'chart', 'paired', 'stat', 'paper'];
+const SOURCED = new Set(['timeline', 'chart', 'paired', 'stat']);
 export const WIDTH = 1200;
 
 const C = {
@@ -77,7 +80,9 @@ export function validateFigures(figures, sources) {
   }
   const problems = [];
   const fail = (index, message) => problems.push(`Figure ${index + 1}: ${message}`);
-  if (new Set(figures.map(({ kind }) => kind)).size !== figures.length) problems.push('Use a different kind for each figure.');
+  // Two of a paper's own figures may sit in one article; drawn figures differ in kind.
+  const drawn = figures.filter(({ kind }) => kind !== 'paper');
+  if (new Set(drawn.map(({ kind }) => kind)).size !== drawn.length) problems.push('Use a different kind for each figure.');
   figures.forEach((figure, index) => {
     const { kind, items = [], columns = [], axes = {} } = figure;
     if (!FIGURE_KINDS.includes(kind)) fail(index, `kind must be one of ${FIGURE_KINDS.join(', ')}.`);
@@ -113,8 +118,24 @@ export function validateFigures(figures, sources) {
         if (!len(axes.x, 3, 40) || !len(axes.y, 3, 40)) fail(index, 'quadrant needs x and y axis labels of 3–40 characters.');
         break;
       case 'chart':
-        count(2, 5); labels(3, 40);
+        count(2, 8); labels(3, 40);
         if (!len(figure.units, 1, 18)) fail(index, 'chart needs one common unit of 1–18 characters.');
+        if (hasReference(figure)) {
+          const { reference } = figure;
+          if (!len(reference.label, 3, 40)) fail(index, 'a chart reference line needs a label of 3–40 characters.');
+          if (!quotedSource(reference, sources) || !Number.isFinite(reference.value) || reference.value < 0
+              || !numbersIn(clean(reference.excerpt)).includes(reference.value)) {
+            fail(index, 'a chart reference line needs its value quoted from a source.');
+          }
+        }
+        break;
+      case 'paired':
+        count(2, 6); labels(3, 40);
+        if (columns.length !== 2 || columns.some((column) => !len(column, 2, 24))) fail(index, 'paired needs two series names of 2–24 characters in columns.');
+        if (!len(figure.units, 1, 18)) fail(index, 'paired needs one common unit of 1–18 characters.');
+        break;
+      case 'paper':
+        if (!PAPER_FILE.test(figure.file ?? '') || !len(figure.credit, 20, 400)) fail(index, "a paper's figure needs its prepared file and credit.");
         break;
       case 'stat':
         count(1, 1); labels(6, 80); details(0, 120);
@@ -129,15 +150,22 @@ export function validateFigures(figures, sources) {
           continue;
         }
         const quote = clean(item.excerpt);
-        if ((kind === 'chart' || kind === 'stat')
-            && (!Number.isFinite(item.value) || item.value < 0 || !numbersIn(quote).includes(item.value))) {
-          fail(index, 'each value must appear in its quoted passage.');
+        const values = kind === 'paired' ? [item.value, item.value2] : [item.value];
+        if (kind !== 'timeline' && values.some((value) => !Number.isFinite(value) || value < 0 || !numbersIn(quote).includes(value))) {
+          fail(index, kind === 'paired' ? 'both values of a row must appear in its quoted passage.' : 'each value must appear in its quoted passage.');
         }
       }
     }
   });
   throwAll(problems);
 }
+
+// Where paper-figures.mjs keeps prepared paper figures; nothing else is ever read as a figure.
+export const PAPER_FIGURE_DIR = '.editorial/paper-figures';
+const PAPER_FILE = /^\.editorial\/paper-figures\/[A-Za-z0-9._-]+\.webp$/;
+
+/** A chart's optional reference line (e.g. "Expert solution: 60"); an empty label means none. */
+const hasReference = (figure) => Boolean(clean(figure.reference?.label));
 
 const formatValue = (value) => (Number.isInteger(value) ? value.toLocaleString('en-US') : String(value));
 /** "45 minutes", but "10%" and "3×": symbol units attach without a space. */
@@ -262,20 +290,51 @@ const RENDER = {
     return frame(title, top + size + 70, cells.join('') + axisY + axisX);
   },
 
-  chart({ title, items, units }) {
-    const max = Math.max(1, ...items.map(({ value }) => value));
-    const top = 170;
-    const row = 84;
+  chart(figure) {
+    const { title, items, units } = figure;
+    const reference = hasReference(figure) ? figure.reference : null;
+    const max = Math.max(1, ...items.map(({ value }) => value), reference?.value ?? 0);
+    const top = reference ? 200 : 170;
+    // Up to eight bars: rows tighten past five so the figure stays within the article's height limit.
+    const row = items.length > 5 ? 64 : 84;
+    const bar = items.length > 5 ? 40 : 48;
     const barX = 470;
     const barW = 520;
     const bars = items.map((item, i) => {
       const y = top + i * row;
-      return `${textBlock(item.label, { x: 64, y: y + 26, width: 380, size: 18, center: true, maxLines: 2 })}
-        <rect x="${barX}" y="${y}" width="${barW}" height="48" rx="8" fill="${C.panel}"/>
-        <rect x="${barX}" y="${y}" width="${Math.max(4, (barW * item.value) / max).toFixed(1)}" height="48" rx="8" fill="${C.copper}"/>
-        <text x="${barX + barW + 18}" y="${y + 32}" font-size="19" fill="${C.text}" font-weight="bold">${xml(withUnits(item.value, units))}</text>`;
+      return `${textBlock(item.label, { x: 64, y: y + bar / 2 + 2, width: 380, size: 18, center: true, maxLines: 2 })}
+        <rect x="${barX}" y="${y}" width="${barW}" height="${bar}" rx="8" fill="${C.panel}"/>
+        <rect x="${barX}" y="${y}" width="${Math.max(4, (barW * item.value) / max).toFixed(1)}" height="${bar}" rx="8" fill="${C.copper}"/>
+        <text x="${barX + barW + 18}" y="${y + bar / 2 + 7}" font-size="19" fill="${C.text}" font-weight="bold">${xml(withUnits(item.value, units))}</text>`;
     });
-    return frame(title, top + items.length * row + 40, bars.join(''));
+    const bottom = top + items.length * row;
+    const line = reference ? (() => {
+      const x = (barX + (barW * reference.value) / max).toFixed(1);
+      return `<line x1="${x}" y1="${top - 14}" x2="${x}" y2="${bottom - row + bar + 10}" stroke="${C.bright}" stroke-width="2" stroke-dasharray="7 6"/>
+        <text x="${x}" y="${top - 24}" font-size="16" fill="${C.bright}" text-anchor="middle">${xml(`${clean(reference.label)}: ${withUnits(reference.value, units)}`)}</text>`;
+    })() : '';
+    return frame(title, bottom + 40, bars.join('') + line);
+  },
+
+  paired({ title, items, units, columns }) {
+    const max = Math.max(1, ...items.flatMap(({ value, value2 }) => [value, value2]));
+    const top = 210;
+    const row = 104;
+    const barX = 430;
+    const barW = 560;
+    const colors = [C.copper, '#7CC4B8'];
+    const legend = columns.map((name, c) => `<rect x="${64 + c * 300}" y="150" width="22" height="22" rx="4" fill="${colors[c]}"/>
+      <text x="${96 + c * 300}" y="168" font-size="18" fill="${C.text}">${xml(name)}</text>`).join('');
+    const rows = items.map((item, i) => {
+      const y = top + i * row;
+      const bars = [item.value, item.value2].map((value, c) => {
+        const by = y + c * 40;
+        return `<rect x="${barX}" y="${by}" width="${Math.max(4, (barW * value) / max).toFixed(1)}" height="32" rx="6" fill="${colors[c]}"/>
+          <text x="${barX + Math.max(4, (barW * value) / max) + 12}" y="${by + 23}" font-size="17" fill="${C.text}" font-weight="bold">${xml(withUnits(value, units))}</text>`;
+      }).join('');
+      return `${textBlock(item.label, { x: 64, y: y + 44, width: 340, size: 18, center: true, maxLines: 2 })}${bars}`;
+    });
+    return frame(title, top + items.length * row + 30, legend + rows.join(''));
   },
 
   stat({ title, items: [item], units }) {
@@ -298,7 +357,12 @@ export function figureSvg(figure) {
   return RENDER[figure.kind](figure);
 }
 
+/** The figure as WebP: drawn from its spec, or a paper's own figure read from the file prepared for it. */
 export async function renderFigure(figure) {
+  if (figure.kind === 'paper') {
+    if (!PAPER_FILE.test(figure.file ?? '') || figure.file.includes('..')) throw new Error("A paper's figure must come from its prepared file.");
+    return readFileSync(figure.file);
+  }
   return sharp(Buffer.from(figureSvg(figure))).webp({ quality: 88 }).toBuffer();
 }
 

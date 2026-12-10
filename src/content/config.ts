@@ -52,9 +52,19 @@ const blog = defineCollection({
       author: z.string().default('Sandeep Sudheendra'),
       tags: z.array(z.string()).default([]),
 
-      // Minimum three dated sources. Citation density is the strongest
-      // documented lever on generative-engine visibility.
-      sources: z.array(source).min(3, 'at least 3 dated sources are required'),
+      // Minimum three dated sources, unless the article declares its basis: "single" rests on one source that carries
+      // it alone (a paper explained), "supported" on it and at least one more found for what it lacked
+      // (scripts/publishing/sufficiency.mjs). Citation density is the strongest documented lever on generative-engine
+      // visibility. The minimum per basis is checked below and in scripts/lib/checks.mjs.
+      sources: z.array(source).min(1, 'at least 1 dated source is required'),
+      basis: z.enum(['single', 'supported']).optional(),
+      // Figures taken from a research paper, reused where its licence allows or redrawn from it, each credited.
+      figureCredits: z.array(z.object({
+        src: z.string().regex(/^\/images\/editorial\/[a-z0-9-]+-figure-[1-9]\.webp$/),
+        credit: z.string().min(20).max(400),
+        license: z.string().min(2),
+        mode: z.enum(['reused', 'redrawn']),
+      })).max(3).optional(),
 
       // Recency axis. Freshness is checked against newsHookMaxAgeDays by the gate.
       newsHook: z
@@ -78,7 +88,7 @@ const blog = defineCollection({
         'what-changed', 'comparison', 'decision-guide', 'myth-vs-evidence', 'playbook', 'how-it-works', 'field-guide',
       ]).optional(),
       // Template the article was written to (supersedes `shape`). Mirrors TEMPLATES in scripts/publishing/templates.mjs.
-      template: z.enum(['dispatch', 'teardown', 'scorecard', 'mythbuster', 'playbook']).optional(),
+      template: z.enum(['dispatch', 'teardown', 'scorecard', 'mythbuster', 'explained', 'playbook']).optional(),
       // Title style, and a short line above the title. Mirrors scripts/publishing/headers.mjs.
       headerStyle: z.enum(['casual', 'contrarian', 'versus', 'equation', 'question']).optional(),
       kicker: z.string().min(8).max(60).optional(),
@@ -107,6 +117,14 @@ const blog = defineCollection({
       correction: z.string().min(10).optional(),
     })
     .superRefine((data, ctx) => {
+      const minimum = data.basis === 'single' ? 1 : data.basis === 'supported' ? 2 : 3;
+      if (data.sources.length < minimum) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['sources'],
+          message: `at least ${minimum} dated sources are required${data.basis ? ` for basis "${data.basis}"` : ''}`,
+        });
+      }
       const allowed = SUBJECTS_BY_CLUSTER[data.cluster] ?? [];
       if (!allowed.includes(data.subject)) {
         ctx.addIssue({

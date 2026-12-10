@@ -80,6 +80,12 @@ penalizing a release report for leaving unsupported performance claims out.
 If a context is given, judge the draft against it: the central question it must answer, the gaps the sources leave
 (what the article cannot claim) and each source's role. Do not ask for material the sources cannot provide, and do
 not penalize a draft for attributing what only one source reports.
+When the context's basis is "single", or it gives a readerBrief, the article rests on one source (a piece of work it
+explains) by design: do not block it for that, nor for adding little beyond that work's own conclusions; block it only
+for retelling the work section by section instead of selecting. When the context names a reader and gives a readerBrief, the article
+explains one piece of work to that reader: block it if a smart reader outside the field could not follow a section
+(an undefined term, a pile of numbers, unexplained method detail), or if it retells the work instead of selecting
+what the readerBrief chose.
 For each issue list in paragraphs the numbered paragraphs it concerns (0 for the title, kicker, description or answer;
 empty only when it concerns the whole article, such as its angle or structure).${previous ? `
 This is a recheck of a revised draft. previousIssues lists what the last review found; changedParagraphs lists the

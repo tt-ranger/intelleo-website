@@ -13,6 +13,8 @@ const warn = (code, message) => ({ level: 'warn', code, message });
 
 export const MIN_WORDS = 1200;
 export const MIN_SOURCES = 3;
+// An article that declares its basis may rest on fewer sources (scripts/publishing/sufficiency.mjs).
+export const BASIS_SOURCES = Object.freeze({ single: 1, supported: 2 });
 export const MIN_INTERNAL_LINKS = 2;
 export const DUPLICATE_THRESHOLD = 0.5;
 /** Share of distinctive title+answer words two articles may have in common. */
@@ -36,8 +38,15 @@ export function checkSubstance(article) {
 export function checkSources(article) {
   const out = [];
   const sources = article.data.sources ?? [];
-  if (sources.length < MIN_SOURCES) {
-    out.push(err('few-sources', `${sources.length} sources; minimum is ${MIN_SOURCES}.`));
+  const minimum = BASIS_SOURCES[article.data.basis] ?? MIN_SOURCES;
+  if (sources.length < minimum) {
+    out.push(err('few-sources', `${sources.length} sources; minimum is ${minimum}${article.data.basis ? ` for basis "${article.data.basis}"` : ''}.`));
+  }
+  // Every figure taken from a paper is credited, and every credit names a figure the body shows with the credit.
+  for (const { src, credit } of article.data.figureCredits ?? []) {
+    const shown = [...(article.body ?? '').matchAll(/!\[[^\]]*\]\(([^)\s]+)\)\s*\n\s*\n\*Figure \d+: (.*)\*/g)].find(([, url]) => url === src);
+    if (!shown) out.push(err('figure-credit', `${src} is credited but not shown in the body.`));
+    else if (!shown[2].includes(credit.slice(0, 40))) out.push(err('figure-credit', `${src} must carry its credit in its caption.`));
   }
   if (new Set(sources.map((source) => source?.url)).size < sources.length) {
     out.push(err('duplicate-source', 'Each citation must refer to a distinct URL.'));
