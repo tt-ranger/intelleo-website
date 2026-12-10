@@ -501,8 +501,10 @@ export class EditorialStore {
   }
 
   /** Event IDs already drafted, published or nixed, so a retry never repeats (or revives) a story. */
-  usedEvents() {
-    return this.db.prepare("select draft from runs where status in ('pending', 'paused', 'opened', 'published', 'nixed') and draft is not null").all()
+  // `nixed: false` leaves out stories whose draft the editor nixed, so the editor's own brief can draft them anew.
+  usedEvents({ nixed = true } = {}) {
+    const statuses = ['pending', 'paused', 'opened', 'published', ...(nixed ? ['nixed'] : [])].map((status) => `'${status}'`).join(', ');
+    return this.db.prepare(`select draft from runs where status in (${statuses}) and draft is not null`).all()
       .map(({ draft }) => JSON.parse(draft).eventId).filter(Boolean);
   }
 }

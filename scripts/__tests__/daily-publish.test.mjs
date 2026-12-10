@@ -227,6 +227,7 @@ test('nixing frees the day; paused drafts expire after a week', async () => {
   store.updateRun(run.id, { status: 'nixed' });
   assert.equal(store.succeededToday('2026-11-24', 'article'), false);
   assert.deepEqual(store.usedEvents(), [run.draft.eventId], 'a nixed story is not planned again');
+  assert.deepEqual(store.usedEvents({ nixed: false }), [], "but the editor's own brief may draft it anew");
 
   const paused = windowFixture({ now: morning });
   await paused.publisher.draftDaily();

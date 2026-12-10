@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { FIGURE_KINDS, figureSvg, renderFigure, renderTitleCard, validateFigures, withUnits, wrap } from '../publishing/figures.mjs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { FIGURE_KINDS, PAPER_FIGURE_DIR, figureSvg, renderFigure, renderTitleCard, validateFigures, withUnits, wrap } from '../publishing/figures.mjs';
 import { placeFigures, digestOf } from '../publishing/article.mjs';
 import { TEMPLATES, availableTemplates, fitTemplate, recentTemplates } from '../publishing/templates.mjs';
 import { chooseKickerStyle, chooseTitleStyle, headerProblems } from '../publishing/headers.mjs';
@@ -23,7 +24,41 @@ const valid = {
   quadrant: base('quadrant', ['TL', 'TR', 'BL', 'BR'].map((label) => item(`${label} cell`)), { axes: { x: 'Cost of error', y: 'Volume' } }),
   chart: base('chart', [item('Before', { value: 45, sourceId: 0, excerpt: quote }), item('After', { value: 12, sourceId: 0, excerpt: quote })], { units: 'minutes' }),
   stat: base('stat', [item('Build time after migration', { value: 12, sourceId: 0, excerpt: quote })], { units: 'min' }),
+  paired: base('paired', [item('Core build', { value: 45, value2: 12, sourceId: 0, excerpt: quote }), item('Same build, minutes', { value: 45, value2: 12, sourceId: 0, excerpt: quote })],
+    { units: 'minutes', columns: ['Before', 'After'] }),
+  paper: base('paper', [], { file: `${PAPER_FIGURE_DIR}/test-fixture-figure-1.webp`, credit: 'Figure 1 from Lee et al., “A Paper” (arXiv:2612.00001v2), CC BY 4.0.' }),
 };
+
+test.before(async () => {
+  mkdirSync(PAPER_FIGURE_DIR, { recursive: true });
+  writeFileSync(valid.paper.file, await sharp({ create: { width: 1200, height: 500, channels: 3, background: '#ffffff' } }).webp().toBuffer());
+});
+test.after(() => rmSync(valid.paper.file, { force: true }));
+
+test('a chart takes up to eight bars and a quoted reference line; a paired figure quotes both values of a row', async () => {
+  const eight = { ...valid.chart, items: Array.from({ length: 8 }, (_, n) => item(`System ${n + 1}`, { value: n % 2 ? 45 : 12, sourceId: 0, excerpt: quote })) };
+  assert.doesNotThrow(() => validateFigures([eight], sources));
+  assert.throws(() => validateFigures([{ ...eight, items: [...eight.items, eight.items[0]] }], sources), /2–8 items/);
+  const reference = { ...valid.chart, reference: { label: 'Before the migration', value: 45, sourceId: 0, excerpt: quote } };
+  assert.doesNotThrow(() => validateFigures([reference], sources));
+  assert.match(figureSvg(reference), /stroke-dasharray/);
+  assert.throws(() => validateFigures([{ ...reference, reference: { ...reference.reference, value: 50 } }], sources), /reference line/);
+  assert.doesNotThrow(() => validateFigures([{ ...valid.chart, reference: { label: '', value: 0, sourceId: -1, excerpt: '' } }], sources), 'an empty label means no line');
+  const meta = await sharp(await renderFigure(eight)).metadata();
+  assert.ok(meta.height <= 1400, 'eight bars stay within the height limit');
+  const madeUp = { ...valid.paired, items: [{ ...valid.paired.items[0], value2: 13 }, valid.paired.items[1]] };
+  assert.throws(() => validateFigures([madeUp], sources), /both values/);
+  assert.throws(() => validateFigures([{ ...valid.paired, columns: ['Before'] }], sources), /two series/);
+});
+
+test("a paper's figure is read only from its prepared file, is credited, and two may share an article", async () => {
+  assert.doesNotThrow(() => validateFigures([valid.paper, { ...valid.paper }], sources));
+  assert.throws(() => validateFigures([{ ...valid.paper, credit: '' }], sources), /prepared file and credit/);
+  for (const file of ['/etc/passwd', '.editorial/paper-figures/../../secret.webp', 'public/images/x.webp']) {
+    assert.throws(() => validateFigures([{ ...valid.paper, file }], sources), /prepared file/, file);
+    await assert.rejects(renderFigure({ ...valid.paper, file }), /prepared file/, file);
+  }
+});
 
 test('every figure kind validates and renders a 1200px WebP', async () => {
   for (const kind of FIGURE_KINDS) {

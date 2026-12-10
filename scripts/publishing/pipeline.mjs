@@ -6,7 +6,10 @@ import { attachExperience, EXPERIENCE_KIND } from './experience.mjs';
 import { clusterStories } from './stories.mjs';
 import { focusSources, sourceProblems } from './coherence.mjs';
 import { checkSources } from '../link-check.mjs';
-import { compose, gatherSupport, heroCandidates, pickHero, scoredCandidate } from './research.mjs';
+import { asSource, compose, gatherSupport, heroCandidates, pickHero, scoredCandidate } from './research.mjs';
+import { assessHero, needsMet } from './sufficiency.mjs';
+import { preparePaperFigures } from './paper-figures.mjs';
+import { arxivId } from './arxiv.mjs';
 
 // One article a day. A new domain earns trust through depth, not volume, and
 // scaled-content signals are site-wide.
@@ -35,7 +38,7 @@ export async function refreshBriefSources(brief, now, { fetchPage = fetchPublish
   if (failing.size) {
     log({ stage: 'link check', dropped: [...failing.values()].map(({ url, code, message }) => `${url}: ${code} (${message})`) });
     const kept = linked.filter(({ url }) => !failing.has(url));
-    if (failing.has(brief.lead.url) || sourceProblems(kept).length) return null;
+    if (failing.has(brief.lead.url) || sourceProblems(kept, { basis: brief.basis ?? null }).length) return null;
     brief = withoutSources(brief, new Set(failing.keys()));
   }
   const external = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
@@ -50,6 +53,35 @@ export async function refreshBriefSources(brief, now, { fetchPage = fetchPublish
   const lead = sources.find(({ id }) => id === brief.lead.id);
   if (!lead || !validEvent(brief, lead, now)) return null;
   return attachExperience({ ...brief, sources, lead });
+}
+
+/**
+ * How to support a hero, from its reader brief (sufficiency.mjs). A hero that is not itself a primary source needs
+ * the original behind it, so that becomes a need; an editor's added sources are always composed in. Returns
+ * `{ verdict, needs, route, standAlone }`: route "single" writes from the hero alone, "search" looks for the needs
+ * (or, with none, composes the editor's sources); `standAlone` says the hero may still go alone if no support fits.
+ */
+export function supportPlan(assessment, hero, { mustInclude = [] } = {}) {
+  const needs = [...assessment.brief.needs];
+  if (hero.kind !== 'primary' && needs.length < 3) {
+    needs.push({ need: 'The original paper, documentation or announcement behind this story', why: 'The hero is not a primary source.',
+      query: String(hero.title ?? '').split(/\s+/).slice(0, 6).join(' '), essential: true });
+  }
+  const verdict = assessment.verdict === 'sufficient' && needs.length ? 'needs-support' : assessment.verdict;
+  const route = verdict === 'sufficient' && !mustInclude.length ? 'single' : 'search';
+  const standAlone = verdict !== 'insufficient' && hero.kind === 'primary' && !mustInclude.length && !needs.some(({ essential }) => essential);
+  return { verdict, needs, route, standAlone };
+}
+
+/** The composition of an article written from its hero alone (basis "single"). */
+export function singleComposition(hero) {
+  return {
+    sources: [hero],
+    composition: {
+      sources: [{ url: hero.url, publisher: hero.publisher, role: 'hero', asOf: String(hero.date).slice(0, 10), use: 'the article\'s only source', found: 'hero' }],
+      timeline: [], notes: [], gaps: [],
+    },
+  };
 }
 
 /**
@@ -100,7 +132,8 @@ const FAILED_STORY_DAYS = 7;
 export async function draftArticle(db, run, { now = Date.now(), publishAt = now, illustrate, drawMascot, stage, curated = null, log = console.log, record = null } = {}) {
   const corpus = listPublished();
   const registry = loadRegistry();
-  const usedEvents = db.usedEvents();
+  // An editor's pick may redraft a story whose earlier draft they nixed; the daily run never does.
+  const usedEvents = db.usedEvents({ nixed: !curated });
   const note = (entry) => log(JSON.stringify(entry));
   // A story the daily run could not use is skipped for a week, so one stubborn story cannot take every day's slot.
   // An editor's own pick is never remembered as failed.
@@ -130,32 +163,67 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     title: row.title, publisher: row.publisher, origin: row.origin, total, scores, reason, centralQuestion, searchQueries })) });
 
   for (const option of options) {
-    const gathered = await gatherSupport(db, run, option, { now, mustInclude, log: note });
-    if (gathered.shortlist.length < 2) {
-      note({ stage: 'research', hero: option.row.title, rejected: `only ${gathered.shortlist.length} sources address the question` });
-      if (curated) throw new Error(`Too little material addresses "${option.centralQuestion}": ${gathered.shortlist.length} source(s) found.`);
-      failed(option);
-      continue;
+    let hero = asSource(option.row, 0, 'hero');
+    // A paper read before its figures were recorded (or recorded wrongly) is read again, so its own figures can be used.
+    if (arxivId(hero.url) && !hero.paper?.figures?.length) {
+      const page = await fetchPublisher({ url: hero.url, primary: true, date: hero.date }, now).catch(() => null);
+      if (page?.paper) hero = { ...hero, excerpts: page.excerpts, passages: page.passages, paper: page.paper };
     }
-    const composed = await compose(run, { option, hero: gathered.hero, shortlist: gathered.shortlist, now, mustInclude });
-    if (!composed.sources) {
-      note({ stage: 'compose', hero: option.row.title, rejected: composed.reason });
-      if (curated) throw new Error(`The sources do not compose into an article: ${composed.reason}.`);
-      failed(option);
-      continue;
+    // Sufficiency first: does the hero carry an article alone, and if not, what exactly is missing?
+    const assessment = await assessHero(run, hero, option);
+    const plan = supportPlan(assessment, hero, { mustInclude });
+    note({ stage: 'sufficiency', hero: option.row.title, verdict: plan.verdict, route: plan.route, concept: assessment.brief.concept.term,
+      needs: plan.needs.map(({ need, essential }) => `${need}${essential ? ' (essential)' : ''}`), dropped: assessment.dropped });
+    let composed = null;
+    let support = [];
+    if (plan.route === 'single') {
+      composed = singleComposition(hero);
+    } else {
+      if (plan.needs.length) {
+        const gathered = await gatherSupport(db, run, option, { now, mustInclude, log: note, needs: plan.needs });
+        const met = needsMet({ verdict: plan.verdict, brief: { needs: plan.needs } }, gathered.filled);
+        note({ stage: 'support', hero: option.row.title, filled: gathered.filled.map((index) => plan.needs[index]?.need), unfilled: met.unfilled.map(({ need }) => need) });
+        if (!met.ok) {
+          const reason = `essential material was not found: ${met.unfilled.filter(({ essential }) => essential).map(({ need }) => need).join('; ') || 'nothing filled a need'}`;
+          note({ stage: 'research', hero: option.row.title, rejected: reason });
+          if (curated) throw new Error(`The hero cannot carry an article: ${reason}.`);
+          failed(option);
+          continue;
+        }
+        support = gathered.shortlist;
+      } else {
+        support = mustInclude.map((row, index) => ({ ...asSource(row, index + 1, 'editor'), coherence: { need: -1, score: 2, reason: "the editor's pick" } }));
+      }
+      if (support.length) {
+        const attempt = await compose(run, { option, hero, shortlist: support, now, mustInclude, needs: plan.needs });
+        if (attempt.sources) composed = attempt;
+        else note({ stage: 'compose', hero: option.row.title, rejected: attempt.reason });
+      }
+      // Support that fills no need is not padding: a hero with all it needs goes alone.
+      if (!composed && plan.standAlone) composed = singleComposition(hero);
+      if (!composed) {
+        if (curated) throw new Error('The sources do not compose into an article; see the log.');
+        failed(option);
+        continue;
+      }
     }
-    note({ stage: 'compose', hero: option.row.title, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
-      dropped: composed.composition.dropped.map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
+    const basis = composed.sources.length === 1 ? 'single' : 'supported';
+    note({ stage: 'compose', hero: option.row.title, basis, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
+      dropped: (composed.composition.dropped ?? []).map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
     const urls = composed.sources.map(({ url }) => url);
     // News needs a primary hero dated in the last 72 hours; otherwise (or if the news rules reject it) the piece is analysis.
     const formats = [...new Set([option.format === 'news' && !newsEligible(option.row, now) ? 'analysis' : option.format, 'analysis'])]
       .filter((format) => !curated?.format || format === curated.format);
+    const { needs: _needs, ...readerBrief } = assessment.brief;
     let planned;
     for (const format of formats) {
       try {
         [planned] = await planCandidates(run, {
           sources: db.scoredByUrl(RUBRIC_VERSION, urls), corpus, registry, formats: [format], excludedEvents: usedEvents, now, log,
-          curated: { leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format, question: option.centralQuestion },
+          curated: {
+            leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format, question: option.centralQuestion,
+            basis, readerBrief, paper: Boolean(hero.paper) && format !== 'news', origin: curated ? 'curated' : 'automatic',
+          },
         });
         break;
       } catch (error) {
@@ -168,13 +236,13 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       continue;
     }
     const idOf = new Map(planned.sources.map(({ url, id }) => [url, id]));
-    const coherenceOf = new Map(gathered.shortlist.map((source) => [source.url, source.coherence]));
+    const coherenceOf = new Map(support.map((source) => [source.url, source.coherence]));
     const brief = {
       ...planned, centralQuestion: option.centralQuestion, searchQuery: option.searchQueries[0],
       hero: { url: option.row.url, title: option.row.title, origin: option.row.origin, total: option.total, scores: option.scores, reason: option.reason },
-      composition: composed.composition,
+      composition: composed.composition, basis, readerBrief,
+      ...(option.concept && { concept: option.concept }), ...(option.debate && { debate: option.debate }),
       coherence: urls.slice(1).map((url) => ({ id: idOf.get(url), url, publisher: composed.sources.find((source) => source.url === url).publisher, ...(coherenceOf.get(url) ?? { score: 2, reason: "the editor's pick" }) })),
-      ...(curated && { origin: 'curated' }),
     };
     const current = await refreshBriefSources(brief, now, { log: note });
     if (!current) {
@@ -182,7 +250,19 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       failed(option);
       continue;
     }
-    const focused = focusSources(current);
+    // The paper's own figures, reused or redrawn; their values' passages and the reader brief's stay in front of the
+    // writer and the checks.
+    let prepared = { figures: [], quotes: [] };
+    if (hero.paper && readerBrief.figures.length && planned.template === 'explained') {
+      try {
+        prepared = await preparePaperFigures(run, { ...hero, excerpts: current.lead.excerpts, passages: current.lead.passages ?? hero.passages },
+          readerBrief.figures, { sourceId: current.lead.id, log: note });
+      } catch (error) {
+        note({ stage: 'paper figures', failed: error.message });
+      }
+    }
+    const keepQuotes = [...assessment.quotes, ...prepared.quotes].map((quote) => ({ sourceId: current.lead.id, quote }));
+    const focused = focusSources({ ...current, ...(prepared.figures.length && { paperFigures: prepared.figures }) }, { keep: keepQuotes });
     // Each attempt is kept with its brief, so it can be re-checked later without paying for a new draft.
     const keep = (entry) => {
       try {

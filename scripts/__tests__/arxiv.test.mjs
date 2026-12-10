@@ -46,7 +46,7 @@ test('the abstract page gives the title, date, abstract, latest version and lice
   const meta = parseAbstractPage(ABSTRACT_PAGE, now);
   assert.deepEqual({ ...meta, abstract: meta.abstract.slice(0, 26) }, {
     id: '2612.00001', title: 'A Synthetic Benchmark for Testing Paper Readers', abstract: 'This synthetic sentence 1 ',
-    date: '2026-12-03T00:00:00.000Z', version: 2, license: 'cc-by-nc-sa',
+    date: '2026-12-03T00:00:00.000Z', version: 2, license: 'cc-by-nc-sa', authors: [],
   });
   assert.equal(licenseOf('http://arxiv.org/licenses/nonexclusive-distrib/1.0/'), 'arxiv');
   assert.equal(licenseOf('http://creativecommons.org/licenses/by/4.0/'), 'cc-by');
@@ -88,7 +88,7 @@ test('a paper is read in full through the arXiv queue, and left out when it has 
   assert.deepEqual(requested, ['https://arxiv.org/abs/2612.00001', 'https://arxiv.org/html/2612.00001']);
   assert.equal(queued.length, 2, 'both requests wait their turn');
   assert.deepEqual([source.url, source.publisher, source.type, source.date], ['https://arxiv.org/abs/2612.00001', 'arXiv', 'primary', '2026-12-03T00:00:00.000Z']);
-  assert.deepEqual(source.paper, { id: '2612.00001', version: 2, license: 'cc-by-nc-sa' });
+  assert.deepEqual(source.paper, { id: '2612.00001', version: 2, license: 'cc-by-nc-sa', authors: [], figures: [] });
   assert.match(source.passages[0], /^This synthetic sentence 1 describes the abstract/, 'the abstract leads the full text');
   assert.ok(source.passages.includes('Ours | 81.0'));
 

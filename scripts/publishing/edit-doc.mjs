@@ -11,7 +11,7 @@
  */
 import { parseDocument } from 'yaml';
 import { parseArticleText } from '../lib/articles.mjs';
-import { figureSrc, placeFigures } from './article.mjs';
+import { figureCredits, figureSrc, placeFigures } from './article.mjs';
 import { renderFigure, validateFigures } from './figures.mjs';
 
 export { citations, unlink } from './doc-citations.mjs';
@@ -154,6 +154,8 @@ export async function fromDoc(doc, base, { image = base.image, mascot } = {}) {
   if (doc.hero) set('hero', { src: doc.hero.src, alt: clean(doc.hero.alt), credit: clean(doc.hero.credit) });
   if (mascot !== undefined) set('mascot', mascot);
 
+  // Credits follow the figures as renumbered; a removed paper figure takes its credit with it.
+  set('figureCredits', figureCredits(figures, doc.slug));
   const briefSources = doc.sources.map(({ id, url, title, publisher, kind, date, lead, excerpts }) => ({ id, url, title, publisher, kind, date, lead, excerpts }));
   if (figures.length) validateFigures(figures, briefSources);
   // Every figure is redrawn (locally, at no cost), so a save also brings older drafts' figures up to the current drawing.

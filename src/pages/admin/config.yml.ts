@@ -18,7 +18,7 @@ const registry = parseYaml(readFileSync('./src/data/subjects.yaml', 'utf8')) as 
 
 // Mirrors scripts/publishing/templates.mjs and src/content/config.ts (checked by scripts/__tests__/mirrors.test.mjs).
 const ARTICLE_SHAPES = ['what-changed', 'comparison', 'decision-guide', 'myth-vs-evidence', 'playbook', 'how-it-works', 'field-guide'];
-const ARTICLE_TEMPLATES = ['dispatch', 'teardown', 'scorecard', 'mythbuster', 'playbook'];
+const ARTICLE_TEMPLATES = ['dispatch', 'teardown', 'scorecard', 'mythbuster', 'explained', 'playbook'];
 // Mirrors scripts/publishing/headers.mjs and scripts/publishing/infoboxes.mjs.
 const TITLE_STYLES = ['casual', 'contrarian', 'versus', 'equation', 'question'];
 const INFOBOX_TYPES = ['tldr', 'metrics', 'steps', 'mythPairs', 'verdict', 'checklist', 'callout'];

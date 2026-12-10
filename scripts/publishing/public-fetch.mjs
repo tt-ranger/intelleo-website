@@ -32,15 +32,15 @@ const dispatcher = new Agent({
 export const CRAWLER = 'IntelleoEditorial/1.0 (+https://www.intelleo.in)';
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-async function readBody(response, limit) {
+async function readBytes(response, limit) {
   const reader = response.body?.getReader();
-  if (!reader) return '';
+  if (!reader) return Buffer.alloc(0);
   let size = 0;
   const chunks = [];
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) return Buffer.concat(chunks).toString('utf8');
+      if (done) return Buffer.concat(chunks);
       size += value.byteLength;
       if (size > limit) throw new Error('Publisher response exceeds the configured size limit.');
       chunks.push(value);
@@ -64,10 +64,10 @@ export async function fetchPublic(value, { accept = 'text/html', limit = 1500000
     }
     if (!response.ok) {
       await response.body?.cancel();
-      return { ok: false, status: response.status, url: url.href, headers: response.headers, text: async () => '' };
+      return { ok: false, status: response.status, url: url.href, headers: response.headers, text: async () => '', bytes: async () => Buffer.alloc(0) };
     }
-    const body = await readBody(response, limit);
-    return { ok: true, status: response.status, url: url.href, headers: response.headers, text: async () => body };
+    const bytes = await readBytes(response, limit);
+    return { ok: true, status: response.status, url: url.href, headers: response.headers, text: async () => bytes.toString('utf8'), bytes: async () => bytes };
   }
   throw new Error('Too many publisher redirects.');
 }

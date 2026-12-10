@@ -51,6 +51,22 @@ it. Organise sections by criterion, not by option. End with a verdict per situat
     structure: `Open with a belief practitioners commonly hold. Each section takes one belief, states what the sources actually
 show, and what to do instead. Close with what remains genuinely uncertain.`,
   },
+  explained: {
+    label: 'Explained',
+    formats: ['analysis', 'explainer'],
+    words: [700, 1000],
+    boxes: { required: ['tldr'], optional: ['metrics', 'callout'] },
+    figures: ['paper', 'chart', 'paired', 'flow', 'comparison', 'stat'],
+    titleStyles: ['casual', 'question'],
+    // A research paper explained to a smart reader outside the field; used whenever the hero is a paper.
+    forPapers: true,
+    structure: `A piece of research explained to a smart reader outside the field, in five short sections whose headings
+are reader questions. 1. The idea: what the big concept is, in plain words, and which part of it this work tests.
+2. The finding: the one problem or result the work unearthed, made concrete with one everyday analogy and the one
+example from the work. 3. How they tested it: very simply, in about 120 words, without counts or terms the reader does
+not need. 4. The results: how the subjects fared, with the work's own figure and at most three takeaways. 5. Where it
+fits: other work exists; what makes this one strong; its main caveat, said once.`,
+  },
   playbook: {
     label: 'Playbook',
     formats: ['explainer', 'analysis'],
@@ -64,6 +80,8 @@ to do, how to tell it worked, and a common mistake. Close with what to do when i
 });
 
 export const TEMPLATE_NAMES = Object.keys(TEMPLATES);
+/** Templates a paper-led brief may use: the reader-first explainer, whatever the rotation. */
+export const PAPER_TEMPLATES = TEMPLATE_NAMES.filter((name) => TEMPLATES[name].forPapers);
 
 /** The template each older `shape` became. */
 export const LEGACY_SHAPES = Object.freeze({
@@ -92,10 +110,13 @@ export function recentTemplates(corpus, count = RECENT) {
 
 /**
  * Templates the planner may use for these formats. Recently used ones are
- * excluded unless that would leave a format with none.
+ * excluded unless that would leave a format with none. A paper-led brief gets
+ * the paper templates whatever the rotation; other briefs never get them.
  */
-export function availableTemplates(formats, recent = []) {
-  const allowed = TEMPLATE_NAMES.filter((name) => TEMPLATES[name].formats.some((format) => formats.includes(format)));
+export function availableTemplates(formats, recent = [], { paper = false } = {}) {
+  const fits = (name) => TEMPLATES[name].formats.some((format) => formats.includes(format));
+  if (paper) return PAPER_TEMPLATES.filter(fits);
+  const allowed = TEMPLATE_NAMES.filter((name) => !TEMPLATES[name].forPapers && fits(name));
   const fresh = allowed.filter((name) => !recent.includes(name));
   const covers = formats.every((format) => fresh.some((name) => TEMPLATES[name].formats.includes(format)));
   return covers ? fresh : allowed;

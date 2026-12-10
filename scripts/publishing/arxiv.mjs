@@ -62,10 +62,11 @@ export function parseAbstractPage(html, now = Date.now()) {
   const time = Date.UTC(year, (month || 1) - 1, day || 1);
   const versions = [...$('.submission-history').text().matchAll(/\[v(\d+)\]/g)].map((match) => Number(match[1]));
   const href = $('.abs-license a[href], a[href*="creativecommons.org"], a[href*="arxiv.org/licenses"]').first().attr('href') ?? '';
+  const authors = $('meta[name="citation_author"]').toArray().map((node) => compact($(node).attr('content'))).filter(Boolean);
   return {
     id, title, abstract: meta('citation_abstract'),
     date: year && Number.isFinite(time) && time <= now ? new Date(time).toISOString() : null,
-    version: versions.length ? Math.max(...versions) : 1, license: licenseOf(href),
+    version: versions.length ? Math.max(...versions) : 1, license: licenseOf(href), authors,
   };
 }
 
@@ -85,9 +86,11 @@ export function mathText(alttext = '') {
 /**
  * The text of arXiv's HTML rendering of a paper, in reading order: section headings, paragraphs, captions and table
  * rows (cells joined with " | "), without the bibliography, author block or navigation. Returns
- * `{ passages, sections }`, `sections[i]` naming the section of `passages[i]`; null when the page has no paper body.
+ * `{ passages, sections, figures }`, `sections[i]` naming the section of `passages[i]` and `figures` the numbered
+ * figures (`{ number, caption, src, panels }`, src resolved against `base` when given); null when the page has no
+ * paper body.
  */
-export function parsePaperHtml(html) {
+export function parsePaperHtml(html, { base = null } = {}) {
   const $ = load(html);
   const root = $('article.ltx_document').first();
   if (!root.length) return null;
@@ -96,6 +99,22 @@ export function parsePaperHtml(html) {
   // replaceWith parses HTML, so a formula's text is escaped ("a<b" stays text).
   const escape = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   root.find('math').each((_index, node) => { $(node).replaceWith(escape(mathText($(node).attr('alttext')))); });
+  const figures = [];
+  root.find('figure.ltx_figure').each((_index, node) => {
+    const figure = $(node);
+    if (figure.parents('figure.ltx_figure').length) return;
+    const caption = compact(figure.children('figcaption').first().text());
+    const number = Number(caption.match(/^Figure (\d+)\s*[:.]/)?.[1]);
+    const images = figure.find('img[src]').toArray().map((image) => $(image).attr('src'));
+    if (!Number.isInteger(number) || !images.length || figures.some((known) => known.number === number)) return;
+    let src = images[0];
+    try {
+      if (base) src = new URL(src, base).href;
+    } catch {
+      return;
+    }
+    figures.push({ number, caption: caption.slice(0, 600), src, panels: images.length });
+  });
   const passages = [];
   const sections = [];
   let section = '';
@@ -122,7 +141,41 @@ export function parsePaperHtml(html) {
     sections.push(section);
     size += line.length;
   }
-  return passages.length ? { passages, sections, truncated } : null;
+  return passages.length ? { passages, sections, figures, truncated } : null;
+}
+
+// Section headings as arXiv's HTML renders them into passages: "5 Experiments", "5.2 Overall Performance",
+// "Appendix A Evaluated Systems", "A.1 Prompts". Table rows (" | ") and sentences (a final period) are not headings.
+const HEADING = /^(?:\d+(?:\.\d+)*\s+[A-Z][^|]{1,88}|Appendix [A-Z]\b[^|]{0,88}|[A-Z]\.\d+(?:\.\d+)*\s+[A-Z][^|]{1,88})$/;
+const TOP_HEADING = /^(?:(\d+)\s|Appendix ([A-Z])\b)/;
+const RESULT_SECTION = /result|experiment|evaluation|ablation|finding|conclu|limitation|discussion|analys|case stud|failure|performance|generali/i;
+const RELATED_SECTION = /related work|background|prior work|literature/i;
+const SKIP_SECTION = /acknowledg|reference|bibliograph|author contribution|checklist|broader impact/i;
+const CAPTION = /^(?:Figure|Table) \d+[:.]/;
+
+const isHeading = (line) => line.length <= 100 && !line.endsWith('.') && HEADING.test(line);
+
+/**
+ * The kind of each passage of a paper read by `fetchArxivPaper` (the abstract first): "abstract", "intro", "results"
+ * (experiments, evaluation, analysis, discussion, limitations, conclusion, and captions before the first section),
+ * "method", "appendix", "related" or "skip" (acknowledgements, author lists). Each top-level section's heading decides
+ * the kind of all its passages. Null when the text has no numbered sections to go by.
+ */
+export function sectionKinds(passages) {
+  let kind = 'front';
+  let sections = 0;
+  const kinds = passages.map((line, index) => {
+    if (index === 0) return 'abstract';
+    const top = isHeading(line) && line.match(TOP_HEADING);
+    if (top) {
+      sections += 1;
+      kind = SKIP_SECTION.test(line) ? 'skip' : top[2] ? 'appendix' : /introduction/i.test(line) ? 'intro'
+        : RELATED_SECTION.test(line) ? 'related' : RESULT_SECTION.test(line) ? 'results' : 'method';
+    }
+    if (kind === 'front') return CAPTION.test(line) ? 'results' : 'skip';
+    return kind;
+  });
+  return sections >= 2 ? kinds : null;
 }
 
 /**
@@ -164,6 +217,17 @@ export function requestQueue(delay = CRAWL_DELAY_MS, { clock = Date.now, sleep =
 const arxivQueue = requestQueue();
 
 /**
+ * One of a paper's figure images (an https://arxiv.org/html/ URL), through the same queue and robots check as its
+ * text. Returns the bytes, or null when the image is refused, missing or not an image.
+ */
+export async function fetchArxivImage(url, { get, permitted, queue = arxivQueue, limit = 8_000_000 }) {
+  if (!/^https:\/\/arxiv\.org\/html\//.test(url) || !await permitted(url)) return null;
+  const response = await queue(() => get(url, { accept: 'image/png,image/jpeg,image/svg+xml,image/*', limit }));
+  if (!response.ok || !/^image\/(png|jpeg|gif|webp|svg\+xml)/.test(response.headers.get('content-type') ?? '')) return null;
+  return response.bytes();
+}
+
+/**
  * Reads a paper in full: its abstract page, then its HTML rendering, both through the arXiv queue. Returns a source
  * in the shape `extractPublisher` returns, plus `paper: { id, version, license }`; null when either page is missing
  * or not a paper (no HTML rendering means the paper is left out).
@@ -180,7 +244,9 @@ export async function fetchArxivPaper(id, { hint = {}, now = Date.now(), get, pe
   const meta = absHtml && parseAbstractPage(absHtml, now);
   if (!meta) return null;
   const bodyHtml = await page(htmlUrl, 20_000_000);
-  const paper = bodyHtml && parsePaperHtml(bodyHtml);
+  // Image paths are relative to the page we fetched and already name the version folder ("<id>v<n>/x1.png", which
+  // resolves to arxiv.org/html/<id>v<n>/x1.png).
+  const paper = bodyHtml && parsePaperHtml(bodyHtml, { base: htmlUrl });
   if (!paper) {
     log(JSON.stringify({ arxiv: id, skipped: 'no full text (no HTML rendering)' }));
     return null;
@@ -192,6 +258,9 @@ export async function fetchArxivPaper(id, { hint = {}, now = Date.now(), get, pe
     hash: hash(passages.join('\n').slice(0, 12000)),
     excerpts: paperExcerpts(meta.abstract, paper),
     passages,
-    paper: { id, version: meta.version, license: meta.license },
+    paper: {
+      id, version: meta.version, license: meta.license, authors: meta.authors.slice(0, 12),
+      figures: paper.figures.filter(({ src }) => src.startsWith('https://arxiv.org/html/')).slice(0, 40),
+    },
   };
 }
