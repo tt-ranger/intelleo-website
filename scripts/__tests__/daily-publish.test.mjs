@@ -237,7 +237,7 @@ test('nixing frees the day; paused drafts expire after a week', async () => {
   assert.equal(paused.store.getRun(held.id).status, 'nixed');
 });
 
-test("an editor's override publishes over the blockers and records no issues; a broken draft still waits", async () => {
+test("an editor's override publishes over the blockers and records them to fix later; a broken draft still waits", async () => {
   const { store, calls, publisher } = windowFixture({ now: morning });
   await publisher.draftDaily();
   const [run] = store.pendingRuns();
@@ -256,7 +256,8 @@ test("an editor's override publishes over the blockers and records no issues; a 
   const outcome = await publisher.publishDue();
   assert.equal(outcome.published[0].status, 'published');
   assert.ok(calls.some((line) => line.includes('published over its blockers by Sandeep Sudheendra')));
-  assert.equal(store.openIssues().size, 0, "the editor's override dismissed the objections");
+  assert.deepEqual(store.openIssues().get(blocked.slug)?.issues, ['The latency figure is not in the source.'],
+    'publishing over the objections is a decision to publish, not proof they were wrong: they stay listed until fixed');
 });
 
 test('preview rebuilds a pending draft without requiring a verdict, and leaves the checkout clean', async () => {

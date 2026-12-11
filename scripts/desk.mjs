@@ -319,9 +319,11 @@ export function createDesk({
    * "Published with errors" status); objections are recorded and the edit ships anyway, unless the editor says why
    * they do not apply. An article with no evidence on file is not re-checked, so its record stands.
    */
-  function settleIssues(slug, facts, reason) {
+  // An edit that checks clean clears the article's issues; one shipped over objections (with or without the
+  // editor's reason, which is kept in the edit note) records them, so they stay listed until fixed.
+  function settleIssues(slug, facts) {
     if (!facts) return [];
-    if (facts.pass || reason.length >= 10) {
+    if (facts.pass) {
       store.clearIssues(slug);
       return [];
     }
@@ -338,7 +340,7 @@ export function createDesk({
       const evidence = store.articleEvidence(slug);
       const { markdown, facts } = await reviewPublished(run, { slug, current, markdown: body.markdown, evidence }, context());
       const reason = String(body.override ?? '').trim();
-      const issues = settleIssues(slug, facts, reason);
+      const issues = settleIssues(slug, facts);
       return { ...queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note: editNote(facts, reason) }), issues };
     },
     unpublish(slug, body) {
@@ -478,7 +480,7 @@ export function createDesk({
       ];
       if (candidate) state.heroCandidates.delete(body.heroCandidate);
       store.deleteAutosave(autosaveKey(kind, ref));
-      const issues = settleIssues(slug, facts, reason);
+      const issues = settleIssues(slug, facts);
       const evidence = out.evidence && { ...out.evidence, grounding: facts?.grounding ?? out.evidence.grounding ?? [] };
       return { ...queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note: editNote(facts, reason), files, evidence }), issues };
     },
