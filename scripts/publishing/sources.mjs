@@ -7,7 +7,7 @@ import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './s
 import { arxivAbsUrl, arxivId, fetchArxivPaper } from './arxiv.mjs';
 
 const HOUR = 3600000;
-const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/duckdb', 'apache/iceberg', 'kubernetes/kubernetes', 'pytorch/pytorch'];
+export const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/duckdb', 'apache/iceberg', 'kubernetes/kubernetes', 'pytorch/pytorch'];
 // Sites where an organization announces its own work: a page found on one by search is a primary source.
 const PRIMARY_DOMAINS = [
   'openai.com', 'anthropic.com', 'huggingface.co', 'arxiv.org', 'developers.googleblog.com', 'research.google', 'nvidia.com', 'microsoft.com',
@@ -68,13 +68,13 @@ function dateOrNull(value, now = Date.now()) {
   return Number.isFinite(date) && date <= now ? new Date(date).toISOString() : null;
 }
 
-async function publicText(url, accept) {
-  const response = await fetchPublic(url, { accept });
+async function publicText(url, accept, { get = fetchPublic, limit } = {}) {
+  const response = await get(url, { accept, ...(limit && { limit }) });
   if (!response.ok) throw new Error(`Publisher HTTP ${response.status}.`);
   return response.text();
 }
 
-export function parseFeed(xml, source) {
+export function parseFeed(xml, source, { limit = 12 } = {}) {
   const $ = load(xml, { xml: true });
   // A feed with `categories` keeps only the items tagged with one of them (RSS <category>, Atom <category term>).
   const wanted = source.categories?.length ? new Set(source.categories.map((name) => name.toLowerCase())) : null;
@@ -87,9 +87,9 @@ export function parseFeed(xml, source) {
     return { url: link, date, primary: source.primary ?? true, tags };
   }).filter((row) => row.url && (!wanted || row.tags.some((tag) => wanted.has(tag))))
     .map(({ tags, ...row }) => row);
-  // Newest first when every item is dated: some feeds (mirrors among them) list oldest first, and only 12 are kept.
+  // Newest first when every item is dated: some feeds (mirrors among them) list oldest first, and only `limit` are kept.
   if (rows.every(({ date }) => !Number.isNaN(Date.parse(date)))) rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  return rows.slice(0, 12);
+  return rows.slice(0, limit);
 }
 
 /** Feeds from src/data/feeds.yaml, fetched with conditional requests (an unchanged feed costs a 304). */
@@ -101,8 +101,8 @@ function rssSources(db, now) {
   }, `feed:${source.publisher}`]);
 }
 
-async function releases(repo) {
-  const data = JSON.parse(await publicText(`https://api.github.com/repos/${repo}/releases?per_page=3`, 'application/vnd.github+json'));
+export async function releases(repo, { perPage = 3, get = fetchPublic, limit } = {}) {
+  const data = JSON.parse(await publicText(`https://api.github.com/repos/${repo}/releases?per_page=${perPage}`, 'application/vnd.github+json', { get, limit }));
   return data.filter((release) => !release.draft && !release.prerelease && release.published_at)
     .map((release) => ({ url: release.html_url, date: release.published_at, primary: true, signals: { reactions: release.reactions?.total_count ?? 0 } }));
 }

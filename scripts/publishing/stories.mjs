@@ -72,11 +72,11 @@ export async function hackerNewsAlgolia(db, { now = Date.now(), fetchImpl } = {}
 }
 
 /** Anthropic news and research pages, newest sitemap entries first. lastmod is an edit time, so the page's own date decides freshness. */
-export function anthropicHints(xml, now = Date.now(), limit = 8) {
+export function anthropicHints(xml, now = Date.now(), limit = 8, days = 14) {
   const $ = load(xml, { xml: true });
   return $('url').toArray()
     .map((node) => ({ url: $(node).children('loc').text().trim(), modified: Date.parse($(node).children('lastmod').text()) }))
-    .filter(({ url, modified }) => /^https:\/\/www\.anthropic\.com\/(?:news|research)\/[a-z0-9-]+$/.test(url) && now - modified <= 14 * 24 * HOUR && modified <= now)
+    .filter(({ url, modified }) => /^https:\/\/www\.anthropic\.com\/(?:news|research)\/[a-z0-9-]+$/.test(url) && now - modified <= days * 24 * HOUR && modified <= now)
     .sort((a, b) => b.modified - a.modified)
     .slice(0, limit)
     .map(({ url }) => ({ url, primary: true }));

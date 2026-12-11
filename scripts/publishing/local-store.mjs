@@ -177,10 +177,11 @@ export class EditorialStore {
 
   // Sources --------------------------------------------------------------
 
-  saveSource(source, event, now = Date.now()) {
+  /** `firstSeen` dates a new story (the history seed dates it by publication, so old stories never look recent). */
+  saveSource(source, event, now = Date.now(), { firstSeen = now } = {}) {
     this.transaction(() => {
       this.db.prepare('insert or ignore into events (id, title, keywords, first_seen, summary) values (?,?,?,?,?)')
-        .run(event.id, event.title, JSON.stringify(event.keywords ?? []), iso(now), event.summary ?? null);
+        .run(event.id, event.title, JSON.stringify(event.keywords ?? []), iso(firstSeen), event.summary ?? null);
       if (event.summary) this.db.prepare('update events set summary = coalesce(summary, ?) where id = ?').run(event.summary, event.id);
       this.db.prepare(`
         insert into sources (url, event_id, title, publisher, published_at, source_type, content_hash, excerpts, fetched_at, role, passages, origin, signals, paper)
@@ -264,10 +265,11 @@ export class EditorialStore {
     this.db.prepare('update events set event_at = ? where id = ?').run(isoOrNull(eventAt), id);
   }
 
+  /** Sources still to score, newest first. Seeded history (origin `seed:`) is never scored: it is research only. */
   unassessedSources(rubric, limit) {
     return this.db.prepare(`
       select s.* from sources s
-      where s.excerpts <> '[]' and not exists (
+      where s.excerpts <> '[]' and coalesce(s.origin, '') not like 'seed:%' and not exists (
         select 1 from assessments a where a.url = s.url and a.content_hash = s.content_hash and a.rubric = ?)
       order by (s.source_type = 'primary') desc, s.published_at is null, s.published_at desc, s.fetched_at desc
       limit ?
@@ -507,6 +509,12 @@ export class EditorialStore {
   sourcesByUrl(urls) {
     const get = this.db.prepare('select * from sources where url = ?');
     return urls.map((url) => sourceRow(get.get(url))).filter(Boolean);
+  }
+
+  /** The URLs among `urls` already stored, however old. */
+  storedUrls(urls) {
+    const get = this.db.prepare('select 1 from sources where url = ?');
+    return new Set(urls.filter((url) => get.get(url)));
   }
 
   isAssessed(url, contentHash, rubric) {
