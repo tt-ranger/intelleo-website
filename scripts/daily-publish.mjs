@@ -206,8 +206,13 @@ export class DailyPublisher {
    * What an article went live with that still needs fixing: the objections it was published over automatically, and
    * the gaps the composer could not close. An editor's own override dismissed the objections, so only gaps remain.
    */
+  /**
+   * Records what an article went live with: the objections it was published over, by the run or by an editor's
+   * override (the override is the decision to publish, not proof the objections were wrong), and the composer's
+   * open gaps. They clear when a later edit checks clean.
+   */
   recordIssues(runId, artifact) {
-    const issues = artifact.override?.automatic ? artifact.facts?.blockers ?? [] : [];
+    const issues = artifact.facts?.pass ? [] : artifact.facts?.blockers ?? [];
     const open = artifact.evidence?.brief?.composition?.open ?? [];
     this.store.recordIssues(artifact.slug, { runId, issues, open }, this.now);
     if (issues.length || open.length) this.log(JSON.stringify({ article: 'published with errors', run: runId, slug: artifact.slug, issues: issues.length, open: open.length }));

@@ -132,11 +132,12 @@ test('an edit to a published article is checked: objections ship as "published w
   assert.deepEqual(clean.issues, []);
   assert.deepEqual(await status().then(({ status: s, blockers }) => [s, blockers]), ['published', []]);
 
-  // An editor who says why the objections do not apply dismisses them.
+  // An editor's reason is kept in the edit note, and the objections it shipped over stay listed until fixed.
   store.updateRun(clean.id, { status: 'applied' });
   const forced = (await call(port, 'POST', '/api/articles/live-article/edit', { token, body: { markdown: edited, override: 'The figure is in the cited survey, page 4.' } })).json();
   assert.match(store.getRun(forced.id).edit_note, /^Published over fact-check: The figure is in the cited survey/);
-  assert.equal(store.openIssues().size, 0);
+  assert.deepEqual(forced.issues, [objection]);
+  assert.equal((await status()).status, 'published-errors');
 });
 
 test('a change rewrites only what it should, and an edit never overwrites a newer article on main', () => {
