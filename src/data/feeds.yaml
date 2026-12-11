@@ -1,11 +1,14 @@
 # Free RSS/Atom sources for the recency axis of topic planning.
 # No API keys, no paid tiers. Add or remove freely. `primary: false` marks commentary and newsletters (default:
-# primary, the original publisher). Hacker News (Algolia), Hugging Face Daily Papers and Anthropic's news sitemap
-# have their own adapters in scripts/publishing/stories.mjs.
+# primary, the original publisher). `categories` keeps only the items tagged with one of them. Hacker News (Algolia), Hugging Face Daily Papers and Anthropic's sitemap (news and
+# research) have their own adapters in scripts/publishing/stories.mjs.
 # Dropped on 4 Dec 2026 as noise: the raw arXiv category lists (no paper used; Hugging Face Daily Papers is the
 # curated subset) and OpenAI's news feed (mostly customer stories). Every feed below was checked to be live and
 # readable by scripts/publishing/sources.mjs. Eight more were picked from Feedspot's AI list on 8 Dec 2026; most of
-# that list was unreadable (paywalls, bot blocks), stale, high-volume round-ups or vendor marketing.
+# that list was unreadable (paywalls, bot blocks), stale, high-volume round-ups or vendor marketing. Four more on
+# 11 Dec 2026 from a list of lab and institution feeds (AISI, Amazon Science, MIT News, MIRI), and six from a list of
+# safety labs and researchers (Redwood, Transluce, Goodfire, Ahead of AI, Lil'Log, and OpenAI back with its research
+# categories only); the rest were feeds we already read, dead or stale, paywalled, off-beat, round-ups or vendor blogs.
 feeds:
   # AI labs: their own research and model announcements.
   - url: https://deepmind.google/blog/rss.xml
@@ -47,6 +50,30 @@ feeds:
   - url: https://news.microsoft.com/source/topics/ai/feed/
     publisher: Microsoft Source
     clusters: [ai]
+  - url: https://www.amazon.science/index.rss
+    publisher: Amazon Science
+    clusters: [ai, ml]
+  - url: https://news.mit.edu/topic/mitartificial-intelligence2-rss.xml
+    publisher: MIT News
+    clusters: [ai, ml]
+  # AISI publishes no feed. This mirror, kept by the Alan Turing Institute, only discovers posts: each item links to
+  # aisi.gov.uk, which is read directly (robots.txt and all).
+  - url: https://raw.githubusercontent.com/alan-turing-institute/ai-rss-feeds/refs/heads/main/feeds/aisi-blog.xml
+    publisher: AI Security Institute
+    clusters: [ai]
+  # OpenAI's research, safety, science and engineering posts only; the rest of the feed is mostly customer stories.
+  - url: https://openai.com/news/rss.xml
+    publisher: OpenAI
+    categories: [Research, Safety and Alignment, Science, Engineering, Publication]
+    clusters: [ai, ml]
+  # Transluce and Goodfire (interpretability and model evaluation) publish no feed. These mirrors, kept by
+  # github.com/Olshansk/rss-feeds, only discover posts; each page is read from the lab's own site.
+  - url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_transluce.xml
+    publisher: Transluce
+    clusters: [ai, ml]
+  - url: https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_goodfire.xml
+    publisher: Goodfire
+    clusters: [ai, ml]
   # Infrastructure, developer tools and data.
   - url: https://engineering.fb.com/feed/
     publisher: Engineering at Meta
@@ -87,6 +114,14 @@ feeds:
     publisher: Eugene Yan
     primary: false
     clusters: [ml, software-for-ai]
+  - url: https://magazine.sebastianraschka.com/feed
+    publisher: Ahead of AI
+    primary: false
+    clusters: [ai, ml]
+  - url: https://lilianweng.github.io/index.xml
+    publisher: Lil'Log
+    primary: false
+    clusters: [ai, ml]
   - url: https://www.technologyreview.com/topic/artificial-intelligence/feed
     publisher: MIT Technology Review
     primary: false
@@ -105,5 +140,13 @@ feeds:
     clusters: [ai]
   - url: https://www.transformernews.ai/feed
     publisher: Transformer
+    primary: false
+    clusters: [ai]
+  - url: https://intelligence.org/feed
+    publisher: MIRI
+    primary: false
+    clusters: [ai]
+  - url: https://blog.redwoodresearch.org/feed
+    publisher: Redwood Research
     primary: false
     clusters: [ai]

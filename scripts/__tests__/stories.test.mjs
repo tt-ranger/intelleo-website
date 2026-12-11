@@ -31,18 +31,42 @@ test('Hacker News keeps high-point AI stories that link out, not other news', ()
   assert.deepEqual(hnHints(json)[0].signals, { points: 132, comments: 0 });
 });
 
-test('Anthropic news comes from its sitemap: recent /news/ pages only, newest first', () => {
+test('Anthropic news and research come from its sitemap: recent article pages only, newest first', () => {
   const xml = `<?xml version="1.0"?><urlset>
     <url><loc>https://www.anthropic.com/news/older</loc><lastmod>2026-12-01T00:00:00Z</lastmod></url>
     <url><loc>https://www.anthropic.com/news/newest</loc><lastmod>2026-12-02T00:00:00Z</lastmod></url>
     <url><loc>https://www.anthropic.com/news/stale</loc><lastmod>2026-10-01T00:00:00Z</lastmod></url>
+    <url><loc>https://www.anthropic.com/research/agent-memory</loc><lastmod>2026-12-01T12:00:00Z</lastmod></url>
+    <url><loc>https://www.anthropic.com/research/</loc><lastmod>2026-12-02T00:00:00Z</lastmod></url>
     <url><loc>https://www.anthropic.com/careers</loc><lastmod>2026-12-02T00:00:00Z</lastmod></url></urlset>`;
-  assert.deepEqual(anthropicHints(xml, now).map(({ url }) => url), ['https://www.anthropic.com/news/newest', 'https://www.anthropic.com/news/older']);
+  assert.deepEqual(anthropicHints(xml, now).map(({ url }) => url),
+    ['https://www.anthropic.com/news/newest', 'https://www.anthropic.com/research/agent-memory', 'https://www.anthropic.com/news/older']);
 });
 
 test('a feed marked primary: false yields commentary hints', () => {
   const atom = '<feed><entry><link rel="alternate" href="https://simonwillison.net/2026/Dec/2/x/"/><published>2026-12-02T00:00:00Z</published></entry></feed>';
   assert.deepEqual(parseFeed(atom, { primary: false }), [{ url: 'https://simonwillison.net/2026/Dec/2/x/', date: '2026-12-02T00:00:00Z', primary: false }]);
+});
+
+test('a feed listed oldest first keeps its newest 12 items, newest first; an undated feed keeps its order', () => {
+  const item = (day) => `<item><link>https://www.aisi.gov.uk/blog/${day}</link><pubDate>${new Date(Date.UTC(2026, 10, day)).toUTCString()}</pubDate></item>`;
+  const oldestFirst = `<rss><channel>${Array.from({ length: 15 }, (_, n) => item(n + 1)).join('')}</channel></rss>`;
+  const days = parseFeed(oldestFirst, {}).map(({ url }) => Number(url.split('/').pop()));
+  assert.deepEqual(days, [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
+  const undated = '<rss><channel><item><link>https://a.example/2</link></item><item><link>https://a.example/1</link></item></channel></rss>';
+  assert.deepEqual(parseFeed(undated, {}).map(({ url }) => url), ['https://a.example/2', 'https://a.example/1']);
+});
+
+test('a feed with categories keeps only the items tagged with one of them', () => {
+  const rss = `<rss><channel>
+    <item><link>https://openai.com/index/a</link><category><![CDATA[Research]]></category></item>
+    <item><link>https://openai.com/index/b</link><category>Startup</category></item>
+    <item><link>https://openai.com/index/c</link></item>
+    <item><link>https://openai.com/index/d</link><category>Company</category><category>Safety and Alignment</category></item></channel></rss>`;
+  assert.deepEqual(parseFeed(rss, { categories: ['Research', 'Safety and Alignment'] }).map(({ url }) => url), ['https://openai.com/index/a', 'https://openai.com/index/d']);
+  assert.equal(parseFeed(rss, {}).length, 4, 'no categories keeps every item');
+  const atom = '<feed><entry><link href="https://x.example/1"/><category term="research"/></entry><entry><link href="https://x.example/2"/><category term="product"/></entry></feed>';
+  assert.deepEqual(parseFeed(atom, { categories: ['Research'] }).map(({ url }) => url), ['https://x.example/1']);
 });
 
 test('feeds are fetched conditionally: a 304 reuses the cached body', async () => {

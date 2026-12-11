@@ -14,7 +14,7 @@ const PRIMARY_DOMAINS = [
   'aws.amazon.com', 'linuxfoundation.org', 'w3.org',
   'aboutamazon.com', 'amazon.science', 'blog.google', 'deepmind.google', 'ai.google.dev', 'cloud.google.com', 'ai.meta.com', 'about.fb.com',
   'mistral.ai', 'x.ai', 'machinelearning.apple.com', 'ibm.com', 'cohere.com', 'allenai.org', 'deepseek.com', 'databricks.com', 'servicenow.com',
-  'engineering.fb.com', 'blog.cloudflare.com', 'github.blog', 'duckdb.org', 'developers.google.com', 'bair.berkeley.edu',
+  'engineering.fb.com', 'blog.cloudflare.com', 'github.blog', 'duckdb.org', 'developers.google.com', 'bair.berkeley.edu', 'aisi.gov.uk',
 ];
 // Content farms, AI-written aggregators, stock-ticker and user-blog sites: never used as supporting sources.
 const BLOCKED_DOMAINS = [
@@ -76,13 +76,20 @@ async function publicText(url, accept) {
 
 export function parseFeed(xml, source) {
   const $ = load(xml, { xml: true });
-  return $('item, entry').toArray().slice(0, 12).map((item) => {
+  // A feed with `categories` keeps only the items tagged with one of them (RSS <category>, Atom <category term>).
+  const wanted = source.categories?.length ? new Set(source.categories.map((name) => name.toLowerCase())) : null;
+  const rows = $('item, entry').toArray().map((item) => {
     const node = $(item);
     const links = node.children('link');
     const link = links.filter('[rel="alternate"]').first().attr('href') ?? links.first().attr('href') ?? links.first().text();
     const date = node.children('pubDate, published, dc\\:date').first().text();
-    return { url: link, date, primary: source.primary ?? true };
-  }).filter((row) => row.url);
+    const tags = node.children('category').toArray().map((tag) => ($(tag).attr('term') ?? $(tag).text()).trim().toLowerCase());
+    return { url: link, date, primary: source.primary ?? true, tags };
+  }).filter((row) => row.url && (!wanted || row.tags.some((tag) => wanted.has(tag))))
+    .map(({ tags, ...row }) => row);
+  // Newest first when every item is dated: some feeds (mirrors among them) list oldest first, and only 12 are kept.
+  if (rows.every(({ date }) => !Number.isNaN(Date.parse(date)))) rows.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  return rows.slice(0, 12);
 }
 
 /** Feeds from src/data/feeds.yaml, fetched with conditional requests (an unchanged feed costs a 304). */
@@ -191,7 +198,10 @@ export function extractPublisher(html, responseUrl, hint = {}, now = Date.now())
       // Pages without a machine-readable date fall back to the date the feed or search reported for them.
       ?? hint.date ?? null, now,
   );
-  $('script, style, nav, header, footer, aside, form, .sr-only, [hidden]').remove();
+  // React streaming (Next.js and others) sends the page's content in hidden <div id="S:n"> segments that a script
+  // swaps into place: they are the article, not hidden text.
+  $('script, style, nav, header, footer, aside, form, .sr-only').remove();
+  $('[hidden]').not('[id^="S:"]').remove();
   const root = $('article').first().length ? $('article').first() : $('main, [role="main"]').first();
   // Scholarly pages (arXiv) keep the abstract in metadata, outside the page's paragraphs: it leads the passages.
   const abstract = compact(meta('citation_abstract'));

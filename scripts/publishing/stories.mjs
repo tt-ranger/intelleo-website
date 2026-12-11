@@ -2,7 +2,7 @@
  * Intake beyond plain RSS, and story clustering.
  *
  * Adapters (free, no keys): Hugging Face Daily Papers (JSON), Hacker News via Algolia (high-point AI stories),
- * and Anthropic's news pages from its sitemap (it has no feed). Feeds and APIs are fetched with conditional
+ * and Anthropic's news and research pages from its sitemap (it has no feed; engineering posts live under /research/). Feeds and APIs are fetched with conditional
  * requests so unchanged ones cost a 304.
  *
  * Clustering: one Luna call files the day's new sources into stories, existing or new, and marks round-ups and
@@ -71,12 +71,12 @@ export async function hackerNewsAlgolia(db, { now = Date.now(), fetchImpl } = {}
   return hnHints(JSON.parse(await response.text()));
 }
 
-/** Anthropic news pages, newest sitemap entries first. lastmod is an edit time, so the page's own date decides freshness. */
+/** Anthropic news and research pages, newest sitemap entries first. lastmod is an edit time, so the page's own date decides freshness. */
 export function anthropicHints(xml, now = Date.now(), limit = 8) {
   const $ = load(xml, { xml: true });
   return $('url').toArray()
     .map((node) => ({ url: $(node).children('loc').text().trim(), modified: Date.parse($(node).children('lastmod').text()) }))
-    .filter(({ url, modified }) => /^https:\/\/www\.anthropic\.com\/news\/[a-z0-9-]+$/.test(url) && now - modified <= 14 * 24 * HOUR && modified <= now)
+    .filter(({ url, modified }) => /^https:\/\/www\.anthropic\.com\/(?:news|research)\/[a-z0-9-]+$/.test(url) && now - modified <= 14 * 24 * HOUR && modified <= now)
     .sort((a, b) => b.modified - a.modified)
     .slice(0, limit)
     .map(({ url }) => ({ url, primary: true }));
