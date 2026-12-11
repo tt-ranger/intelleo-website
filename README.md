@@ -27,8 +27,8 @@ http://127.0.0.1:4400 (or `npm run desk -- --host=<LAN IP>` to reach it from
 another device on the network, with no login: anyone on that network can use
 it), where you can preview, **nix**, **pause** (resume later;
 expires after a week) or **edit** a draft. An edit re-runs the quality checks
-and the fact-check; if the fact-check objects you can fix it or publish anyway,
-and the override is recorded on the run and in the PR. Edited articles show
+and the fact-check; if the fact-check objects you can fix it or publish anyway
+with a reason, and the override is recorded on the run and in the PR. Edited articles show
 "Reviewed and edited by …" (`reviewedBy` in frontmatter). A desktop notice
 (`notify-send`) says when a draft is ready. With systemd, `scripts/cron-install.sh`
 also runs the desk as a service (`intelleo-editorial-desk`), so it stays up
@@ -38,11 +38,15 @@ across reboots, crashes and closed terminals; after pulling new desk code,
 The desk's **Articles** tab is one table (20, 50 or 100 a page, filterable) of
 drafts and every article on `origin/main`. Published articles can be **edited**
 (quality gate, plus the fact-check when the publishing run's evidence is on
-file; `updatedDate` is set) or **unpublished** (`draft: true`: the page leaves
+file; `updatedDate` is set; an edit the fact-check still objects to ships anyway
+and its objections become the article's open issues, a clean one clears them)
+or **unpublished** (`draft: true`: the page leaves
 the site, the file stays), and unpublished ones **resumed**. Each change is a
 `change` run shipped by `publish:daily apply <id>` as its own PR with
 auto-merge; an edit is refused if the article changed on main since it was
-opened.
+opened. Articles that went out with open issues show as **Published with
+errors** (their own filter tab), with the issues listed in the editor's rail:
+**Fix** opens the editor, and a save that checks clean clears the status.
 
 **Edit** opens the article editor (`/edit?draft=<id>` or `/edit?article=<slug>`):
 the article laid out as it will be published, with the site's own styles, and
@@ -96,7 +100,11 @@ The steps:
    For each hero it gathers material on its central
    question from our stored history (full-text search), Bing News and Claude web
    search; a composing editor (Opus) gives each source a role, keeps older
-   material only as dated background and drops anything superseded; then it
+   material only as dated background and drops anything superseded. It then
+   fixes its own gaps (what the article could not claim) where it can: from the
+   whole hero, with quotes checked verbatim and handed to the writer, or by one
+   targeted search and a recompose; the rest stay as limits the article respects,
+   or as open gaps to fix later (the desk's Composer card lists all three). Then it
    plans one brief, with a template (`dispatch`, `teardown`,
    `scorecard`, `mythbuster`, `playbook`; see `scripts/publishing/templates.mjs`),
    a title style and a kicker style; the writer drafts the prose, the architect
@@ -108,9 +116,12 @@ The steps:
    paragraph and rechecked (the recheck confirms the earlier issues and checks
    what changed). The prose is rewritten only when its problems run through it
    (at most two writes). A draft that passes every code check but not the fact-check or
-   the editorial review is held in the desk ("Held: N issues", the review's
-   objections listed with the fact-check's) for you to fix or publish anyway;
-   it never publishes on its own. Every attempt is stored, and
+   the editorial review is flagged in the desk ("N issues open", the review's
+   objections listed with the fact-check's) and **publishes with errors** at its
+   slot unless you fix, pause or nix it: the PR says so, readers see a normal
+   page, and its issues (with the composer's open gaps) are recorded in the
+   local store (`article_issues`) so it can be fixed and republished later. A
+   draft that fails a code check is never published. Every attempt is stored, and
    `publish:daily replay <run-id>` re-checks them for free. The draft is
    illustrated once it passes: on every other day
    (`MASCOT_EVERY`, default 2; 0 turns it off) the header stars Intelleo the

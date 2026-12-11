@@ -134,6 +134,7 @@ test('the composer gives roles, drops what is superseded, and its verdict is che
   const shortlist = [source(1, 'paper', '2026-12-01T00:00:00Z', 'primary'), source(2, 'decoder', '2026-09-01T00:00:00Z'), source(3, 'blog', '2026-12-02T12:00:00Z'), source(4, 'rewrite', '2026-12-02T00:00:00Z')];
   let seen;
   const run = async ({ name, data, instructions }) => {
+    if (name === 'resolve_gaps') return { gaps: [{ index: 0, kind: 'limit', quotes: [], need: '', query: '', instruction: "Present the results as Ai2's own; no one has benchmarked it yet." }] };
     seen = { name, data, instructions };
     return {
       kept: [{ sourceId: 1, role: 'primary', asOf: '2026-12-01', use: 'the method' }, { sourceId: 2, role: 'context', asOf: '2026-09-01', use: 'the first version' },
@@ -150,7 +151,8 @@ test('the composer gives roles, drops what is superseded, and its verdict is che
   assert.deepEqual(composed.composition.sources.map(({ publisher, role }) => [publisher, role]), [['Ai2', 'hero'], ['paper', 'primary'], ['decoder', 'context']]);
   assert.deepEqual(composed.composition.dropped.map(({ publisher, reason }) => [publisher, reason]),
     [['rewrite', 'repeats the announcement'], ['blog', 'marked as background but newer than the hero']]);
-  assert.deepEqual(composed.composition.gaps, ['No independent benchmark yet.']);
+  assert.deepEqual(composed.composition.gaps, ["Present the results as Ai2's own; no one has benchmarked it yet."]);
+  assert.deepEqual([composed.composition.limits.length, composed.composition.open, composed.composition.resolved, composed.gapNeeds], [1, [], [], []]);
   assert.equal(composed.composition.timeline[0].url, 'https://decoder.example/2');
 
   const thin = await compose(async () => ({ kept: [{ sourceId: 2, role: 'context', asOf: '2026-09-01', use: 'x' }], dropped: [], timeline: [], notes: [], gaps: [] }),
@@ -214,4 +216,50 @@ test('a story the daily run failed is remembered, and skipped while the memory l
   assert.deepEqual(store.failedEvents(at + 1), [], 'a failure older than the window is forgotten');
   store.setSourceType('https://openeurollm.eu/prelude', 'primary');
   assert.equal(store.db.prepare('select source_type from sources where url = ?').get('https://openeurollm.eu/prelude').source_type, 'primary');
+});
+
+test('the composer fixes its own gaps: from the whole hero, by one search, or as limits; the rest stays open', async () => {
+  const { resolveGaps, MAX_GAP_NEEDS } = await import('../publishing/research.mjs');
+  const { fillGapNeeds } = await import('../publishing/pipeline.mjs');
+  const hero = { id: 0, url: 'https://arxiv.org/abs/1', title: 'A benchmark', publisher: 'arXiv', date: '2026-12-08T00:00:00Z', excerpts: [],
+    passages: ['Intro text about the benchmark and its design.', 'Section 5.4: every system lost between 8.1% and 20.4% of its score on hidden inputs.'] };
+  const gaps = ['Per-system hidden-input drops are not in the passages.', 'The 5.8 results are missing.', 'No independent replication.', 'No plain definition of the idea.', 'Nobody tested other domains.'];
+  const calls = [];
+  const run = async ({ name, data }) => {
+    calls.push(name);
+    assert.ok(data.gaps[0].candidates.includes('8.1%'), 'candidates come from the whole hero');
+    return { gaps: [
+      { index: 0, kind: 'in-source', quotes: ['every system lost between 8.1% and 20.4% of its score on hidden inputs'], need: '', query: '', instruction: '' },
+      { index: 1, kind: 'in-source', quotes: ['a sentence the paper never wrote'], need: '', query: '', instruction: '' },
+      { index: 2, kind: 'outside', quotes: [], need: 'An independent replication', query: 'benchmark replication', instruction: '' },
+      { index: 3, kind: 'outside', quotes: [], need: 'A plain definition', query: 'definition', instruction: '' },
+      { index: 4, kind: 'outside', quotes: [], need: 'Tests in other domains', query: 'other domains', instruction: '' },
+    ] };
+  };
+  const fixed = await resolveGaps(run, { hero, gaps, searched: [] });
+  assert.deepEqual(fixed.resolved, [{ gap: gaps[0], how: 'found in arXiv', quotes: ['every system lost between 8.1% and 20.4% of its score on hidden inputs'] }]);
+  assert.equal(fixed.needs.length, MAX_GAP_NEEDS);
+  assert.deepEqual(fixed.open, [gaps[1], gaps[4]], 'an unverified quote, and a need past the cap, stay open');
+  assert.deepEqual(await resolveGaps(async () => { throw new Error('no call'); }, { hero, gaps: [] }), { resolved: [], limits: [], open: [], needs: [] });
+
+  // One search for the outside needs: what it finds and the recompose keeps is resolved; the rest stays open.
+  const composed = { sources: [hero], gapNeeds: fixed.needs, composition: { resolved: fixed.resolved, limits: [], open: fixed.open, gaps: [] } };
+  const option = { row: { title: 'A benchmark' } };
+  const support = [{ id: 1, url: 'https://mit.example/1', coherence: { need: 0, score: 3 } }];
+  const found = { id: 1, url: 'https://replication.example/1', found: 'web search', coherence: { need: 0, score: 3 } };
+  let recomposed;
+  const filled = await fillGapNeeds(null, null, option, composed, {
+    hero, support, needs: [{ need: 'A plain explanation of RSI' }], searched: ['A plain explanation of RSI'],
+    gather: async (_db, _run, _option, { needs }) => { assert.equal(needs.length, 2); return { shortlist: [found], filled: [0] }; },
+    recompose: async (_run, args) => { recomposed = args; return { sources: [hero, ...args.shortlist], gapNeeds: [{ gap: 'a third gap' }], composition: { resolved: [], limits: [], open: [], gaps: [] } }; },
+  });
+  assert.deepEqual(recomposed.shortlist.map(({ id, url, coherence }) => [id, url, coherence.need]), [[1, 'https://mit.example/1', 0], [2, 'https://replication.example/1', 1]]);
+  assert.deepEqual(recomposed.searched, ['A plain explanation of RSI', 'An independent replication', 'A plain definition']);
+  assert.deepEqual(filled.composition.resolved, [{ gap: gaps[2], how: 'searched and found new sources', quotes: [] }]);
+  assert.deepEqual(filled.composition.open, [`${gaps[3]} (searched; none found)`, 'a third gap'], 'never a second search');
+  assert.equal(filled.gapNeeds, undefined);
+
+  // An editor's own picks are not re-searched: their gaps stay open.
+  const editors = await fillGapNeeds(null, null, option, composed, { hero, support, needs: [], gather: async () => { throw new Error('no search'); } });
+  assert.deepEqual(editors.composition.open, [...fixed.open, gaps[2], gaps[3]]);
 });

@@ -127,6 +127,9 @@ const iso = (value) => (value ? new Date(value).toISOString() : null);
  * Every row of the desk's table: drafts in the review window first (soonest first), then articles on main and
  * closed drafts, newest first. A change waiting to merge is attached to its article.
  */
+/** An article's recorded issues as one list: the objections it went live with, then the composer's open gaps. */
+export const issueList = (record) => (record ? [...record.issues, ...record.open.map((gap) => `Open gap: ${gap}`)] : []);
+
 export function deskRows({ store, catalog, home }) {
   const changes = new Map();
   for (const run of store.recentRuns(400)) if (run.kind === 'change' && !changes.has(run.slug)) changes.set(run.slug, run);
@@ -137,11 +140,12 @@ export function deskRows({ store, catalog, home }) {
     return { id: run.id, action: run.draft?.action, status: run.status, pr: run.pr, reason: run.status === 'failed' ? run.reason : null };
   };
   const drafts = store.pendingRuns().map((run) => ({ type: 'draft', ...summary(run, home), date: run.publish_at }));
+  const issues = store.openIssues();
   const articles = catalog.list().map(({ slug, data }) => ({
-    type: 'article', slug, status: data.draft ? 'unpublished' : 'published', title: data.title, kicker: data.kicker ?? null,
+    type: 'article', slug, status: data.draft ? 'unpublished' : issues.has(slug) ? 'published-errors' : 'published', title: data.title, kicker: data.kicker ?? null,
     template: data.template ?? data.shape ?? data.format ?? null, origin: data.automated ? 'automated' : 'hand-written',
     date: iso(data.publishDate), updated: iso(data.updatedDate), reviewedBy: data.reviewedBy ?? null,
-    url: `${SITE_URL}/blog/${slug}`, change: lastChange(slug), blockers: [],
+    url: `${SITE_URL}/blog/${slug}`, change: lastChange(slug), blockers: issueList(issues.get(slug)),
   }));
   const onMain = new Set(articles.map(({ slug }) => slug));
   const closed = store.recentRuns(200)
@@ -310,6 +314,23 @@ export function createDesk({
     return { id };
   }
 
+  /**
+   * The publishing protocol for an edit to a live article: a clean fact-check clears its recorded issues (and so its
+   * "Published with errors" status); objections are recorded and the edit ships anyway, unless the editor says why
+   * they do not apply. An article with no evidence on file is not re-checked, so its record stands.
+   */
+  function settleIssues(slug, facts, reason) {
+    if (!facts) return [];
+    if (facts.pass || reason.length >= 10) {
+      store.clearIssues(slug);
+      return [];
+    }
+    store.recordIssues(slug, { issues: facts.blockers, open: store.openIssues().get(slug)?.open ?? [] });
+    return facts.blockers;
+  }
+  const editNote = (facts, reason) => (facts && !facts.pass
+    ? (reason.length >= 10 ? `Published over fact-check: ${reason}` : `Published with errors: ${facts.blockers.length} open issues`) : null);
+
   const articleActions = {
     async edit(slug, body) {
       if (typeof body.markdown !== 'string' || body.markdown.length < 200) throw Object.assign(new Error('Send the full article Markdown.'), { status: 400 });
@@ -317,11 +338,8 @@ export function createDesk({
       const evidence = store.articleEvidence(slug);
       const { markdown, facts } = await reviewPublished(run, { slug, current, markdown: body.markdown, evidence }, context());
       const reason = String(body.override ?? '').trim();
-      if (facts && !facts.pass && reason.length < 10) {
-        return { status: 409, body: { error: 'The fact-check objects to the edit. Fix it, or publish anyway with a reason.', blockers: facts.blockers } };
-      }
-      const note = facts && !facts.pass ? `Published over fact-check: ${reason}` : null;
-      return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note });
+      const issues = settleIssues(slug, facts, reason);
+      return { ...queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note: editNote(facts, reason) }), issues };
     },
     unpublish(slug, body) {
       if (catalog.list().find((article) => article.slug === slug)?.data.draft) throw Object.assign(new Error('That article is already unpublished.'), { status: 409 });
@@ -370,7 +388,7 @@ export function createDesk({
     return {
       autosave: autosaved(kind, ref, base),
       kind, ref, doc, status: found?.status ?? 'published', publishAt: found?.publish_at ?? null,
-      blockers: found?.draft?.facts && !found.draft.facts.pass ? found.draft.facts.blockers : [],
+      blockers: kind === 'draft' ? (found?.draft?.facts && !found.draft.facts.pass ? found.draft.facts.blockers : []) : issueList(store.openIssues().get(slug)),
       images: { hero: webp(base.image), figures: (base.figures ?? []).map(({ image }) => webp(image)) },
     };
   }
@@ -453,9 +471,6 @@ export function createDesk({
       }
       const current = base.markdown;
       const { markdown, facts } = await reviewPublished(run, { slug, current, markdown: out.markdown, evidence: out.evidence }, context());
-      if (facts && !facts.pass && reason.length < 10) {
-        return { status: 409, body: { error: 'The fact-check objects to the edit. Fix it, or publish anyway with a reason.', blockers: facts.blockers } };
-      }
       const files = [
         ...(out.image && out.image !== base.image && out.hero ? [[`public${out.hero.src}`, out.image]] : []),
         ...out.figures.filter(({ src, image }, n) => base.figures?.[n]?.src !== src || base.figures[n].image !== image).map(({ src, image }) => [`public${src}`, image]),
@@ -463,9 +478,9 @@ export function createDesk({
       ];
       if (candidate) state.heroCandidates.delete(body.heroCandidate);
       store.deleteAutosave(autosaveKey(kind, ref));
-      const note = facts && !facts.pass ? `Published over fact-check: ${reason}` : null;
+      const issues = settleIssues(slug, facts, reason);
       const evidence = out.evidence && { ...out.evidence, grounding: facts?.grounding ?? out.evidence.grounding ?? [] };
-      return queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note, files, evidence });
+      return { ...queueChange(slug, { action: 'edit', markdown, base: contentHash(current), facts, note: editNote(facts, reason), files, evidence }), issues };
     },
   };
 

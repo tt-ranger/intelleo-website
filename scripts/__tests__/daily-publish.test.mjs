@@ -237,22 +237,26 @@ test('nixing frees the day; paused drafts expire after a week', async () => {
   assert.equal(paused.store.getRun(held.id).status, 'nixed');
 });
 
-test('an edited draft with fact-check blockers is held until the editor overrides', async () => {
+test("an editor's override publishes over the blockers and records no issues; a broken draft still waits", async () => {
   const { store, calls, publisher } = windowFixture({ now: morning });
   await publisher.draftDaily();
   const [run] = store.pendingRuns();
   const blocked = { ...run.draft, facts: { pass: false, blockers: ['The latency figure is not in the source.'] } };
-  store.updateRun(run.id, { draft: { ...blocked, digest: digestOf(blocked) } });
+  // A draft whose hero image no longer matches its slug is not intact: it waits in the desk, whatever its verdicts.
+  const broken = { ...blocked, hero: { src: '/images/editorial/another-slug.webp' } };
+  store.updateRun(run.id, { draft: { ...broken, digest: digestOf(broken) } });
   publisher.now = afternoon;
   assert.deepEqual((await publisher.publishDue()).published, []);
-  assert.match(store.getRun(run.id).reason, /fact-check blockers/);
+  assert.match(store.getRun(run.id).reason, /not intact/);
   assert.ok(!calls.some((line) => line.startsWith('git push')));
 
   assert.throws(() => overrideFactCheck(blocked, { reason: 'no' }), /at least 10 characters/);
-  store.updateRun(run.id, { draft: overrideFactCheck(store.getRun(run.id).draft, { reason: 'The figure is in the second source.', now: morning }) });
+  const intact = { ...blocked, digest: digestOf(blocked) };
+  store.updateRun(run.id, { draft: overrideFactCheck(intact, { reason: 'The figure is in the second source.', now: morning }) });
   const outcome = await publisher.publishDue();
   assert.equal(outcome.published[0].status, 'published');
   assert.ok(calls.some((line) => line.includes('published over its blockers by Sandeep Sudheendra')));
+  assert.equal(store.openIssues().size, 0, "the editor's override dismissed the objections");
 });
 
 test('preview rebuilds a pending draft without requiring a verdict, and leaves the checkout clean', async () => {
@@ -321,9 +325,11 @@ test('a curated brief that cannot be drafted is marked failed with the reason', 
   assert.equal(store.succeededToday('2026-11-24', 'article'), false, 'the day stays free for the automatic draft');
 });
 
-test('a draft held with fact-check blockers waits in the desk, says so, and is never published on its own', async () => {
+test('a draft with open issues says so, publishes with errors at its slot, and its issues are recorded', async () => {
   const { store, calls, publisher } = windowFixture({ now: morning });
-  const blocked = { ...verifiedArtifact(), held: true, facts: { pass: false, blockers: ['Paragraph 4 overstates.', 'The answer generalises.'] } };
+  const base = verifiedArtifact();
+  const blocked = { ...base, held: true, facts: { pass: false, blockers: ['Paragraph 4 overstates.', 'The answer generalises.'] },
+    evidence: { ...base.evidence, brief: { ...base.evidence.brief, composition: { open: ['No per-system figures for the drop.'] } } } };
   publisher.pipeline.draftArticle = async (_db, _run, { stage }) => {
     await stage(blocked, { verified: false });
     return { ...blocked, digest: digestOf(blocked) };
@@ -331,9 +337,23 @@ test('a draft held with fact-check blockers waits in the desk, says so, and is n
   const outcome = await publisher.draftDaily();
   assert.deepEqual([outcome.article.status, outcome.article.held], ['pending', 2]);
   const [run] = store.pendingRuns();
-  assert.match(run.reason, /^Held: 2 issues/);
-  assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft held: Batch or streaming?')));
+  assert.match(run.reason, /^2 issues open: publishes with errors at its slot/);
+  assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft has 2 issues: Batch or streaming?')));
   publisher.now = afternoon;
-  assert.deepEqual((await publisher.publishDue()).published, []);
-  assert.ok(!calls.some((line) => line.startsWith('git push')));
+  const published = await publisher.publishDue();
+  assert.equal(published.published[0].status, 'published');
+  assert.ok(calls.some((line) => line.includes('Published with errors: 2 open fact-check or editorial issues')));
+  const shipped = store.getRun(run.id).draft;
+  assert.deepEqual([shipped.override.automatic, shipped.override.by], [true, 'Intelleo editorial run']);
+  assert.deepEqual(store.openIssues().get(run.slug), { runId: run.id, issues: ['Paragraph 4 overstates.', 'The answer generalises.'],
+    open: ['No per-system figures for the drop.'], recordedAt: new Date(afternoon).toISOString() });
+});
+
+test('article issues: recording replaces the list, and an empty record clears it', () => {
+  const { store } = windowFixture({ now: morning });
+  store.recordIssues('some-article-slug', { runId: 1, issues: ['A'], open: [] }, morning);
+  store.recordIssues('some-article-slug', { runId: 2, issues: ['B', 'C'], open: ['D'] }, afternoon);
+  assert.deepEqual(store.openIssues().get('some-article-slug'), { runId: 2, issues: ['B', 'C'], open: ['D'], recordedAt: new Date(afternoon).toISOString() });
+  store.recordIssues('some-article-slug', { runId: 3 }, afternoon);
+  assert.equal(store.openIssues().size, 0);
 });
