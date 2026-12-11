@@ -6,6 +6,7 @@
  *   npm run publish:daily -- publish           14:30: publish due drafts nobody nixed or paused
  *   npm run publish:daily -- preview <run-id>  rebuild a draft's preview after an edit in the desk
  *   npm run publish:daily -- apply <run-id>    ship a desk change to a published article (edit, unpublish, republish)
+ *   npm run publish:daily -- seed [--days=90] [--dry-run]   one-time: read the last months of our feeds into the store
  *   npm run publish:daily [-- --dry-run | --no-push | --force]   one shot: draft and publish now
  *
  * A draft waits in the review window (see scripts/desk.mjs) until its publish
@@ -30,6 +31,7 @@ import { mascotClient } from './publishing/mascot.mjs';
 import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
 import { redateArtifact } from './publishing/article.mjs';
 import { replayRun } from './publishing/replay.mjs';
+import { seedHistory } from './publishing/seed.mjs';
 import { findCorrection } from './publishing/corrections.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
 import { publishWithErrors, setFrontmatter } from './publishing/review.mjs';
@@ -138,17 +140,21 @@ export class DailyPublisher {
     if (briefId && (!brief || !['queued', 'generating'].includes(brief.status))) throw new Error(`Brief ${briefId} is not waiting to be drafted.`);
     const slot = force ? { publishAt: publishSlot(this.now), replace: [] } : this.chooseSlot(Boolean(brief));
     const outcome = { day: slot ? editorialDay(slot.publishAt) : null, ...(brief && { brief: brief.id }) };
+    // The scheduled run (no brief named by the desk) reads the feeds every day, whether or not it drafts: feeds keep
+    // only their newest items, so a day without a refresh loses stories for good.
+    const scheduled = !briefId;
     if (!slot) {
       this.log(JSON.stringify({ article: 'already drafted or published', day: editorialDay(publishSlot(this.now)) }));
       if (brief) this.store.updateBrief(brief.id, { status: 'queued', reason: 'No free slot in the next 7 days; still queued.' });
+      if (scheduled) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
       return outcome;
     }
     const curated = brief && { leadUrl: brief.lead_url, sourceUrls: brief.source_urls, notes: brief.notes, format: brief.format };
     this.prepareCheckout();
     try {
       outcome.article = await this.attempt('article', async (runId) => {
-        // The editor already chose from the pool; refreshing it would only cost time.
-        if (!curated) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
+        // A brief the desk drafts now was chosen from the pool, so refreshing it would only cost time.
+        if (scheduled) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
         return this.pipeline.draftArticle(this.store, this.run, {
           now: this.now, publishAt: slot.publishAt, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
           stage: (artifact, options) => this.stage(artifact, options),
@@ -580,16 +586,29 @@ async function replay(args) {
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === 'replay') return replay(args.slice(1));
-  const command = ['draft', 'publish', 'preview', 'apply'].includes(args[0]) ? args.shift() : 'once';
+  const command = ['draft', 'publish', 'preview', 'apply', 'seed'].includes(args[0]) ? args.shift() : 'once';
+  const daysAt = args.findIndex((arg) => arg.startsWith('--days='));
+  const days = daysAt >= 0 ? Number(args.splice(daysAt, 1)[0].slice('--days='.length)) : 90;
+  if (daysAt >= 0 && command !== 'seed') throw new Error('--days is only for seed.');
   const id = ['preview', 'apply'].includes(command) ? Number(args.shift()) : null;
   if (['preview', 'apply'].includes(command) && !Number.isInteger(id)) throw new Error(`Usage: publish:daily ${command} <run-id>`);
   const briefAt = args.indexOf('--brief');
   const briefId = briefAt >= 0 ? Number(args.splice(briefAt, 2)[1]) : null;
   if (briefAt >= 0 && (command !== 'draft' || !Number.isInteger(briefId))) throw new Error('Usage: publish:daily draft --brief <id>');
   const flags = new Set(args);
-  const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [], apply: [] }[command];
+  const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [], apply: [], seed: ['--dry-run'] }[command];
   const unknown = [...flags].filter((flag) => !allowed.includes(flag));
   if (unknown.length) throw new Error(`Unknown option ${unknown.join(', ')} for ${command}.`);
+  if (command === 'seed') {
+    // The seed only adds sources, as the daily refresh does, so it runs beside the other runs without their lock.
+    const store = openStore();
+    try {
+      await seedHistory(store, { days, dryRun: flags.has('--dry-run') });
+    } finally {
+      store.close();
+    }
+    return;
+  }
   const release = acquireLock(join(editorialHome(), 'run.lock'));
   const store = openStore();
   try {

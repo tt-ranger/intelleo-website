@@ -18,7 +18,10 @@ Publishing runs from this workstation (`scripts/daily-publish.mjs`) in two
 steps a day, with a review window between them:
 
 - **09:00 IST `draft`**: steps 1–4 below. The validated draft is held, not
-  committed, with a preview of the built page.
+  committed, with a preview of the built page. The feeds are read (step 2)
+  every day, even when the day's slot is already taken: feeds keep only their
+  newest items, so a missed day would lose stories. A brief the desk drafts
+  with **Generate now** uses the pool as it stands.
 - **14:30 IST `publish`**: steps 5–7 for each held draft that nobody nixed or
   paused. Untouched drafts publish on schedule, so no one has to act.
 
@@ -174,6 +177,7 @@ citations.
 | `npm run publish:daily -- --dry-run` | Draft and validate, leave the files uncommitted |
 | `npm run publish:daily -- --no-push` | Commit to a local branch, no push or PR |
 | `npm run publish:daily -- --force` | Run even if today's article is already open or live |
+| `npm run publish:daily -- seed` | One-time: read the last 90 days of our feeds and adapters into the store as research history (`--days=N`, `--dry-run`; see `scripts/publishing/seed.mjs`). No model calls; seeded sources are never scored or picked as heroes, and a rerun adds only what is missing |
 | `npm run publish:daily -- replay <run-id>` | Re-check a run's stored drafting attempts with today's checks, free (`--attempt <n>`; `--fact-check` also re-runs the paid fact-check) |
 | `npm run publisher -- preflight` | Verify structured output from all three LiteLLM routes |
 | `npm run review -- path/to/article.md` | Run the editorial rubric on an article |

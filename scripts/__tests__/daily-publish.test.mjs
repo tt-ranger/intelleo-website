@@ -185,9 +185,11 @@ test('the 09:00 run holds a validated draft for 14:30 without touching git, and 
   assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft ready: Batch or streaming?')));
   assert.deepEqual(snapshots, [['keep', 1]]);
   assert.deepEqual(store.pendingRuns().map(({ status, origin }) => [status, origin]), [['pending', 'automatic']]);
-  // The day is taken: a second 09:00 run (e.g. after a reboot) drafts nothing.
+  // The day is taken: a second 09:00 run (e.g. after a reboot) drafts nothing, but still reads the feeds, which keep
+  // only their newest items.
   await publisher.draftDaily();
   assert.equal(calls.filter((line) => line === 'draftArticle').length, 1);
+  assert.equal(calls.filter((line) => line === 'refreshSources').length, 2);
 });
 
 test('a draft made after 14:30 waits for the next day', async () => {
@@ -274,7 +276,7 @@ test('preview rebuilds a pending draft without requiring a verdict, and leaves t
 });
 
 // ---- Curated briefs from the desk ----
-test('the 09:00 draft uses a queued brief, skips the source refresh, and records the run on the brief', async () => {
+test('the 09:00 draft uses a queued brief, still reads the feeds, and records the run on the brief', async () => {
   const { store, calls, publisher } = windowFixture({ now: morning });
   let passed;
   publisher.pipeline.draftArticle = async (_db, _run, options) => {
@@ -287,14 +289,14 @@ test('the 09:00 draft uses a queued brief, skips the source refresh, and records
   const outcome = await publisher.draftDaily();
   assert.equal(outcome.brief, id);
   assert.deepEqual(passed, { leadUrl: 'https://a.example/1', sourceUrls: ['https://b.example/2', 'https://c.example/3'], notes: 'Lead with cost.', format: 'analysis' });
-  assert.ok(!calls.includes('refreshSources'));
+  assert.equal(calls.filter((line) => line === 'refreshSources').length, 1);
   assert.equal(store.getBrief(id).status, 'drafted');
   assert.equal(store.getBrief(id).run_id, outcome.article.run);
   assert.equal(store.getRun(outcome.article.run).origin, 'curated');
 });
 
 test("a curated draft replaces an automatic one waiting for the slot, and otherwise takes the next free day", async () => {
-  const { store, publisher, snapshots } = windowFixture({ now: morning });
+  const { store, calls, publisher, snapshots } = windowFixture({ now: morning });
   await publisher.draftDaily();
   const [automatic] = store.pendingRuns();
   const curatedDraft = async (_db, _run, options) => { const draft = { ...verifiedArtifact('curated-pick-for-the-day'), origin: 'curated' }; await options.stage(draft); return draft; };
@@ -313,6 +315,8 @@ test("a curated draft replaces an automatic one waiting for the slot, and otherw
   assert.equal(next.day, '2026-11-25');
   assert.equal(next.article.publishAt, '2026-11-25T09:00:00.000Z');
   await assert.rejects(publisher.draftDaily({ briefId: second }), /not waiting to be drafted/);
+  // Only the scheduled run read the feeds; a brief drafted from the desk uses the pool as the editor saw it.
+  assert.equal(calls.filter((line) => line === 'refreshSources').length, 1);
 });
 
 test('a curated brief that cannot be drafted is marked failed with the reason', async () => {
