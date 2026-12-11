@@ -56,6 +56,11 @@ test('publisher extraction uses primary metadata and discards tracking and restr
   assert.equal(source.excerpts.length, 1);
   assert.equal(extractPublisher(markup.replace('</head>', '<meta name="robots" content="noai"></head>'), 'https://openai.com/x', {}, now), null);
   assert.equal(extractPublisher(markup.replace('2026-11-23', '2026-12-01'), 'https://openai.com/x', {}, now).date, null);
+  // React streaming puts the article in a hidden <div id="S:0"> that a script swaps in: it is read; other hidden text is not.
+  const streamed = markup.replace('<body><article>', '<body><div hidden id="S:0"><article>').replace('</article>', '</article></div>')
+    .replace('</body>', '<div hidden><p>A hidden cookie notice that is long enough to pass the passage length threshold here.</p></div></body>');
+  assert.deepEqual(extractPublisher(streamed, 'https://openai.com/x', {}, now).excerpts, source.excerpts);
+  assert.equal(extractPublisher(markup.replace('<body><article>', '<body><div hidden><article>').replace('</article>', '</article></div>'), 'https://openai.com/x', {}, now), null);
   // A company's own newsroom is primary even when search, not a feed, found it; a news site is not.
   assert.equal(extractPublisher(markup, 'https://www.aboutamazon.com/amazon-ergo', {}, now).type, 'primary');
   assert.equal(extractPublisher(markup, 'https://news.example.org/amazon-ergo', {}, now).type, 'independent');
