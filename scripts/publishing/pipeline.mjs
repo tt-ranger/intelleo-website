@@ -79,9 +79,48 @@ export function singleComposition(hero) {
     sources: [hero],
     composition: {
       sources: [{ url: hero.url, publisher: hero.publisher, role: 'hero', asOf: String(hero.date).slice(0, 10), use: 'the article\'s only source', found: 'hero' }],
-      timeline: [], notes: [], gaps: [],
+      timeline: [], notes: [], gaps: [], resolved: [], limits: [], open: [],
     },
   };
+}
+
+/**
+ * The composer's autocorrect, second half: one search for what its gaps say outside sources could supply
+ * (`gapNeeds`), then one recompose with what was found. A gap nothing filled stays open, recorded for fixing later.
+ * Bounded: never more than one search, and an editor's own picks are not re-opened (their gaps stay open, unsearched).
+ */
+export async function fillGapNeeds(db, run, option, composed, {
+  hero, support, needs = [], searched = [], now = Date.now(), mustInclude = [], log = () => {}, gather = gatherSupport, recompose = compose,
+}) {
+  const extra = composed.gapNeeds ?? [];
+  const settle = (result, missed, found = []) => {
+    const { gapNeeds: _unused, ...rest } = result;
+    const unsearched = (result.gapNeeds ?? []).map(({ gap }) => gap);
+    return { ...rest, composition: { ...rest.composition,
+      resolved: [...(rest.composition.resolved ?? []), ...found.map(({ gap }) => ({ gap, how: 'searched and found new sources', quotes: [] }))],
+      open: [...(rest.composition.open ?? []), ...missed, ...unsearched] } };
+  };
+  // No gap needs, or an editor's own picks: whatever was not searched stays open as it is.
+  if (!extra.length || !needs.length) return settle(composed, []);
+  const gathered = await gather(db, run, option, { now, mustInclude, log, needs: extra });
+  const none = extra.map(({ gap }) => `${gap} (searched; none found)`);
+  if (!gathered.filled.length || !gathered.shortlist.length) return settle({ ...composed, gapNeeds: [] }, none);
+  // The new finds join the shortlist with their needs numbered after the hero's own, so the composer sees both.
+  const offset = needs.length;
+  const known = new Set(support.map(({ url }) => url));
+  const pool = [...support, ...gathered.shortlist.filter(({ url, found }) => !known.has(url) && found !== 'editor')
+    .map((source) => ({ ...source, coherence: { ...source.coherence, need: source.coherence.need + offset } }))]
+    .map((source, index) => ({ ...source, id: index + 1 }));
+  const attempt = await recompose(run, { option, hero, shortlist: pool, now, mustInclude,
+    needs: [...needs, ...extra.map(({ gap: _gap, ...need }) => need)], searched: [...searched, ...extra.map(({ need }) => need)] });
+  if (!attempt.sources) {
+    log({ stage: 'gaps', hero: option.row.title, recompose: attempt.reason });
+    return settle({ ...composed, gapNeeds: [] }, none);
+  }
+  const kept = new Set(attempt.sources.map((source) => source.coherence?.need));
+  const found = extra.filter((_need, index) => kept.has(offset + index));
+  const missed = extra.filter((_need, index) => !kept.has(offset + index)).map(({ gap }) => `${gap} (searched; none found)`);
+  return settle(attempt, missed, found);
 }
 
 /**
@@ -195,9 +234,11 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
         support = mustInclude.map((row, index) => ({ ...asSource(row, index + 1, 'editor'), coherence: { need: -1, score: 2, reason: "the editor's pick" } }));
       }
       if (support.length) {
-        const attempt = await compose(run, { option, hero, shortlist: support, now, mustInclude, needs: plan.needs });
-        if (attempt.sources) composed = attempt;
-        else note({ stage: 'compose', hero: option.row.title, rejected: attempt.reason });
+        const searched = plan.needs.map(({ need }) => need);
+        const attempt = await compose(run, { option, hero, shortlist: support, now, mustInclude, needs: plan.needs, searched });
+        if (attempt.sources) {
+          composed = await fillGapNeeds(db, run, option, attempt, { hero, support, needs: plan.needs, searched, now, mustInclude, log: note });
+        } else note({ stage: 'compose', hero: option.row.title, rejected: attempt.reason });
       }
       // Support that fills no need is not padding: a hero with all it needs goes alone.
       if (!composed && plan.standAlone) composed = singleComposition(hero);
@@ -208,6 +249,10 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       }
     }
     const basis = composed.sources.length === 1 ? 'single' : 'supported';
+    const { resolved = [], limits = [], open = [] } = composed.composition;
+    if (resolved.length || limits.length || open.length) {
+      note({ stage: 'gaps', hero: option.row.title, resolved: resolved.map(({ gap, how }) => `${gap} -> ${how}`), open, limits });
+    }
     note({ stage: 'compose', hero: option.row.title, basis, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
       dropped: (composed.composition.dropped ?? []).map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
     const urls = composed.sources.map(({ url }) => url);
@@ -261,7 +306,9 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
         note({ stage: 'paper figures', failed: error.message });
       }
     }
-    const keepQuotes = [...assessment.quotes, ...prepared.quotes].map((quote) => ({ sourceId: current.lead.id, quote }));
+    // The reader brief's quotes, the figures' values, and the hero passages the composer found for its own gaps.
+    const gapQuotes = resolved.flatMap(({ quotes = [] }) => quotes);
+    const keepQuotes = [...assessment.quotes, ...prepared.quotes, ...gapQuotes].map((quote) => ({ sourceId: current.lead.id, quote }));
     const focused = focusSources({ ...current, ...(prepared.figures.length && { paperFigures: prepared.figures }) }, { keep: keepQuotes });
     // Each attempt is kept with its brief, so it can be re-checked later without paying for a new draft.
     const keep = (entry) => {

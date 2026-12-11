@@ -91,6 +91,19 @@ export async function reviewEdit(run, artifact, markdown, {
   return { artifact: next, facts };
 }
 
+// Who publishes a draft over its open issues when no editor acted on it by its slot.
+export const AUTOMATIC_PUBLISHER = 'Intelleo editorial run';
+
+/**
+ * The publishing protocol for a draft still carrying fact-check or editorial objections at its slot: it publishes
+ * anyway ("Published with errors"), and the issues are recorded so they can be fixed and republished later.
+ */
+export function publishWithErrors(artifact, { now = Date.now() } = {}) {
+  const count = artifact.facts?.blockers?.length ?? 0;
+  return { ...artifact, override: { by: AUTOMATIC_PUBLISHER, at: new Date(now).toISOString(),
+    reason: `Published with ${count} open issue${count === 1 ? '' : 's'}, to be fixed and republished.`, automatic: true } };
+}
+
 /** Lets a draft publish despite fact-check blockers, recording who decided and why. */
 export function overrideFactCheck(artifact, { editor = EDITOR, now = Date.now(), reason }) {
   if (!reason || reason.trim().length < 10) throw new Error('Say briefly why the blockers do not apply (at least 10 characters).');

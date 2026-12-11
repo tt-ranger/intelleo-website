@@ -228,9 +228,13 @@ function renderRail() {
     <p class="muted" style="font-size:12.5px;margin-top:4px">${esc(hero.reason)}</p>
     <p style="font-size:12px;margin-top:6px;font-family:var(--mono)">score ${hero.total} · ${Object.entries(hero.scores).map(([k, v]) => `${k} ${v}`).join(' · ')}</p>
     <p class="muted" style="font-size:11.5px">from ${esc(hero.origin)}</p></div>` : '';
-  const composer = (D.check?.notes?.length || D.check?.gaps?.length || D.check?.dropped?.length) ? `<div class="ed-card"><h3>Composer</h3>
+  const list = (label, items, style = '') => (items.length ? `<p class="muted" style="font-size:12px;margin-top:8px">${label}</p><ul style="font-size:12.5px;padding-left:16px${style}">${items.map((item) => `<li>${item}</li>`).join('')}</ul>` : '');
+  const fixedGaps = D.check?.resolved ?? [], openGaps = D.check?.open ?? [], limits = D.check?.limits ?? D.check?.gaps ?? [];
+  const composer = (D.check?.notes?.length || fixedGaps.length || openGaps.length || limits.length || D.check?.dropped?.length) ? `<div class="ed-card"><h3>Composer</h3>
     ${D.check.notes.length ? `<ul class="ed-rules" style="list-style:disc;padding-left:16px">${D.check.notes.map((n) => `<li class="ok" style="list-style:disc">${esc(n)}</li>`).join('')}</ul>` : ''}
-    ${D.check.gaps.length ? `<p class="muted" style="font-size:12px;margin-top:8px">Cannot claim:</p><ul style="font-size:12.5px;padding-left:16px">${D.check.gaps.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : ''}
+    ${list('Fixed by the composer:', fixedGaps.map(({ gap, how }) => `${esc(gap)} <span class="muted">(${esc(how)})</span>`))}
+    ${list('Open, to fix later:', openGaps.map(esc), ';color:#F0907F')}
+    ${list('Limits the article respects:', limits.map(esc))}
     ${D.check.dropped.length ? `<p class="muted" style="font-size:12px;margin-top:8px">Left out:</p><ul style="font-size:12.5px;padding-left:16px">${D.check.dropped.map((d) => `<li>${esc(d.publisher)}: ${esc(d.reason)}</li>`).join('')}</ul>` : ''}</div>` : '';
   $('#ed-rail').innerHTML = `${question}${heroCard}${composer}<div class="ed-card"><h3>Sources</h3>
     ${D.sources.map((s, n) => `<div class="ed-src"><div><div class="t" data-fly="${n}">${esc(s.title)}</div>
@@ -241,7 +245,7 @@ function renderRail() {
     <label class="muted" style="font-size:12px;display:flex;gap:6px;margin-top:6px"><input type="checkbox" id="ed-primary"> primary source (the original announcement or report)</label>
     ${stillCited.length ? `<div class="ed-warn">${stillCited.map(([s, n]) => `<div>Removed <strong>${esc(s.publisher)}</strong> is still cited in ${n} place${n > 1 ? 's' : ''}. <button class="ed-btn small" data-unlinkall="${esc(s.url)}">Unlink all</button></div>`).join('')}</div>` : ''}
     <ul class="ed-rules">${rules().map(([ok, t]) => `<li class="${ok ? 'ok' : ''}">${esc(t)}</li>`).join('')}</ul></div>
-    ${blockers.length ? `<div class="ed-card"><h3>Fact-check objections</h3><div class="ed-warn" style="margin:0"><ul>${blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>
+    ${blockers.length ? `<div class="ed-card"><h3>${KIND === 'draft' ? 'Fact-check objections' : 'Open issues (published with errors)'}</h3><div class="ed-warn" style="margin:0"><ul>${blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>
       ${KIND === 'draft' ? '<p style="margin-top:10px"><button class="ed-btn" id="ed-override">Publish anyway…</button></p>' : ''}</div>` : ''}
     <div class="ed-card"><h3>How saving works</h3><p class="muted" style="font-size:13px">${KIND === 'draft'
       ? 'Save runs the quality checks and the fact-check (about $0.05) on the whole article, then rebuilds the preview. The draft keeps its publish slot.'
@@ -427,10 +431,13 @@ async function save(override = null) {
     dirty = false; $('#ed-dirty').classList.remove('on'); removed = []; chosen = null; candidate = null;
     clearTimeout(autosaveTimer); autosaveTimer = null;
     if (KIND === 'draft') {
-      toast(r.facts.pass ? 'Saved. Fact-check passed; the preview is rebuilding.' : 'Saved, but the fact-check objects. See the objections on the right: fix them, or publish anyway.', 9000);
+      toast(r.facts.pass ? 'Saved. Fact-check passed; the preview is rebuilding.' : 'Saved, but the fact-check objects. See the objections on the right: fix them, or it publishes with errors at its slot.', 9000);
       await load();
+    } else if (r.issues && r.issues.length) {
+      blockers = r.issues; renderRail();
+      toast(`Published with errors: ${r.issues.length} issue${r.issues.length === 1 ? '' : 's'} still open (listed on the right). The edit is on its way; fix them and save again.`, 12000);
     } else {
-      toast('Checked. The edit is on its way as a PR; live in about 5 minutes.', 6000);
+      toast('Checked and clean. The edit is on its way as a PR; live in about 5 minutes.', 6000);
       setTimeout(() => { location.href = '/'; }, 2500);
     }
   } catch (error) {

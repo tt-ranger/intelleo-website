@@ -32,7 +32,7 @@ import { redateArtifact } from './publishing/article.mjs';
 import { replayRun } from './publishing/replay.mjs';
 import { findCorrection } from './publishing/corrections.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
-import { setFrontmatter } from './publishing/review.mjs';
+import { publishWithErrors, setFrontmatter } from './publishing/review.mjs';
 
 const MINUTE = 60_000;
 const DAY_MS = 86_400_000;
@@ -180,18 +180,31 @@ export class DailyPublisher {
   hold(id, artifact, publishAt) {
     this.snapshot(id);
     this.discardChanges();
-    // A draft with fact-check blockers left waits in the desk: publishDue never ships it until it is fixed or overridden.
+    // A draft with fact-check or editorial objections left publishes at its slot anyway ("Published with errors"),
+    // with the issues recorded for fixing later, unless the editor fixes, pauses or nixes it first.
     const blockers = artifact.facts?.pass === false ? artifact.facts.blockers.length : 0;
+    const issues = `${blockers} issue${blockers === 1 ? '' : 's'}`;
     this.store.updateRun(id, {
       status: 'pending', publish_at: new Date(publishAt).toISOString(), origin: artifact.origin ?? 'automatic',
-      ...(blockers && { reason: `Held: ${blockers} issue${blockers === 1 ? '' : 's'}. Fix them in the desk, or publish anyway with a reason.` }),
+      ...(blockers && { reason: `${issues} open: publishes with errors at its slot unless you fix, pause or nix it.` }),
     });
     const { title } = parseArticleText(artifact.markdown, `${artifact.slug}.md`).data;
     const at = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(publishAt);
-    if (blockers) this.notify(`Draft held: ${title}`, `${blockers} issue${blockers === 1 ? '' : 's'} to fix or publish over before ${at} IST. ${DESK_URL}`);
+    if (blockers) this.notify(`Draft has ${issues}: ${title}`, `Publishes with errors at ${at} IST unless you fix, pause or nix it. ${DESK_URL}`);
     else this.notify(`Draft ready: ${title}`, `Publishes ${at} IST unless you nix, pause or edit it. ${DESK_URL}`);
     this.log(JSON.stringify({ day: editorialDay(publishAt), article: blockers ? 'held' : 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { blockers }) }));
     return { status: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { held: blockers }) };
+  }
+
+  /**
+   * What an article went live with that still needs fixing: the objections it was published over automatically, and
+   * the gaps the composer could not close. An editor's own override dismissed the objections, so only gaps remain.
+   */
+  recordIssues(runId, artifact) {
+    const issues = artifact.override?.automatic ? artifact.facts?.blockers ?? [] : [];
+    const open = artifact.evidence?.brief?.composition?.open ?? [];
+    this.store.recordIssues(artifact.slug, { runId, issues, open }, this.now);
+    if (issues.length || open.length) this.log(JSON.stringify({ article: 'published with errors', run: runId, slug: artifact.slug, issues: issues.length, open: open.length }));
   }
 
   notify(summary, body) {
@@ -205,13 +218,16 @@ export class DailyPublisher {
     this.store.expirePaused(this.now);
     const outcome = { day: this.day, published: [] };
     for (const run of this.store.dueRuns(this.now)) {
-      // Dated at publication, not at drafting, so the article shows when it went live.
-      const artifact = redateArtifact(run.draft, this.now);
+      // Dated at publication, not at drafting, so the article shows when it went live. A draft still carrying
+      // objections publishes with errors: they are recorded below, to be fixed and republished from the desk.
+      let artifact = redateArtifact(run.draft, this.now);
+      const approved = (artifact.facts?.pass && artifact.editorial?.pass) || artifact.override;
+      if (!approved) artifact = publishWithErrors(artifact, { now: this.now });
       try {
         artifactPaths(artifact);
       } catch {
-        this.store.updateRun(run.id, { reason: 'Waiting in the desk: the edited draft has fact-check blockers. Fix them or publish anyway.' });
-        this.log(JSON.stringify({ article: 'held', run: run.id, slug: run.slug, reason: 'fact-check blockers' }));
+        this.store.updateRun(run.id, { reason: 'Waiting in the desk: the draft is not intact (its text, images or verdicts changed). Open it in the desk and save it again.' });
+        this.log(JSON.stringify({ article: 'held', run: run.id, slug: run.slug, reason: 'draft not intact' }));
         continue;
       }
       this.store.updateRun(run.id, { draft: artifact });
@@ -224,6 +240,7 @@ export class DailyPublisher {
         continue;
       }
       outcome.published.push(await this.ship(run.id, 'article', artifact));
+      this.recordIssues(run.id, artifact);
       this.unsnapshot(run.id);
     }
     if (!this.store.succeededToday(this.day, 'correction')) {
@@ -462,7 +479,9 @@ export class DailyPublisher {
       '',
       `- Format: ${artifact.format}${brief.template ? `, template: ${brief.template}` : ''}${brief.titleStyle ? `, title style: ${brief.titleStyle}` : ''}`,
       `- Sources: ${brief.sources?.length ?? 0}, claims checked: ${artifact.evidence?.claims?.length ?? 0}`,
-      artifact.override
+      artifact.override?.automatic
+        ? `- Published with errors: ${artifact.facts?.blockers?.length ?? 0} open fact-check or editorial issues, recorded in the desk to fix and republish`
+        : artifact.override
         ? `- Fact-check: published over its blockers by ${artifact.override.by}: ${artifact.override.reason}`
         : `- Fact-check and editorial review: passed${artifact.editorial?.reviewedBy ? `; reviewed and edited by ${artifact.editorial.reviewedBy}` : ''}`,
       ...(artifact.correction ? [`- ${artifact.correction}`] : []),

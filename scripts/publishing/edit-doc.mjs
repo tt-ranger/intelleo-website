@@ -95,6 +95,10 @@ function briefCheck(evidence) {
     hero: brief.hero ?? null,
     roles: Object.fromEntries((composition?.sources ?? []).map(({ url, role, asOf, use, found }) => [url, { role, asOf, use, found }])),
     notes: composition?.notes ?? [], gaps: composition?.gaps ?? [], dropped: composition?.dropped ?? [],
+    // The composer's autocorrect: what it fixed, what stays open to fix later, and the limits the article respects.
+    // Older briefs only have gaps, which read as limits.
+    resolved: (composition?.resolved ?? []).map(({ gap, how }) => ({ gap, how })), open: composition?.open ?? [],
+    limits: composition?.limits ?? (composition?.resolved ? [] : composition?.gaps ?? []),
   };
 }
 

@@ -49,6 +49,8 @@ create table if not exists attempts (
   stage text not null, passed integer not null, feedback text not null, draft text, visuals text, checks text,
   context text not null, started_at text not null, finished_at text not null);
 create index if not exists attempts_run_idx on attempts(run_id, id);
+create table if not exists article_issues (
+  slug text primary key, run_id integer, issues text not null, open text not null, recorded_at text not null);
 `;
 
 const sourceRow = (row) => row && {
@@ -379,6 +381,27 @@ export class EditorialStore {
   dueRuns(now = Date.now()) {
     return this.db.prepare("select * from runs where status = 'pending' and publish_at <= ? order by publish_at, id")
       .all(iso(now)).map(runRow);
+  }
+
+  /**
+   * Issues an article went live with ("Published with errors"): the fact-check and editorial objections it carried,
+   * and the gaps the composer could not fix. Recording again replaces the list; a fixed article is cleared.
+   */
+  recordIssues(slug, { runId = null, issues = [], open = [] }, now = Date.now()) {
+    if (!issues.length && !open.length) return this.clearIssues(slug);
+    this.db.prepare(`insert into article_issues (slug, run_id, issues, open, recorded_at) values (?, ?, ?, ?, ?)
+      on conflict(slug) do update set run_id = excluded.run_id, issues = excluded.issues, open = excluded.open, recorded_at = excluded.recorded_at`)
+      .run(slug, runId, JSON.stringify(issues), JSON.stringify(open), iso(now));
+  }
+
+  clearIssues(slug) {
+    this.db.prepare('delete from article_issues where slug = ?').run(slug);
+  }
+
+  /** Open issues by article slug: Map slug -> `{ runId, issues, open, recordedAt }`. */
+  openIssues() {
+    return new Map(this.db.prepare('select * from article_issues').all().map((row) => [row.slug,
+      { runId: row.run_id, issues: JSON.parse(row.issues), open: JSON.parse(row.open), recordedAt: row.recorded_at }]));
   }
 
   /** Recent runs of any status, newest first, for the desk. */

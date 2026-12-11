@@ -59,7 +59,7 @@ table.grid{width:100%;border-collapse:collapse;font-size:14px}
 .grid .sub.warn{color:var(--red)}.grid .sub.info{color:var(--teal)}.grid .d{white-space:nowrap;font-size:13px}.grid .d .countdown,.grid .d .sub{display:block;font-size:12px}
 .grid .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.grid .acts button,.grid .acts a.btn{padding:5px 10px;font-size:12.5px}
 a.btn{font:inherit;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);text-decoration:none}a.btn:hover{border-color:var(--copper)}
-.badge.unpublished{color:var(--muted);border-color:var(--muted)}.badge.opened{color:var(--bright);border-color:var(--bright)}
+.badge.unpublished{color:var(--muted);border-color:var(--muted)}.badge.published-errors{color:var(--red);border-color:var(--red)}.badge.opened{color:var(--bright);border-color:var(--bright)}
 .pager{display:flex;gap:12px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:13px;color:var(--muted)}
 @media(max-width:760px){.grid thead{display:none}.grid tr{display:block;border-top:1px solid var(--line);padding:8px 4px}.grid td{display:block;border:0;padding:4px 10px}.grid .acts{justify-content:flex-start}}
 </style></head>
@@ -106,14 +106,17 @@ function countdown(iso) {
 const when = (iso) => iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '';
 const day = (iso) => iso ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const FILTERS = [
-  ['active', 'Active', (r) => ['pending', 'paused', 'published', 'unpublished'].includes(r.status)],
+  ['active', 'Active', (r) => ['pending', 'paused', 'published', 'published-errors', 'unpublished'].includes(r.status)],
   ['drafts', 'Drafts', (r) => ['pending', 'paused'].includes(r.status)],
-  ['published', 'Published', (r) => r.status === 'published'],
+  ['published', 'Published', (r) => ['published', 'published-errors'].includes(r.status)],
+  ['errors', 'With errors', (r) => r.status === 'published-errors'],
   ['unpublished', 'Unpublished', (r) => r.status === 'unpublished'],
   ['closed', 'Nixed / failed', (r) => ['nixed', 'failed', 'opened'].includes(r.status)],
   ['all', 'All', () => true],
 ];
 const CHANGE = { edit: 'Edit', unpublish: 'Unpublishing', republish: 'Republishing' };
+const LIVE = ['published', 'published-errors'];
+const STATUS_LABEL = { opened: 'publishing', 'published-errors': 'published with errors' };
 const view = { filter: 'active', page: 0, rows: [] };
 const btn = (act, label, cls = '', extra = '') => '<button data-act="' + act + '" class="' + cls + '"' + extra + '>' + label + '</button>';
 function actions(r) {
@@ -129,18 +132,20 @@ function actions(r) {
   }
   const busy = r.change && r.change.status !== 'failed' ? ' disabled title="A change is on its way"' : '';
   return [
-    r.status === 'published' ? '<a class="btn" href="' + esc(r.url) + '" target="_blank" rel="noopener">View</a>' : '',
-    btn('edit', 'Edit', '', busy),
-    r.status === 'published' ? btn('unpublish', 'Unpublish', 'danger', busy) : btn('republish', 'Resume', 'primary', busy),
+    LIVE.includes(r.status) ? '<a class="btn" href="' + esc(r.url) + '" target="_blank" rel="noopener">View</a>' : '',
+    btn('edit', r.status === 'published-errors' ? 'Fix' : 'Edit', r.status === 'published-errors' ? 'primary' : '', busy),
+    LIVE.includes(r.status) ? btn('unpublish', 'Unpublish', 'danger', busy) : btn('republish', 'Resume', 'primary', busy),
   ].join('');
 }
 function notes(r) {
   const out = [];
   if (r.reviewedBy) out.push('<div class="sub">edited by ' + esc(r.reviewedBy) + '</div>');
   if (r.type === 'draft' && r.reason) out.push('<div class="sub ' + (['nixed', 'failed'].includes(r.status) ? '' : 'info') + '">' + esc(r.reason) + '</div>');
-  if (r.blockers && r.blockers.length) out.push('<div class="sub warn" title="' + esc(r.blockers.join('\\n')) + '">' + (r.override
-    ? 'Fact-check objections: ' + r.blockers.length + ' (overridden by ' + esc(r.override.by) + ')'
-    : 'Held: ' + r.blockers.length + ' issue' + (r.blockers.length === 1 ? '' : 's') + ' to fix or publish over') + '</div>');
+  const n = r.blockers ? r.blockers.length : 0, issues = n + ' issue' + (n === 1 ? '' : 's');
+  if (n) out.push('<div class="sub warn" title="' + esc(r.blockers.join('\\n')) + '">' + (r.type === 'article'
+    ? 'Published with ' + issues + ' open: Fix to correct them and republish'
+    : r.override ? 'Fact-check objections: ' + n + ' (overridden by ' + esc(r.override.by) + ')'
+    : issues + ' open: publishes with errors at its slot unless fixed') + '</div>');
   if (r.change) out.push(r.change.status === 'failed'
     ? '<div class="sub warn">' + esc(CHANGE[r.change.action] || 'Change') + ' failed: ' + esc(r.change.reason) + '</div>'
     : '<div class="sub info">' + esc(CHANGE[r.change.action] || 'Change') + (r.change.action === 'edit' ? ' on its way' : '') + ' · ' + (r.change.pr ? 'PR #' + r.change.pr + ' merging' : r.change.status) + '</div>');
@@ -154,12 +159,12 @@ function dateCell(r) {
   return day(r.date) + (r.updated ? '<span class="sub">updated ' + day(r.updated) + '</span>' : '');
 }
 function rowHtml(r) {
-  const status = r.status === 'opened' ? 'publishing' : r.status;
+  const status = STATUS_LABEL[r.status] || r.status;
   const title = r.title || r.slug || 'Run ' + r.id;
   return '<tr class="' + (r.status === 'pending' ? 'live' : esc(r.status)) + '" data-kind="' + r.type + '" data-id="' + esc(r.id ?? '') + '" data-slug="' + esc(r.slug ?? '') + '">'
     + '<td><span class="badge ' + esc(r.status) + '">' + esc(status) + '</span></td>'
     + '<td>' + (r.kicker ? '<div class="k">' + esc(r.kicker) + '</div>' : '')
-    + '<div class="t">' + (r.status === 'published' ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>' : esc(title)) + '</div>' + notes(r) + '</td>'
+    + '<div class="t">' + (LIVE.includes(r.status) ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(title) + '</a>' : esc(title)) + '</div>' + notes(r) + '</td>'
     + '<td>' + esc(r.template || '') + '</td><td>' + esc(r.origin || '') + '</td>'
     + '<td class="d">' + dateCell(r) + '</td><td><div class="acts">' + actions(r) + '</div></td></tr>';
 }

@@ -104,23 +104,39 @@ test('published articles can be unpublished, resumed and edited; each change is 
   assert.equal(store.getRun(back.id).draft.action, 'republish');
 });
 
-test('an edit to a published article is checked; fact-check objections need a reason to go ahead', async (t) => {
-  const verdicts = [{ pass: false, blockers: ['The 40% figure is not in the sources.'] }, { pass: false, blockers: ['The 40% figure is not in the sources.'] }];
+test('an edit to a published article is checked: objections ship as "published with errors", a clean check clears them', async (t) => {
+  const objection = 'The 40% figure is not in the sources.';
+  const verdicts = [{ pass: false, blockers: [objection] }, { pass: true, blockers: [] }, { pass: false, blockers: [objection] }];
   const { store, jobs, token, port } = await deskWith(t, {
     reviewPublished: async (_run, { markdown }) => ({ markdown, facts: verdicts.shift() }),
   });
+  store.recordIssues('live-article', { runId: 1, issues: ['Paragraph 4 overstates.'], open: ['No independent replication.'] });
+  const status = async () => (await call(port, 'GET', '/api/articles')).json().rows.find(({ slug }) => slug === 'live-article');
+  assert.deepEqual(await status().then(({ status: s, blockers }) => [s, blockers]),
+    ['published-errors', ['Paragraph 4 overstates.', 'Open gap: No independent replication.']]);
   const edited = text('live-article').replace('Body text.', 'Edited text.');
   assert.equal((await call(port, 'POST', '/api/articles/live-article/edit', { token, body: { markdown: 'short' } })).status, 400);
-  const objected = await call(port, 'POST', '/api/articles/live-article/edit', { token, body: { markdown: edited } });
-  assert.equal(objected.status, 409);
-  assert.deepEqual(objected.json().blockers, ['The 40% figure is not in the sources.']);
-  assert.deepEqual(jobs, []);
+
+  // The fact-check still objects: the edit ships anyway, and the objections replace the old ones (the gaps stay).
+  const shipped = (await call(port, 'POST', '/api/articles/live-article/edit', { token, body: { markdown: edited } })).json();
+  assert.deepEqual(shipped.issues, [objection]);
+  assert.equal(jobs.length, 1);
+  const run = store.getRun(shipped.id);
+  assert.deepEqual([run.draft.markdown, run.draft.base, run.edited_by], [edited, contentHash(text('live-article')), 'Sandeep Sudheendra']);
+  assert.match(run.edit_note, /^Published with errors: 1 open issues/);
+  assert.deepEqual((await status()).blockers, [objection, 'Open gap: No independent replication.']);
+
+  // A clean fact-check on the next edit clears the record: the article is published, no longer with errors.
+  store.updateRun(shipped.id, { status: 'applied' });
+  const clean = (await call(port, 'POST', '/api/articles/live-article/edit', { token, body: { markdown: edited } })).json();
+  assert.deepEqual(clean.issues, []);
+  assert.deepEqual(await status().then(({ status: s, blockers }) => [s, blockers]), ['published', []]);
+
+  // An editor who says why the objections do not apply dismisses them.
+  store.updateRun(clean.id, { status: 'applied' });
   const forced = (await call(port, 'POST', '/api/articles/live-article/edit', { token, body: { markdown: edited, override: 'The figure is in the cited survey, page 4.' } })).json();
-  const run = store.getRun(forced.id);
-  assert.equal(run.draft.markdown, edited);
-  assert.equal(run.draft.base, contentHash(text('live-article')));
-  assert.equal(run.edited_by, 'Sandeep Sudheendra');
-  assert.match(run.edit_note, /^Published over fact-check: The figure is in the cited survey/);
+  assert.match(store.getRun(forced.id).edit_note, /^Published over fact-check: The figure is in the cited survey/);
+  assert.equal(store.openIssues().size, 0);
 });
 
 test('a change rewrites only what it should, and an edit never overwrites a newer article on main', () => {
