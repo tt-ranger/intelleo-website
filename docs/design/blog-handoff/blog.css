@@ -1,0 +1,77 @@
+/* Structure: .blog-index > .blog-bar + .blog-grid
+   .blog-bar > .brand + nav (buttons) + .search (input)
+   .blog-grid > a.post > img + .meta (.category, dot, reading time) + .headline (h2, .arrow)
+   Load the supplied fonts through the site's font pipeline. */
+.blog-index {
+  container: blog / inline-size;
+  --accent: #add5f4;
+  --muted: #a7a8a6;
+  color: #f6f5f0;
+  background: #0e1216;
+  font-family: "DM Sans", Arial, sans-serif;
+  color-scheme: dark;
+}
+.blog-index * { box-sizing: border-box; min-width: 0 }
+.blog-bar, .blog-bar nav, .blog-index .meta, .blog-index .headline {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.blog-bar { padding-inline: 3.6cqw; height: max(70px,8.75cqw); border-bottom: 1px solid #383b3d }
+.blog-bar nav { gap: 2.8cqw; height: 100% }
+.blog-bar button {
+  background: transparent; color: #b9babc; border: 0; padding: 0;
+  font: 400 max(12.5px,1.42cqw) "DM Sans",sans-serif; height: 100%;
+}
+.blog-bar button[aria-pressed=true] { color: #f6f5f0; box-shadow: inset 0 -2px var(--accent) }
+.blog-bar .search {
+  display: flex; align-items: center; background: #181e24; border: 1px solid #353e47;
+  border-radius: 2em; padding-inline: 1em; width: 22.5cqw; height: max(36px,3.9cqw);
+}
+.blog-bar input { width: 100%; border: 0; background: transparent; font: inherit; font-size: max(12px,1.29cqw) }
+.blog-bar input::placeholder { color: #b8c3ce }
+.blog-grid {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 1fr;
+  gap: 3.25cqw 2.55cqw; padding: 3.05cqw 3.6cqw 3.8cqw;
+}
+.blog-grid .post {
+  position: relative; display: flex; flex-direction: column; color: inherit;
+  text-decoration: none; padding-bottom: max(14px,1.85cqw);
+}
+.blog-grid .post::after {
+  content: ""; position: absolute; left: 0; bottom: 0;
+  width: 50%; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg,#ccdbe8,#9fb3c8 55%,#91a9c076);
+  clip-path: polygon(0 0,100% 50%,0 100%);
+}
+.blog-grid img {
+  display: block; width: 100%; height: auto; aspect-ratio: 1.64;
+  object-fit: cover; border-radius: .24cqw; transition: scale .45s, clip-path .45s;
+  clip-path: inset(0 round .24cqw);
+}
+.blog-grid .meta {
+  justify-content: flex-start; gap: .75em; font-size: max(11px,1.17cqw);
+  line-height: 1.2; margin-block: 1.35cqw .7cqw; color: var(--muted);
+}
+.blog-grid .category, .blog-grid .post:is(:hover,:focus-visible) h2 { color: var(--accent) }
+.blog-grid .headline { align-items: flex-start; gap: 1cqw }
+.blog-grid h2 {
+  margin: 0; min-height: 2.12em; max-width: 90%; text-wrap: balance; overflow-wrap: anywhere;
+  font: 400 3.3cqw/1.06 "Instrument Serif",Georgia,serif; letter-spacing: -.014em;
+}
+.blog-grid .arrow { font: 400 1.74cqw/1 sans-serif; color: #b9babc; margin-top: .23em }
+.blog-index :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .blog-grid .post:hover img { scale: 1.04; clip-path: inset(1.923% round .24cqw) }
+}
+@container blog (max-width:639px) {
+  .blog-bar { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 64px 44px; height: auto; padding-inline: 4.7cqw }
+  .blog-bar nav { grid-column: 1/-1; gap: 0 }
+  .blog-bar button { font-size: max(13px,3cqw) }
+  .blog-bar .search { width: 49cqw; justify-self: end }
+  .blog-bar input { font-size: 16px }
+  .blog-bar input::placeholder { font-size: 13px }
+  .blog-grid { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 5cqw 4.7cqw 7cqw; gap: 6cqw 4cqw }
+  .blog-grid img { aspect-ratio: 1.25 }
+  .blog-grid .meta { margin-block: 2.68cqw 1.48cqw; font-size: max(10.5px,2.45cqw); gap: .55em }
+  .blog-grid h2 { max-width: 100%; font-size: 5.95cqw; line-height: 1.04 }
+  .blog-grid .arrow { display: none }
+}
