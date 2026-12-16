@@ -1,0 +1,171 @@
+---
+/**
+ * The homepage hero: a path-traced loop of the Intelleo spacecraft over a planet
+ * (scripts/render/intelleo-voyage.py, framings `hero` 16:9 and `tall` 4:5), with the services and the
+ * contact card. From 1280px they sit over the video as glass cards; below that they follow it.
+ * The page's heading is visually hidden: the picture is the headline.
+ *
+ * The video is decorative (aria-hidden) and autoplays; the play/pause button stops it (WCAG 2.2.2).
+ * It pauses off-screen, and Save-Data starts it paused on the still.
+ */
+import Arrowed from './Arrowed.astro';
+import type { Service } from './offer';
+interface Props { services: Service[]; email: string }
+const { services, email } = Astro.props;
+const BASE = '/images/home/3d/voyage';
+---
+<section class="vh" aria-labelledby="vh-title">
+  <h1 class="vh-title" id="vh-title">Intelleo: AI, machine learning, data engineering and software for AI, delivered to production</h1>
+  <div class="vh-media" aria-hidden="true">
+    <picture>
+      <source media="(max-width: 699px)" srcset={`${BASE}-tall.webp`} width="1080" height="1350" />
+      <img src={`${BASE}-hero.webp`} width="2400" height="1350" alt="" loading="eager" fetchpriority="high" decoding="async" />
+    </picture>
+    <video muted loop playsinline preload="none" tabindex="-1" data-base={BASE}></video>
+  </div>
+  <button class="vh-toggle" type="button" hidden aria-label="Play animation" title="Play animation">
+    <svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9" /></svg>
+    <svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" /></svg>
+  </button>
+
+  <div class="vh-content">
+    <div class="vh-practices" id="practices">
+      <h2 class="label">What we do</h2>
+      <ul class="vh-cards">
+        {services.map((s) => (
+          <li>
+            <a class="vh-card" href={s.href}>
+              <h3>{s.name}</h3>
+              <p>{s.line}</p>
+              <svg class="vh-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10.5M9 4l4 4-4 4" /></svg>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div class="vh-contact" id="contact">
+      <h2 class="label">Contact</h2>
+      <p class="vh-ask">Have a project in mind?</p>
+      <a class="contact-email" href={`mailto:${email}`}><Arrowed text={email} dir="up-right" /></a>
+    </div>
+  </div>
+</section>
+
+<script>
+  // The loop attaches only when the video is in the viewport and pauses when it leaves. It
+  // autoplays, except under Save-Data; the button lets anyone pause or play.
+  const hero = document.querySelector<HTMLElement>('.vh');
+  const video = hero?.querySelector('video');
+  const button = hero?.querySelector<HTMLButtonElement>('.vh-toggle');
+  if (hero && video && button) {
+    let wanted = !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+    let inView = !('IntersectionObserver' in window);
+    let loaded = false;
+    const load = () => {
+      if (loaded) return;
+      loaded = true;
+      const name = `${video.dataset.base}-${matchMedia('(max-width: 699px)').matches ? 'tall' : 'hero'}`;
+      for (const [ext, type] of [['webm', 'video/webm; codecs=vp9'], ['mp4', 'video/mp4']]) {
+        const source = document.createElement('source');
+        source.src = `${name}.${ext}`;
+        source.type = type;
+        video.append(source);
+      }
+      video.addEventListener('playing', () => video.classList.add('on'), { once: true });
+      video.load();
+    };
+    const sync = () => {
+      hero.classList.toggle('playing', wanted);
+      const label = wanted ? 'Pause animation' : 'Play animation';
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      if (wanted && inView) {
+        load();
+        video.play().catch(() => {});
+      } else if (loaded) {
+        video.pause();
+      }
+    };
+    button.hidden = false;
+    button.addEventListener('click', () => { wanted = !wanted; sync(); });
+    if (!inView) {
+      new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; sync(); }).observe(hero.querySelector('.vh-media') ?? hero);
+    }
+    sync();
+  }
+</script>
+
+<style>
+  :global(main) > section.vh { padding: 0; border-top: 0 }
+  .vh { position: relative; background: #000 }
+  .vh-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+  .vh-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden }
+  .vh-media :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; display: block }
+  .vh-media video { opacity: 0; transition: opacity .6s }
+  .vh-media video.on { opacity: 1 }
+  @media (max-width: 699px) { .vh-media { aspect-ratio: 4 / 5 } }
+
+  /* Glass: the cards and the contact console. */
+  .vh-card, .vh-contact {
+    background: rgba(11, 15, 26, .62); backdrop-filter: blur(8px);
+    border: 1px solid rgba(224, 147, 90, .28); border-radius: 12px;
+  }
+  .vh-cards { list-style: none; display: grid; gap: 12px }
+  .vh-card {
+    position: relative; display: block; height: 100%; padding: 14px 46px 14px 18px;
+    color: var(--text); text-decoration: none; transition: border-color .2s, box-shadow .2s, background .2s;
+  }
+  .vh-card h3 { font: 600 18px/1.3 var(--display); margin-bottom: 4px }
+  .vh-card p { font-size: 14.5px; line-height: 1.45; color: #b7bdcc }
+  .vh-arrow {
+    position: absolute; right: 16px; top: 50%; width: 18px; height: 18px; margin-top: -9px;
+    fill: none; stroke: var(--copper-bright); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+    transition: transform .2s;
+  }
+  .vh-card:is(:hover, :focus-visible) { border-color: rgba(224, 147, 90, .75); background: rgba(11, 15, 26, .78); box-shadow: 0 10px 30px -12px rgba(224, 147, 90, .45) }
+  .vh-card:is(:hover, :focus-visible) .vh-arrow { transform: translateX(3px) }
+  .vh-contact { padding: 16px 20px 14px }
+  .vh-contact .label { margin-bottom: 6px }
+  .vh-ask { font: 600 clamp(19px, 1.6vw, 22px)/1.3 var(--display); color: var(--text); margin-bottom: 6px }
+
+  /* Play/pause. */
+  .vh-toggle {
+    position: absolute; top: 12px; right: 12px; z-index: 3;
+    display: grid; place-items: center; width: 40px; height: 40px; padding: 0;
+    color: var(--copper-bright); background: rgba(11, 15, 26, .7); backdrop-filter: blur(6px);
+    border: 1px solid rgba(224, 147, 90, .4); border-radius: 999px; cursor: pointer; transition: border-color .2s, background .2s;
+  }
+  .vh-toggle[hidden] { display: none }
+  .vh-toggle:hover { border-color: var(--copper); background: rgba(11, 15, 26, .9) }
+  .vh-toggle:focus-visible { outline: 2px solid var(--blog-blue); outline-offset: 3px }
+  .vh-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  .vh-toggle .i-play { fill: currentColor; stroke-width: 1.2 }
+  .vh-toggle .i-pause, .vh.playing .vh-toggle .i-play { display: none }
+  .vh.playing .vh-toggle .i-pause { display: block }
+
+  /* Below 1280px: the content follows the video. */
+  .vh-content { width: min(100% - 40px, 1200px); margin: 0 auto; padding: 22px 0 30px; display: grid; gap: 22px }
+  .vh { background: transparent }
+  @media (min-width: 700px) {
+    .vh-cards { grid-template-columns: 1fr 1fr }
+    .vh-contact { justify-self: start; min-width: 22rem }
+  }
+
+  /* 1280px and up: everything over one cinematic screen. */
+  @media (min-width: 1280px) {
+    .vh { background: #000; height: min(56.25vw, 100svh - 67px); min-height: 640px; overflow: hidden }
+    .vh-media { position: absolute; inset: 0; aspect-ratio: auto }
+    .vh-content {
+      position: absolute; inset: 0; width: auto; margin: 0; display: block;
+      padding: clamp(28px, 3.2vw, 48px) clamp(24px, 4vw, 64px);
+    }
+    .vh-practices { width: clamp(300px, 21vw, 360px) }
+    .vh-cards { grid-template-columns: 1fr; gap: clamp(10px, 1.1vw, 14px) }
+    .vh-contact { position: absolute; right: clamp(24px, 4vw, 64px); bottom: clamp(28px, 3.2vw, 48px); min-width: 0; max-width: 26rem }
+    .vh-toggle { top: auto; right: auto; left: clamp(24px, 4vw, 64px); bottom: clamp(28px, 3.2vw, 48px) }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vh-toggle, .vh-card, .vh-arrow { transition: none }
+  }
+</style>

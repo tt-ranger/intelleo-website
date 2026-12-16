@@ -1,0 +1,82 @@
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/blog/instrument-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/blog/dm-normal.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/blog/dm-semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+.blog-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  color: #f6f5f0;
+  font-family: "DM Sans", Arial, sans-serif;
+  text-decoration: none;
+  padding-bottom: max(14px, 1.85cqw);
+  scroll-margin-top: max(80px, 10cqw);
+}
+.blog-tile::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 50%;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, #ccdbe8, #9fb3c8 55%, #91a9c076);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.blog-tile img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.64;
+  object-fit: cover;
+  clip-path: inset(0 round .24cqw);
+}
+.blog-tile .meta {
+  display: flex;
+  align-items: center;
+  gap: .75em;
+  font-size: var(--meta-size, max(11px, 1.17cqw));
+  line-height: 1.2;
+  margin-block: var(--meta-spacing, 1.35cqw .7cqw);
+  color: #a7a8a6;
+}
+.blog-tile .category, .blog-tile:is(:hover, :focus-visible) .tile-title { color: var(--blog-blue) }
+.blog-tile .headline { display: flex; justify-content: space-between; align-items: flex-start; gap: 1cqw }
+.blog-tile .tile-title {
+  margin: 0;
+  min-height: 2.12em;
+  max-width: 90%;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font: 400 var(--tile-size, 3.3cqw)/1.06 "Instrument Serif", Georgia, serif;
+  letter-spacing: -.014em;
+}
+.blog-tile .arrow { font: 400 var(--arrow-size, 1.74cqw)/1 sans-serif; color: #b9babc; margin-top: .23em }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .blog-tile img { transition: scale .45s, clip-path .45s }
+  .blog-tile:hover img { scale: 1.04; clip-path: inset(1.923% round .24cqw) }
+}
+
+/* Only the archive uses narrow, two-column tiles on phones. */
+@container blog (width < 640px) {
+  .blog-tile { scroll-margin-top: 118px }
+  .blog-tile img { aspect-ratio: 1.25 }
+  .blog-tile .meta { margin-block: 2.68cqw 1.48cqw; font-size: max(10.5px, 2.45cqw); gap: .55em }
+  .blog-tile .tile-title { max-width: 100%; font-size: 5.95cqw; line-height: 1.04 }
+  .blog-tile .arrow { display: none }
+}

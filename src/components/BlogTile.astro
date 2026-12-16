@@ -1,0 +1,25 @@
+---
+import { TOPICS } from '../lib/blog';
+import { blogCard, type Post } from '../lib/content';
+import '../styles/blog-tile.css';
+
+interface Props {
+  post: Post;
+  heading?: 'h2' | 'h3';
+  loading?: 'eager' | 'lazy';
+}
+const { post, heading: Heading = 'h2', loading = 'lazy' } = Astro.props;
+const card = blogCard(post);
+---
+<a class="post blog-tile" href={card.href}>
+  <img src={card.image} alt="" loading={loading} />
+  <div class="meta">
+    <span class="category">{TOPICS[card.topic]}</span>
+    <span aria-hidden="true">•</span>
+    <span class="duration">{card.minutes} min read</span>
+  </div>
+  <div class="headline">
+    <Heading class="tile-title">{card.title}</Heading>
+    <span class="arrow" aria-hidden="true">↗</span>
+  </div>
+</a>
