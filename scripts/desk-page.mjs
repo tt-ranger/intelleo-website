@@ -1,67 +1,16 @@
 /** The editor's desk page: one HTML document with inline styles and script, no build step. */
+import { readFileSync } from 'node:fs';
+
+// Read on each render, like the site stylesheets, so a style edit shows on reload.
+const deskStyles = () => readFileSync(new URL('./desk/styles/desk.css', import.meta.url), 'utf8').trimEnd();
+
 export function deskPage(token) {
+  const stylesheet = deskStyles();
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Editor's desk · Intelleo</title>
 <style>
-:root{--bg:#0B0F1A;--panel:#121828;--panel2:#0E1320;--line:#222B42;--text:#EDEFF7;--muted:#8A93AB;--copper:#E0935A;--bright:#F2B07C;--teal:#5AC8E0;--red:#E0675A;--paper:#F4EDE1;--ink:#1B1712}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{display:flex;align-items:baseline;gap:16px;padding:18px 24px;border-bottom:1px solid var(--line)}
-header h1{font-size:20px;margin:0}header .muted{font-size:13px}
-main{max-width:1000px;margin:0 auto;padding:24px}main.wide{max-width:1240px}
-.muted{color:var(--muted)}h2{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--copper);margin:28px 0 12px;font-weight:600}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:14px}
-.card.paused{border-left:3px solid var(--teal)}.card.pending{border-left:3px solid var(--copper)}
-.kicker{font:12px/1.4 ui-monospace,monospace;color:var(--bright)}.title{font-size:19px;font-weight:650;margin:4px 0 6px}
-.meta{display:flex;flex-wrap:wrap;gap:8px 14px;font-size:13px;color:var(--muted)}
-.badge{font:11px/1 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;padding:4px 7px;border-radius:4px;border:1px solid var(--line)}
-.badge.pending{color:var(--copper);border-color:var(--copper)}.badge.paused{color:var(--teal);border-color:var(--teal)}
-.badge.published{color:#7ED6A0;border-color:#7ED6A0}.badge.nixed,.badge.failed{color:var(--red);border-color:var(--red)}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-button{font:inherit;font-size:13px;padding:7px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer}
-button:hover{border-color:var(--copper)}button.primary{background:var(--copper);color:#16100A;border-color:var(--copper)}
-button.danger:hover{border-color:var(--red);color:var(--red)}button:disabled{opacity:.5;cursor:wait}
-.blockers{margin-top:12px;background:#2A1716;border:1px solid #5A2A26;border-radius:8px;padding:10px 14px;font-size:14px}
-.blockers ul{margin:6px 0 0;padding-left:18px}.note{margin-top:10px;font-size:13px;color:var(--teal)}
-.countdown{color:var(--bright);font-weight:600}
-textarea{flex:1;width:100%;background:var(--paper);color:var(--ink);border:0;border-radius:8px;padding:14px;font:13px/1.5 ui-monospace,monospace;resize:none}
-.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
-#toast{position:fixed;bottom:18px;right:18px;max-width:420px;background:var(--panel);border:1px solid var(--copper);border-radius:8px;padding:12px 16px;display:none}
-.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:10px}
-nav{display:flex;gap:4px;margin-left:auto}nav button{border-radius:6px}nav button.on{border-color:var(--copper);color:var(--bright)}
-.hidden{display:none}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
-input[type=text],input[type=url],select{font:inherit;font-size:14px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
-input[type=url]{flex:1;min-width:260px}label.check{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
-.layout{display:grid;grid-template-columns:1fr 330px;gap:18px;align-items:start}@media(max-width:900px){.layout{grid-template-columns:1fr}}
-.story{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:10px;overflow:hidden}
-.src{display:grid;grid-template-columns:22px 22px 1fr;gap:6px;padding:10px 14px;border-top:1px solid var(--line);align-items:start}
-.src:first-child{border-top:0}.src.chosen{background:#17203A}.src input{margin-top:5px}
-.src a{color:var(--text);text-decoration:none;font-weight:550}.src a:hover{color:var(--bright)}
-.src .info{font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:3px}
-.tag{font:10.5px/1 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em;padding:3px 6px;border-radius:4px;border:1px solid var(--line)}
-.tag.primary{color:var(--teal);border-color:var(--teal)}.tag.lead{color:var(--copper);border-color:var(--copper)}
-.excerpts{grid-column:3;font-size:13px;color:#C9CEDC;border-left:2px solid var(--line);padding-left:10px;margin-top:6px}
-.excerpts p{margin:4px 0}.more{background:none;border:0;padding:0;color:var(--teal);font-size:12px;cursor:pointer}
-aside.panel{position:sticky;top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
-aside.panel h3{margin:0 0 8px;font-size:14px}aside.panel textarea{width:100%;height:150px;flex:none;font:13px/1.5 system-ui,sans-serif;background:var(--panel2);color:var(--text);border:1px solid var(--line)}
-.rules{list-style:none;padding:0;margin:8px 0;font-size:13px}.rules li::before{content:"✗ ";color:var(--red)}.rules li.ok::before{content:"✓ ";color:#7ED6A0}
-.picked{font-size:13px;margin:6px 0;padding-left:16px}.brief{font-size:13px;padding:8px 0;border-top:1px solid var(--line)}
-.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:5px 11px;border-radius:999px}.chips button.on{border-color:var(--copper);color:var(--bright)}
-.chips .n{color:var(--muted);margin-left:4px;font-size:12px}
-.table-wrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-table.grid{width:100%;border-collapse:collapse;font-size:14px}
-.grid th{text-align:left;font:11px/1 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:12px 12px;border-bottom:1px solid var(--line);background:var(--panel2)}
-.grid td{padding:11px 12px;border-top:1px solid var(--line);vertical-align:top}.grid tr:first-child td{border-top:0}
-.grid tr.live td:first-child{box-shadow:inset 3px 0 0 var(--copper)}.grid tr.paused td:first-child{box-shadow:inset 3px 0 0 var(--teal)}
-.grid .t{font-weight:600;font-size:15px;line-height:1.35}.grid .t a{color:var(--text);text-decoration:none}.grid .t a:hover{color:var(--bright)}
-.grid .k{font:11.5px/1.4 ui-monospace,monospace;color:var(--bright)}.grid .sub{font-size:12.5px;color:var(--muted);margin-top:3px}
-.grid .sub.warn{color:var(--red)}.grid .sub.info{color:var(--teal)}.grid .d{white-space:nowrap;font-size:13px}.grid .d .countdown,.grid .d .sub{display:block;font-size:12px}
-.grid .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.grid .acts button,.grid .acts a.btn{padding:5px 10px;font-size:12.5px}
-a.btn{font:inherit;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);text-decoration:none}a.btn:hover{border-color:var(--copper)}
-.badge.unpublished{color:var(--muted);border-color:var(--muted)}.badge.published-errors{color:var(--red);border-color:var(--red)}.badge.opened{color:var(--bright);border-color:var(--bright)}
-.pager{display:flex;gap:12px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:13px;color:var(--muted)}
-@media(max-width:760px){.grid thead{display:none}.grid tr{display:block;border-top:1px solid var(--line);padding:8px 4px}.grid td{display:block;border:0;padding:4px 10px}.grid .acts{justify-content:flex-start}}
+${stylesheet}
 </style></head>
 <body>
 <header><h1>Editor's desk</h1><span class="muted">Drafts publish at 14:30 IST unless you nix or pause them. Doing nothing is fine.</span>
