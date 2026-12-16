@@ -84,8 +84,19 @@ const len = (value, min, max) => clean(value).length >= min && clean(value).leng
  * not cost a redesign. Returns `{ figures, repairs }`; when no figure passes, the proposal is returned as it is for
  * `validateFigures` to report.
  */
-export function repairFigures(figures, sources) {
-  if (!Array.isArray(figures) || figures.length < 2) return { figures, repairs: [] };
+export function repairFigures(figures, sources, { range = FIGURE_RANGE } = {}) {
+  if (!Array.isArray(figures)) return { figures, repairs: [] };
+  // Figures beyond the template's maximum are dropped, last first.
+  const over = figures.length > range[1] ? figures.slice(range[1]) : [];
+  const trimmed = over.length ? figures.slice(0, range[1]) : figures;
+  const trims = over.map(
+    (figure, n) => `Dropped figure ${range[1] + n + 1} (${figure.kind}): at most ${range[1]} figures.`,
+  );
+  // A template that may go without figures drops any figure that fails; otherwise one must stay.
+  if (trimmed.length < Math.max(2, range[0] + 1)) {
+    if (range[0] > 0 || !trimmed.length) return { figures: trimmed, repairs: trims };
+  }
+  figures = trimmed;
   const repairs = [];
   const good = figures.filter((figure, index) => {
     try {
@@ -96,12 +107,52 @@ export function repairFigures(figures, sources) {
       return false;
     }
   });
-  return good.length ? { figures: good, repairs } : { figures, repairs: [] };
+  if (good.length < range[0]) return { figures, repairs: trims };
+  return { figures: good, repairs: [...trims, ...repairs] };
 }
 
-export function validateFigures(figures, sources) {
-  if (!Array.isArray(figures) || figures.length < 1 || figures.length > 3) {
-    throw new Error('Supply one to three figures.');
+/** How many figures an article carries when its template does not say: one to three. */
+export const FIGURE_RANGE = Object.freeze([1, 3]);
+
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four'];
+
+// A comparison cell that states a quantity: it starts with a number ("37%", "~1.2 s", "$4", "3x").
+const numericCell = (cell) => /^\s*[~≈<>]?\s*[$€£]?\s*-?\d/.test(cell);
+const unitOf = (cell) =>
+  clean(cell)
+    .replace(/[\d.,~≈<>\s-]/g, '')
+    .toLowerCase();
+
+/**
+ * Problems with a comparison table's meaning and support: a column must not mix quantities with words, nor quantities
+ * in different units, and a row that states a quantity needs a source ID and an exact quote containing its numbers.
+ */
+export function comparisonProblems(figure, sources) {
+  const problems = [];
+  const { columns = [], items = [] } = figure;
+  columns.forEach((column, at) => {
+    const cells = items.map(({ cells = [] }) => clean(cells[at] ?? '')).filter(Boolean);
+    const numeric = cells.filter(numericCell);
+    if (numeric.length && numeric.length < cells.length)
+      problems.push(`column "${column}" mixes numbers and words; keep one kind of value per column.`);
+    else if (new Set(numeric.map(unitOf)).size > 1)
+      problems.push(`column "${column}" mixes units; use one unit per column.`);
+  });
+  for (const item of items) {
+    const numbers = (item.cells ?? []).filter(numericCell).flatMap((cell) => numbersIn(cell));
+    if (!numbers.length) continue;
+    if (!quotedSource(item, sources) || !numbers.every((value) => numbersIn(clean(item.excerpt)).includes(value)))
+      problems.push(
+        `row "${clean(item.label)}" states numbers: give its source ID and an exact quote containing them.`,
+      );
+  }
+  return problems;
+}
+
+export function validateFigures(figures, sources, { range = FIGURE_RANGE } = {}) {
+  const [min, max] = range;
+  if (!Array.isArray(figures) || figures.length < min || figures.length > max) {
+    throw new Error(`Supply ${NUMBER_WORDS[min] ?? min} to ${NUMBER_WORDS[max] ?? max} figures.`);
   }
   const problems = [];
   const fail = (index, message) => problems.push(`Figure ${index + 1}: ${message}`);
@@ -149,6 +200,7 @@ export function validateFigures(figures, sources) {
             fail(index, 'each comparison row needs one 1–48 character cell per column.');
           }
         });
+        comparisonProblems(figure, sources).forEach((problem) => fail(index, problem));
         break;
       case 'timeline':
         count(2, 6);

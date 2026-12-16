@@ -2,6 +2,7 @@
 import { checkSectionCitations, uncitedSections } from '../../lib/checks.mjs';
 import { headerProblems } from '../headers.mjs';
 import { comparable, numbersIn } from '../quotes.mjs';
+import { TEMPLATES } from '../templates.mjs';
 import { bodyParagraphs, clean, FIELD_LENGTHS } from './common.mjs';
 import { validateMarkdown, verifyEvidence } from './evidence.mjs';
 
@@ -78,8 +79,34 @@ export function verbatimIssues(body, sources) {
 const META_REFERENCE =
   /\b(?:the |these |those )?(?:supplied|provided) (?:sources?|passages?|material)\b|\b(?:the|these|those) passages\b|\bthe (?:reader )?brief\b/i;
 
-/** The reader brief of an "explained" article (a paper for a general reader), or null for every other article. */
-export const readerFirst = (brief) => (brief.template === 'explained' && brief.readerBrief) || null;
+/**
+ * The reader brief an article is written to: every new article ("story", for a general reader) and the legacy
+ * "explained" template have one; other legacy templates (stored drafts, corrections) are checked as they were.
+ */
+export const readerFirst = (brief) =>
+  (brief.readerBrief && (brief.template === 'explained' || TEMPLATES[brief.template]?.current) && brief.readerBrief) ||
+  null;
+
+const sectionsOf = (body) =>
+  body
+    .split(/^## /m)
+    .slice(1)
+    .map((section) => ({ heading: clean(section.split('\n')[0]), text: section }));
+
+const words = (text) => new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((word) => word.replace(/s$/, '')));
+
+/** The section whose wording is closest to `text`: where a missing piece of evidence belongs. Empty if none shares a word. */
+function closestSection(body, text) {
+  const wanted = words(text);
+  let best = null;
+  let bestScore = 0;
+  for (const section of sectionsOf(body)) {
+    const have = words(section.text);
+    const score = [...wanted].filter((word) => have.has(word)).length;
+    if (score > bestScore) [best, bestScore] = [section.heading, score];
+  }
+  return best ? [{ section: best }] : [];
+}
 
 // A general reader's article carries few numbers: more than this many in the body is a data dump.
 export const MAX_READER_NUMBERS = 8;
@@ -119,9 +146,11 @@ export function readerIssues(draft, brief) {
       .filter((value) => !(Number.isInteger(value) && value >= 1900 && value <= 2100));
   // The reader brief's own numbers (core finding and results) must stay, so they do not count against the budget:
   // otherwise trimming numbers and restoring the results undo each other on every patch.
+  // The essential evidence must survive drafting and every revision, with its numbers.
   const points = [
     ['core finding', reader.coreFinding, 2],
     ...reader.results.map((result, n) => [`result ${n + 1}`, result, 4]),
+    ...(reader.essentialEvidence ?? []).map((item, n) => [`essential evidence ${n + 1}`, item, null]),
   ];
   const required = points.flatMap(([, point]) => (point ? dataPoints(point.text) : []));
   const isRequired = (value) => required.some((kept) => kept === value || Math.round(kept) === value);
@@ -143,18 +172,33 @@ export function readerIssues(draft, brief) {
     });
   }
   const body = numbersIn(prose(paragraphs.join(' ')));
-  // The template's sections: 2 carries the finding, 4 the results (by position, whatever their headings say).
+  // The explained template's sections: 2 carries the finding, 4 the results (by position, whatever their headings
+  // say). A story follows its own outline, so the fix goes to the section closest to the missing point.
   const headings = (draft.body ?? '')
     .split('\n')
     .filter((line) => /^##\s/.test(line))
     .map((line) => clean(line.slice(3)));
-  const section = (n) => (headings[n - 1] ? [{ section: headings[n - 1] }] : []);
+  const explained = brief.template === 'explained';
+  const section = (n, text) =>
+    explained && n ? (headings[n - 1] ? [{ section: headings[n - 1] }] : []) : closestSection(draft.body ?? '', text);
+  const reported = new Set();
   for (const [label, point, at] of points) {
     const values = point ? dataPoints(point.text) : [];
-    if (values.length && !values.some((value) => body.includes(value) || body.includes(Math.round(value)))) {
+    if (!values.length || reported.has(point.text)) continue;
+    reported.add(point.text);
+    if (!values.some((value) => body.includes(value) || body.includes(Math.round(value)))) {
+      const context = [
+        point.unit,
+        point.denominator && `out of ${point.denominator}`,
+        point.baseline && `compared with ${point.baseline}`,
+        point.scope,
+        point.attribution,
+      ]
+        .filter(Boolean)
+        .join('; ');
       issues.push({
-        message: `The article leaves out the reader brief's ${label} ("${point.text.slice(0, 140)}"): state it, with its number, where it belongs, without adding other numbers.`,
-        parts: section(at),
+        message: `The article leaves out the reader brief's ${label} ("${point.text.slice(0, 140)}"${context ? `; ${context.slice(0, 160)}` : ''}): state it, with its number and what gives it meaning, where it belongs, without adding other numbers.`,
+        parts: section(at, point.text),
       });
     }
   }
@@ -167,7 +211,8 @@ export function proseIssues(draft, brief, { template, publishDate, allowedIntern
   if (/\{\{/.test(draft.body)) add('Remove {{…}} markers; boxes and figures are placed by another step.');
   for (const field of ['title', 'description', 'answer']) draft[field] = clean(draft[field] ?? '');
   if (template) {
-    for (const message of headerProblems(draft.title, draft.kicker ?? ''))
+    draft.kicker = clean(draft.kicker ?? '');
+    for (const message of headerProblems(draft.title, draft.kicker, { required: Boolean(brief.kickerStyle) }))
       add(message, [{ field: /kicker/i.test(message) ? 'kicker' : 'title' }]);
   }
   for (const [field, min, max] of FIELD_LENGTHS) {

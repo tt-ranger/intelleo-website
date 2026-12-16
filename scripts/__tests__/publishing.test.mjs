@@ -389,7 +389,13 @@ const visuals = {
 };
 const passed = { pass: true, blockers: [] };
 const blocked = (issue, target) => ({ pass: false, blockers: [{ issue, target }] });
-const goodEditorial = { scores: { answersQuestion: 4, substance: 3, originality: 3, clarity: 4 }, issues: [] };
+const goodEditorial = {
+  centralFinding: 'Fixing the reference grader changes which model looks best.',
+  missingBackground: [],
+  repetition: [],
+  scores: { opening: 4, accessibility: 4, depth: 4, narrative: 4, evidence: 5, insight: 4, concision: 4 },
+  issues: [],
+};
 
 test('news freshness uses the event and enforces format-specific length', () => {
   const draft = { data: { format: 'news', newsHook: { date: brief.eventAt } }, body: copy.body };
@@ -742,7 +748,9 @@ test('a title or kicker outside the limits is patched in place, and goes back to
       .fill(['write_article', ...Array(PATCH_ROUNDS).fill('patch_draft')])
       .flat(),
   );
-  assert.deepEqual(asked[0], [{ problem: 'The kicker must be 8–60 characters.', parts: [{ field: 'kicker' }] }]);
+  assert.deepEqual(asked[0], [
+    { problem: 'The kicker must be 8–60 characters, or left empty.', parts: [{ field: 'kicker' }] },
+  ]);
 
   const fixed = [];
   const patching = async ({ name }) => {
@@ -962,12 +970,15 @@ test('a fact-check blocker that names its paragraph is patched there and recheck
     'editorial_review',
     'patch_draft',
     'fact_check',
+    // A substantive revision is re-reviewed for coherence, even though the review passed before it.
+    'editorial_review',
   ]);
   assert.match(artifact.markdown, /Ai2 reports this\./);
   assert.ok(artifact.markdown.includes(paragraphs[0]), 'paragraphs not asked for are kept');
   assert.deepEqual(factData[1].previousBlockers, ['Paragraph 2 overstates the gain.']);
   assert.deepEqual(factData[1].changedParagraphs, [2]);
   assert.equal(factData[0].previousBlockers, undefined);
+  assert.deepEqual(editorialData.changedParagraphs, [2]);
   // The editorial review judges the draft against the question, the gaps and the sources' roles.
   assert.equal(editorialData.context.centralQuestion, brief.centralQuestion);
   assert.ok(Array.isArray(editorialData.context.sources));
@@ -1051,8 +1062,8 @@ test("the editorial review's objections become a held draft's blockers", () => {
   ]);
   // A review that names no issue failed on its scores: the low ones are named.
   assert.deepEqual(
-    editorialBlockers({ pass: false, issues: [], scores: { ...goodEditorial.scores, substance: 2, originality: 1 } }),
-    ['Editorial review: The review scored substance, originality too low.'],
+    editorialBlockers({ pass: false, issues: [], scores: { ...goodEditorial.scores, depth: 2, insight: 1 } }),
+    ['Editorial review: The review scored depth, insight below target.'],
   );
 });
 
@@ -1136,12 +1147,12 @@ test('editorial issues are patched with the fact-check blockers, and rewritten w
   );
   assert.equal(draftFix(passedFacts, review([]), 10).kind, 'rewrite', 'an issue about the whole article');
   assert.equal(
-    draftFix(passedFacts, review([3], { ...goodEditorial.scores, substance: 1 }), 10).kind,
+    draftFix(passedFacts, review([3], { ...goodEditorial.scores, narrative: 2 }), 10).kind,
     'rewrite',
-    'a dimension scored below 2',
+    'a dimension scored 2 or below',
   );
   assert.equal(
-    draftFix(passedFacts, { pass: false, scores: { ...goodEditorial.scores, clarity: 2 }, items: [] }, 10).kind,
+    draftFix(passedFacts, { pass: false, scores: { ...goodEditorial.scores, accessibility: 3 }, items: [] }, 10).kind,
     'rewrite',
     'low scores, no issue named',
   );

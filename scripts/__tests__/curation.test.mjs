@@ -70,6 +70,36 @@ test('a curated plan sees only the chosen sources, lead first, with the editor n
   assert.equal(briefs[0].centralQuestion, 'Where does the cost of running these models really go?');
   assert.match(seen.instructions, /centralQuestion/);
   assert.equal(seen.data.sources[0].excerpts.length, 1, 'the planner sees up to four passages per source');
+  // Every new brief is a story with a narrative outline; the planner no longer picks a template or headline style.
+  assert.equal(briefs[0].template, 'story');
+  assert.equal(briefs[0].titleStyle, undefined);
+  assert.equal(seen.data.templates, undefined);
+  assert.match(seen.instructions, /outline/);
+  assert.deepEqual(
+    briefs[0].outline.map(({ beat }) => beat),
+    ['example', 'question', 'concept', 'method', 'finding', 'limits'],
+    'a missing outline falls back to the default progression',
+  );
+  const outline = [
+    { beat: 'example', heading: '', purpose: 'Open on the bill a CTO actually receives.' },
+    { beat: 'concept', heading: 'Where does it go?', purpose: 'What drives the cost, in plain words.' },
+    { beat: 'finding', heading: '', purpose: 'Where the money really goes.' },
+  ];
+  const [planned] = await planCandidates(async () => candidate({ outline }), {
+    sources: pool,
+    corpus: [],
+    registry: loadRegistry(),
+    formats: ['analysis'],
+    now,
+    curated,
+  });
+  assert.deepEqual(
+    planned.outline,
+    [outline[0], { ...outline[1] }, outline[2]].map(({ heading, ...beat }) => ({
+      ...beat,
+      ...(heading && { heading }),
+    })),
+  );
 });
 
 test('a full paper reaches the planner as its passages on the central question, about 12k characters, cited with its version', async () => {

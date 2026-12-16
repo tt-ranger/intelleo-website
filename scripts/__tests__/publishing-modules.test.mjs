@@ -28,7 +28,10 @@ const SURFACES = {
       'editorialBlockers expandPaperFigures factFix factIssues fieldProblems figureCredits figureSrc groundingBlockers ' +
       'illustrationMeta patchDraft placeFigures planCandidates preflight produceDraft proseIssues proseProblems rankedPool ' +
       'readerFirst readerIssues redateArtifact repairClaims replaceParagraphs replaceSection validEvent validateMarkdown ' +
-      'verbatimIssues verifyEvidence verifyFactually',
+      'verbatimIssues verifyEvidence verifyFactually ' +
+      // Added with the general-reader pipeline: narrative outlines, repair routing, issue classes and ledger sync.
+      'BEATS DEFAULT_OUTLINE DEFECTS REVIEW_TARGETS betterRevision checkOutline classifyIssue openIssues ' +
+      'prioritisedFix revisionRank routeIssue syncLedger',
   ],
   'research.mjs': [
     research,

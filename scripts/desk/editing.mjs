@@ -7,7 +7,7 @@ import { figureSvg, validateFigures } from '../publishing/figures.mjs';
 import { contentHash } from '../publishing/delivery/artifacts.mjs';
 import { chooseMascot } from '../publishing/mascot.mjs';
 import { EDITOR, overrideFactCheck } from '../publishing/review.mjs';
-import { issueList, rejectionAdvice } from './catalog.mjs';
+import { draftIssues, issueList, issueRecords, rejectionAdvice } from './catalog.mjs';
 
 /** Editing published articles and pending drafts, bound to one desk's context. */
 export function editingActions(ctx) {
@@ -45,7 +45,10 @@ export function editingActions(ctx) {
       store.clearIssues(slug);
       return [];
     }
-    store.recordIssues(slug, { issues: facts.blockers, open: store.openIssues().get(slug)?.open ?? [] });
+    store.recordIssues(slug, {
+      issues: facts.issues?.length ? facts.issues : facts.blockers,
+      open: store.openIssues().get(slug)?.open ?? [],
+    });
     return facts.blockers;
   }
 
@@ -170,6 +173,7 @@ export function editingActions(ctx) {
             ? found.draft.facts.blockers
             : []
           : issueList(store.openIssues().get(slug)),
+      issues: kind === 'draft' ? draftIssues(found?.draft?.facts) : issueRecords(store.openIssues().get(slug)),
       images: { hero: webp(base.image), figures: (base.figures ?? []).map(({ image }) => webp(image)) },
     };
   }

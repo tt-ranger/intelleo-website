@@ -456,7 +456,6 @@ export async function draftArticle(
             question: option.centralQuestion,
             basis,
             readerBrief,
-            paper: Boolean(hero.paper) && format !== 'news',
             origin: curated ? 'curated' : 'automatic',
           },
         });
@@ -510,7 +509,7 @@ export async function draftArticle(
     // The paper's own figures, reused or redrawn; their values' passages and the reader brief's stay in front of the
     // writer and the checks.
     let prepared = { figures: [], quotes: [] };
-    if (hero.paper && readerBrief.figures.length && planned.template === 'explained') {
+    if (hero.paper && readerBrief.figures.length) {
       try {
         prepared = await preparePaperFigures(
           run,

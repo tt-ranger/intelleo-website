@@ -17,6 +17,7 @@ export const state = {
   chosen: null, // the candidate the editor chose
   dirty: false,
   blockers: [],
+  issues: [], // the blockers classified: { text, class, severity }
   autosaveTimer: null,
   autosaving: null, // the request in flight
   autosaveFailed: false,

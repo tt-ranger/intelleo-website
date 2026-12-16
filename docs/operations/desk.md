@@ -36,6 +36,12 @@ One table (20, 50 or 100 a page, filterable) of drafts and every article on `ori
   it was opened.
 - **Published with errors** (its own filter tab): articles that went out with open issues, listed in the editor's
   rail. **Fix** opens the editor, and a save that checks clean clears the status.
+- **Issue classes.** Each open issue, on a draft or a published article, is shown with its severity and class:
+  **high · factual** (unsupported or wrong), **medium · interpretive** (the facts hold but the reading of them goes
+  too far, or an open gap), **low · clarity** or **low · presentation** (the editorial review's objections, a weak
+  box or figure). Most severe first; the list's tooltip carries them too. Issues recorded before classes existed are
+  classified from their text. Re-checks of an edit pass Intelleo's own pages (topic hubs, published articles) to the
+  fact-check as navigation, so a link to an earlier article is not an objection.
 
 ## The article editor
 

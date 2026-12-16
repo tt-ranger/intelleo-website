@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { EXPERIENCE_KIND } from '../experience.mjs';
 import { validateFigures } from '../figures.mjs';
-import { locateQuote } from '../quotes.mjs';
+import { locateQuote, numbersIn } from '../quotes.mjs';
 import { clean } from './common.mjs';
 
 /**
@@ -103,7 +103,7 @@ export function verifyEvidence(draft, sources) {
         ? problems[0]
         : `Fix all of these: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join(' ')}`,
     );
-  if (draft.figures) validateFigures(draft.figures, sources);
+  if (draft.figures?.length) validateFigures(draft.figures, sources);
   return singleSource;
 }
 
@@ -119,6 +119,29 @@ export function repairClaims(draft, sources) {
     if (evidence.length < (record.evidence ?? []).length || !evidence.length)
       dropped.push(clean(record.claim ?? '').slice(0, 100));
     return evidence.length ? [{ ...record, evidence }] : [];
+  });
+  if (!dropped.length || claims.length < 3) return { draft, dropped: [] };
+  return { draft: { ...draft, claims }, dropped };
+}
+
+const dataNumbers = (text) =>
+  numbersIn(text).filter((value) => !(Number.isInteger(value) && value >= 1900 && value <= 2100));
+
+/**
+ * Keeps the claim ledger in step with the final text after revisions: a claim that states numbers none of which the
+ * article still contains was edited out, so it is dropped (while at least three claims remain), and the fact-check
+ * and the desk see the evidence for what the article now says. Returns `{ draft, dropped }`.
+ */
+export function syncLedger(draft) {
+  const text = [draft.title, draft.description, draft.answer, draft.body].join(' ').replace(/\]\([^)]*\)/g, ']');
+  const shown = dataNumbers(text);
+  const present = (value) => shown.some((number) => number === value || Math.round(number) === Math.round(value));
+  const dropped = [];
+  const claims = (draft.claims ?? []).filter((record) => {
+    const numbers = dataNumbers(record.claim ?? '');
+    if (!numbers.length || numbers.some(present)) return true;
+    dropped.push(clean(record.claim ?? '').slice(0, 100));
+    return false;
   });
   if (!dropped.length || claims.length < 3) return { draft, dropped: [] };
   return { draft: { ...draft, claims }, dropped };

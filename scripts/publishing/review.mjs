@@ -4,7 +4,7 @@
  * again. If the fact-check objects, the editor may still publish as the
  * accountable human, and that override is recorded on the run.
  */
-import { AUTHOR } from '../../shared/site.mjs';
+import { AUTHOR, CLUSTER_IDS } from '../../shared/site.mjs';
 import { parseArticleText } from '../lib/articles.mjs';
 import { runPureChecks } from '../lib/checks.mjs';
 import { articleContext, digestOf, verifyFactually } from './article.mjs';
@@ -12,6 +12,18 @@ import { articleContext, digestOf, verifyFactually } from './article.mjs';
 // Mirrors AUTHOR.name in src/data/site.ts (checked by scripts/__tests__/mirrors.test.mjs).
 /** The named editor credited on reviewed drafts: the site's author. */
 export const EDITOR = AUTHOR.name;
+
+/**
+ * Intelleo's own pages an edited article may link to: every topic hub and every other published article. The
+ * fact-check treats links to them as navigation, not claims; without the list it objected to an editor's link to an
+ * earlier article as an unsupported claim (run 48).
+ */
+export function internalPaths(corpus, slug) {
+  return [
+    ...CLUSTER_IDS.map((id) => `/topics/${id}`),
+    ...corpus.filter((entry) => entry.slug !== slug).map((entry) => `/blog/${entry.slug}`),
+  ];
+}
 
 /** Adds (or keeps) `reviewedBy` in the frontmatter, so the page can credit the human edit. */
 export function markReviewed(markdown, editor = EDITOR) {
@@ -78,6 +90,7 @@ export async function reviewPublishedEdit(
       claims: evidence.claims ?? [],
     },
     evidence.brief,
+    { allowedInternal: internalPaths(corpus, slug) },
   );
   return { markdown: text, facts };
 }
@@ -124,6 +137,7 @@ export async function reviewEdit(
       claims: artifact.evidence?.claims ?? [],
     },
     artifact.evidence.brief,
+    { allowedInternal: internalPaths(corpus, artifact.slug) },
   );
   const { override, ...rest } = artifact;
   const next = {

@@ -6,7 +6,7 @@
  * level: 'error' blocks publication, 'warn' is advisory.
  */
 import { wordCount, editorialDay } from './articles.mjs';
-import { TEMPLATES } from '../publishing/templates.mjs';
+import { TEMPLATES, templateWords } from '../publishing/templates.mjs';
 
 const err = (code, message) => ({ level: 'error', code, message });
 const warn = (code, message) => ({ level: 'warn', code, message });
@@ -28,8 +28,8 @@ function prose(body) {
 export function checkSubstance(article) {
   const n = wordCount(article.body);
   // Templated articles carry boxes and figures, so their prose floor is the template's.
-  const template = TEMPLATES[article.data.template];
-  const minimum = template ? template.words[0] : article.data.format === 'news' ? 500 : MIN_WORDS;
+  const words = templateWords(article.data.template, article.data.format);
+  const minimum = words ? words[0] : article.data.format === 'news' ? 500 : MIN_WORDS;
   return n < minimum ? [err('thin-content', `${n} words; minimum is ${minimum}.`)] : [];
 }
 
@@ -114,6 +114,16 @@ export function checkTemplateIntegrity(article) {
     const missing = template.boxes.required.filter((type) => !boxes.some((box) => box.type === type));
     if (missing.length)
       out.push(err('infobox-missing', `The ${article.data.template} template needs ${missing.join(', ')} boxes.`));
+    // A story's summary is its opening answer: a box that repeats it, or boxes beyond the few that add something, fail.
+    const excluded = boxes.filter(({ type }) => template.boxes.excluded?.includes(type)).map(({ type }) => type);
+    if (excluded.length)
+      out.push(
+        err('infobox-excluded', `The ${article.data.template} template does not use ${excluded.join(', ')} boxes.`),
+      );
+    if (boxes.length > (template.boxes.max ?? Infinity))
+      out.push(
+        err('infobox-count', `The ${article.data.template} template allows at most ${template.boxes.max} info boxes.`),
+      );
   }
   boxes.forEach((box, index) =>
     box.items.forEach((item) => {
@@ -132,8 +142,11 @@ export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = 
   const out = [];
   const links = [...prose(article.body).matchAll(/\]\((\/[^)\s]+)\)/g)].map((m) => m[1]);
   const pillar = `/topics/${article.data.cluster}`;
+  // A story navigates by its breadcrumb (which links the pillar) and its related-reading list, so it carries no
+  // compulsory in-body links; every link it does include must still resolve.
+  const quotas = !TEMPLATES[article.data.template]?.current;
 
-  if (!links.some((l) => l === pillar || l.startsWith(`${pillar}#`))) {
+  if (quotas && !links.some((l) => l === pillar || l.startsWith(`${pillar}#`))) {
     out.push(
       err('no-pillar-link', `No link to the cluster pillar ${pillar}. Orphaned articles are not crawled or cited.`),
     );
@@ -154,6 +167,7 @@ export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = 
     ({ slug, data }) => slug !== article.slug && prior.has(slug) && data.cluster === article.data.cluster,
   );
   if (
+    quotas &&
     siblings.length >= MIN_INTERNAL_LINKS &&
     new Set(valid.map((link) => link.replace(/\/$/, ''))).size < MIN_INTERNAL_LINKS
   ) {
