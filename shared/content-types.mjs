@@ -11,6 +11,19 @@ export const ARTICLE_FORMATS = /** @type {const} */ (['news', 'analysis', 'expla
 /** Kinds of first-hand experience entry (src/content/experience). */
 export const EXPERIENCE_KINDS = /** @type {const} */ (['case-study', 'benchmark', 'field-note']);
 
+/** How each experience kind is named to readers and editors. */
+export const EXPERIENCE_KIND_LABELS = Object.freeze({
+  'case-study': 'Case study',
+  benchmark: 'Benchmark',
+  'field-note': 'Field note',
+});
+
+/**
+ * Display label for a kebab-case id: "decision-guide" -> "Decision Guide".
+ * @param {string} id
+ */
+export const labelFromId = (id) => id.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
 /**
  * Article templates: the structure an article follows, the info boxes it must
  * carry (`required`; `optional` lists the ones that suit it, but any type may be

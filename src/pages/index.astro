@@ -1,15 +1,13 @@
 ---
-import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
 import HeroVoyage from '../components/home/HeroVoyage.astro';
 import { SERVICES } from '../components/home/offer';
 import { SITE, CLUSTERS } from '../data/site';
 import '../styles/home.css';
+import { getPublishedExperience, KIND_LABELS } from '../lib/experience';
+import { ENTITY, ref } from '../lib/schema';
 
-const experience = (await getCollection('experience', ({ data }) => !data.draft))
-  .sort((a, b) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf())
-  .slice(0, 3);
-const KIND = { 'case-study': 'Case study', benchmark: 'Benchmark', 'field-note': 'Field note' } as const;
+const experience = (await getPublishedExperience()).slice(0, 3);
 
 const schema = [
   {
@@ -20,7 +18,7 @@ const schema = [
     description: SITE.description,
     email: SITE.email,
     areaServed: ['IN', 'Worldwide'],
-    parentOrganization: { '@id': `${SITE.url}/#organization` },
+    parentOrganization: ref(ENTITY.organization),
     knowsAbout: [
       'Artificial Intelligence',
       'Machine Learning',
@@ -56,7 +54,7 @@ const schema = [
         <div class="latest-grid">
           {experience.map((e) => (
             <a class="latest-card" href={`/experience/${e.id}`}>
-              <span class="k">{KIND[e.data.kind]} · {CLUSTERS[e.data.cluster].label}</span>
+              <span class="k">{KIND_LABELS[e.data.kind]} · {CLUSTERS[e.data.cluster].label}</span>
               <h3>{e.data.title}</h3>
               <p>{e.data.description}</p>
             </a>

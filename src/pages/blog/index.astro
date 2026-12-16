@@ -4,6 +4,7 @@ import BlogGrid from '../../components/BlogGrid.astro';
 import { PAGE_SIZE } from '../../lib/blog';
 import { getPublished } from '../../lib/content';
 import { SITE } from '../../data/site';
+import { ENTITY, ref } from '../../lib/schema';
 
 const all = await getPublished();
 
@@ -12,7 +13,7 @@ const schema = [{
   '@id': `${SITE.url}/blog#blog`,
   name: 'Intelleo Insights',
   url: `${SITE.url}/blog`,
-  publisher: { '@id': `${SITE.url}/#organization` },
+  publisher: ref(ENTITY.organization),
 }];
 ---
 <Base

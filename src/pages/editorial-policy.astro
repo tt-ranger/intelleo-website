@@ -2,14 +2,15 @@
 import Base from '../layouts/Base.astro';
 import { SITE, POLICY } from '../data/site';
 import '../styles/article.css';
+import { ENTITY, ref } from '../lib/schema';
 
 const schema = [{
   '@type': 'WebPage',
   '@id': `${SITE.url}${POLICY.editorialPolicy}#page`,
   url: `${SITE.url}${POLICY.editorialPolicy}`,
   name: 'Editorial policy',
-  isPartOf: { '@id': `${SITE.url}/#website` },
-  about: { '@id': `${SITE.url}/#organization` },
+  isPartOf: ref(ENTITY.website),
+  about: ref(ENTITY.organization),
 }];
 ---
 <Base

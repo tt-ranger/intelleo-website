@@ -5,10 +5,18 @@ import { readingTime, wordCount as countWords } from '../../shared/words.mjs';
 
 export type Post = CollectionEntry<'blog'>;
 
+/**
+ * Newest first. Entries published at the same instant are ordered by id, so the order does not depend on how
+ * Astro's content cache happens to list them.
+ */
+export const newestFirst = (
+  a: { id: string; data: { publishDate: Date } },
+  b: { id: string; data: { publishDate: Date } },
+) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf() || a.id.localeCompare(b.id);
+
 /** Published posts, newest first. Drafts never reach the built site. */
 export async function getPublished(): Promise<Post[]> {
-  const posts = await getCollection('blog', ({ data }) => !data.draft);
-  return posts.sort((a, b) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf());
+  return (await getCollection('blog', ({ data }) => !data.draft)).sort(newestFirst);
 }
 
 export async function getByCluster(cluster: string): Promise<Post[]> {

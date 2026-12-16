@@ -1,21 +1,20 @@
 ---
-import { getCollection } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import { SITE, CLUSTERS } from '../../data/site';
 import { formatDate } from '../../lib/content';
 import '../../styles/article.css';
+import { getPublishedExperience, KIND_LABELS } from '../../lib/experience';
+import { ENTITY, ref } from '../../lib/schema';
 
-const entries = (await getCollection('experience', ({ data }) => !data.draft))
-  .sort((a, b) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf());
-const KIND = { 'case-study': 'Case study', benchmark: 'Benchmark', 'field-note': 'Field note' } as const;
+const entries = await getPublishedExperience();
 
 const schema = [{
   '@type': 'CollectionPage',
   '@id': `${SITE.url}/experience#collection`,
   name: 'Experience — Intelleo',
   url: `${SITE.url}/experience`,
-  isPartOf: { '@id': `${SITE.url}/#website` },
-  publisher: { '@id': `${SITE.url}/#organization` },
+  isPartOf: ref(ENTITY.website),
+  publisher: ref(ENTITY.organization),
 }];
 ---
 <Base
@@ -40,7 +39,7 @@ const schema = [{
             <li>
               <a class="post-link" href={`/experience/${e.id}`}>
                 <div class="row">
-                  <span>{KIND[e.data.kind]} · {CLUSTERS[e.data.cluster].label}</span>
+                  <span>{KIND_LABELS[e.data.kind]} · {CLUSTERS[e.data.cluster].label}</span>
                   <span>{formatDate(e.data.publishDate)}</span>
                 </div>
                 <h2>{e.data.title}</h2>

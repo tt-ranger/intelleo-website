@@ -9,19 +9,17 @@
 import { AUTHOR, CLUSTERS, CLUSTER_IDS, SITE_URL } from '../../shared/site.mjs';
 import {
   ARTICLE_FORMATS,
+  EXPERIENCE_KIND_LABELS,
   EXPERIENCE_KINDS,
   INFOBOX_TYPES,
   LEGACY_SHAPE_NAMES,
   TEMPLATE_NAMES,
   TITLE_STYLE_NAMES,
+  labelFromId as label,
 } from '../../shared/content-types.mjs';
 
 /** OAuth proxy used when PUBLIC_CMS_AUTH_URL is unset. */
 export const DEFAULT_AUTH_URL = 'https://intelleo-cms-auth.sandeep-sudheendra.workers.dev';
-
-const KIND_LABELS = { 'case-study': 'Case study', benchmark: 'Benchmark', 'field-note': 'Field note' };
-
-const label = (/** @type {string} */ s) => s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 /** The experience authoring template's section outline, minus its frontmatter and comments. */
 export const experienceOutline = (/** @type {string} */ template) => template.replace(/^---[\s\S]*?\n---\n+/, '');
@@ -325,7 +323,7 @@ export function cmsConfig({ registry, experienceBody, authUrl }) {
             label: 'Kind',
             widget: 'select',
             required: true,
-            options: EXPERIENCE_KINDS.map((value) => ({ label: KIND_LABELS[value], value })),
+            options: EXPERIENCE_KINDS.map((value) => ({ label: EXPERIENCE_KIND_LABELS[value], value })),
           },
           {
             name: 'cluster',

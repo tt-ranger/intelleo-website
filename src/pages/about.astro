@@ -2,15 +2,16 @@
 import Base from '../layouts/Base.astro';
 import { SITE, AUTHOR, CLUSTERS, CLUSTER_IDS, POLICY } from '../data/site';
 import '../styles/article.css';
+import { ENTITY, ref } from '../lib/schema';
 
 const schema = [{
   '@type': 'AboutPage',
   '@id': `${SITE.url}/about#page`,
   url: `${SITE.url}/about`,
   name: 'About Intelleo',
-  isPartOf: { '@id': `${SITE.url}/#website` },
-  about: { '@id': `${SITE.url}/#organization` },
-  mainEntity: { '@id': `${SITE.url}/#organization` },
+  isPartOf: ref(ENTITY.website),
+  about: ref(ENTITY.organization),
+  mainEntity: ref(ENTITY.organization),
 }];
 const practices = CLUSTER_IDS.filter((id) => id !== 'geo');
 ---

@@ -1,6 +1,6 @@
-import { getCollection } from 'astro:content';
 import { SITE, AUTHOR, CLUSTERS, CLUSTER_IDS, POLICY } from '../data/site';
 import { getPublished } from '../lib/content';
+import { getPublishedExperience } from '../lib/experience';
 
 /**
  * /llms.txt (llmstxt.org): a plain Markdown map of the site for language
@@ -13,9 +13,7 @@ const line = (title: string, href: string, note?: string) => `- [${title}](${url
 
 export async function GET() {
   const posts = (await getPublished()).slice(0, 30);
-  const experience = (await getCollection('experience', ({ data }) => !data.draft)).sort(
-    (a, b) => b.data.publishDate.valueOf() - a.data.publishDate.valueOf(),
-  );
+  const experience = await getPublishedExperience();
 
   const sections = [
     `# ${SITE.name}`,
