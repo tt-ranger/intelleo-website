@@ -164,26 +164,31 @@ export function verdict(answers, thresholds = DEFAULT_THRESHOLDS) {
 
   const answersTitle = answers.answersTheTitle?.probability;
   if (typeof answersTitle === 'number' && answersTitle < t.answersTheTitle) {
-    issues.push(err('jev-not-answer-first',
-      `P(opening answers the title) is ${pct(answersTitle)}; needs ${pct(t.answersTheTitle)}.`));
+    issues.push(
+      err(
+        'jev-not-answer-first',
+        `P(opening answers the title) is ${pct(answersTitle)}; needs ${pct(t.answersTheTitle)}.`,
+      ),
+    );
   }
 
   const evidence = answers.evidence?.score;
   if (typeof evidence === 'number' && evidence < t.evidence) {
-    issues.push(err('jev-weak-evidence',
-      `Evidence scored ${evidence.toFixed(2)} of 3; needs ${t.evidence.toFixed(2)}.`));
+    issues.push(
+      err('jev-weak-evidence', `Evidence scored ${evidence.toFixed(2)} of 3; needs ${t.evidence.toFixed(2)}.`),
+    );
   }
 
   const filler = answers.genericFiller?.probability;
   if (typeof filler === 'number' && filler > t.genericFiller) {
-    issues.push(err('jev-generic-filler',
-      `P(generic AI filler) is ${pct(filler)}; ceiling is ${pct(t.genericFiller)}.`));
+    issues.push(
+      err('jev-generic-filler', `P(generic AI filler) is ${pct(filler)}; ceiling is ${pct(t.genericFiller)}.`),
+    );
   }
 
   const intent = answers.intent?.choice;
   if (intent && intent !== t.expectedIntent) {
-    issues.push(warn('jev-intent-drift',
-      `Reads as ${intent} intent, not ${t.expectedIntent}.`));
+    issues.push(warn('jev-intent-drift', `Reads as ${intent} intent, not ${t.expectedIntent}.`));
   }
 
   return { pass: issues.every((i) => i.level !== 'error'), issues };
@@ -196,14 +201,16 @@ export function verdict(answers, thresholds = DEFAULT_THRESHOLDS) {
  * keep one vocabulary everywhere above this line.
  */
 export function toNativeQuestions(questions) {
-  return Object.fromEntries(Object.entries(questions).map(([id, q]) =>
-    [id, q.type === 'boolean' ? { ...q, type: 'noul' } : q]));
+  return Object.fromEntries(
+    Object.entries(questions).map(([id, q]) => [id, q.type === 'boolean' ? { ...q, type: 'noul' } : q]),
+  );
 }
 
 /** Native answers back to the AI SDK shape the verdict logic reads. */
 export function fromNativeAnswers(answers) {
-  return Object.fromEntries(Object.entries(answers).map(([id, a]) =>
-    [id, a.type === 'noul' ? { type: 'boolean', probability: a.noul } : a]));
+  return Object.fromEntries(
+    Object.entries(answers).map(([id, a]) => [id, a.type === 'noul' ? { type: 'boolean', probability: a.noul } : a]),
+  );
 }
 
 /** Native usage is snake_case and reports cost rather than a token total. */
@@ -264,14 +271,17 @@ export const TRANSPORTS = {
  * selects a route and the model id travels with it, so the two never drift
  * apart — the gateway and OpenRouter name the same model differently.
  */
-export async function reviewArticle(article, {
-  evaluate,
-  transport = process.env.JEV_TRANSPORT ?? 'openrouter',
-  questions = EDITORIAL_QUESTIONS,
-  thresholds = DEFAULT_THRESHOLDS,
-  apiKey,
-  abortSignal,
-} = {}) {
+export async function reviewArticle(
+  article,
+  {
+    evaluate,
+    transport = process.env.JEV_TRANSPORT ?? 'openrouter',
+    questions = EDITORIAL_QUESTIONS,
+    thresholds = DEFAULT_THRESHOLDS,
+    apiKey,
+    abortSignal,
+  } = {},
+) {
   const route = TRANSPORTS[transport];
   if (!route) {
     throw new Error(`Unknown transport '${transport}'. Try: ${Object.keys(TRANSPORTS).join(', ')}.`);

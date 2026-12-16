@@ -87,41 +87,6 @@
 .hub-card p{font-size:13.5px;color:var(--muted)}
 .hub-card .count{font-family:var(--mono);font-size:11px;color:var(--signal)}
 
-/* ---------- review dashboard ---------- */
-.rv{padding:48px 0 92px}
-.rv-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:34px}
-.rv-stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
-.rv-stat .n{font-family:var(--display);font-size:28px;font-weight:700;display:block}
-.rv-stat .l{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.rv-stat.warn{border-color:var(--copper)}
-.rv-stat.warn .n{color:var(--copper-bright)}
-
-.rv-bars{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:24px;margin-bottom:34px}
-.rv-bars h2{font-size:18px;margin-bottom:18px}
-.bar-row{display:grid;grid-template-columns:200px 1fr 62px;gap:12px;align-items:center;
-  font-family:var(--mono);font-size:12px;margin-bottom:8px}
-.bar-row .name{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}
-.bar span{display:block;height:100%;background:var(--signal);border-radius:4px}
-.bar.near span{background:var(--copper)}
-.bar.full span{background:#E05A5A}
-.bar-row .val{text-align:right;color:var(--muted)}
-
-.rv-filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px;align-items:center}
-.rv-filters select,.rv-filters input{background:var(--panel);border:1px solid var(--line);color:var(--text);
-  border-radius:6px;padding:9px 12px;font-family:var(--mono);font-size:12.5px}
-.rv-filters label{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-
-.rv-table{width:100%;border-collapse:collapse;font-size:13.5px;display:block;overflow-x:auto;white-space:nowrap}
-.rv-table th,.rv-table td{border-bottom:1px solid var(--line);padding:11px 14px;text-align:left}
-.rv-table th{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;
-  color:var(--muted);cursor:pointer;user-select:none}
-.rv-table th:hover{color:var(--text)}
-.rv-table tbody tr:hover{background:var(--panel)}
-.rv-table a{color:var(--copper-bright);text-decoration:none}
-.rv-table .flag{color:var(--signal)}
-.rv-table .stale{color:#E05A5A}
-.rv-empty{padding:40px;text-align:center;color:var(--muted);font-family:var(--mono);font-size:13px}
 .article-hero {
   margin: 1.75rem 6px;
 }

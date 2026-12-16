@@ -9,6 +9,11 @@
 # 11 Dec 2026 from a list of lab and institution feeds (AISI, Amazon Science, MIT News, MIRI), and six from a list of
 # safety labs and researchers (Redwood, Transluce, Goodfire, Ahead of AI, Lil'Log, and OpenAI back with its research
 # categories only); the rest were feeds we already read, dead or stale, paywalled, off-beat, round-ups or vendor blogs.
+# Dropped on 11 Dec 2026 as sparse, under one post a fortnight over the last 90 days: Berkeley AI Research, Microsoft
+# Source, Eugene Yan, Ahead of AI, Lil'Log, One Useful Thing and MIRI. Search still finds their pages as support.
+# Two more on 11 Dec 2026 from a list of AI news feeds (InfoQ, The Decoder); the rest were unreadable (FT, The Verge,
+# Guardian, WIRED, Ars Technica, Le Monde, IEEE Spectrum, SCMP), feeds we already read, or business, policy, robotics,
+# education or enterprise-IT news off our beat.
 feeds:
   # AI labs: their own research and model announcements.
   - url: https://deepmind.google/blog/rss.xml
@@ -41,15 +46,9 @@ feeds:
   - url: https://developers.googleblog.com/feeds/posts/default
     publisher: Google Developers
     clusters: [ai, geo]
-  - url: https://bair.berkeley.edu/blog/feed.xml
-    publisher: Berkeley AI Research
-    clusters: [ai, ml]
   - url: https://aws.amazon.com/blogs/aws/category/artificial-intelligence/feed/
     publisher: AWS News Blog
     clusters: [ai, software-for-ai]
-  - url: https://news.microsoft.com/source/topics/ai/feed/
-    publisher: Microsoft Source
-    clusters: [ai]
   - url: https://www.amazon.science/index.rss
     publisher: Amazon Science
     clusters: [ai, ml]
@@ -110,22 +109,18 @@ feeds:
     publisher: Import AI
     primary: false
     clusters: [ai]
-  - url: https://eugeneyan.com/rss/
-    publisher: Eugene Yan
-    primary: false
-    clusters: [ml, software-for-ai]
-  - url: https://magazine.sebastianraschka.com/feed
-    publisher: Ahead of AI
-    primary: false
-    clusters: [ai, ml]
-  - url: https://lilianweng.github.io/index.xml
-    publisher: Lil'Log
-    primary: false
-    clusters: [ai, ml]
   - url: https://www.technologyreview.com/topic/artificial-intelligence/feed
     publisher: MIT Technology Review
     primary: false
     clusters: [ai]
+  - url: https://feed.infoq.com/ai-ml-data-eng/
+    publisher: InfoQ
+    primary: false
+    clusters: [software-for-ai, data, ml]
+  - url: https://the-decoder.com/feed/
+    publisher: The Decoder
+    primary: false
+    clusters: [ai, ml]
   - url: https://www.oreilly.com/radar/feed/
     publisher: O'Reilly Radar
     primary: false
@@ -134,16 +129,8 @@ feeds:
     publisher: AI as Normal Technology
     primary: false
     clusters: [ai]
-  - url: https://www.oneusefulthing.org/feed
-    publisher: One Useful Thing
-    primary: false
-    clusters: [ai]
   - url: https://www.transformernews.ai/feed
     publisher: Transformer
-    primary: false
-    clusters: [ai]
-  - url: https://intelligence.org/feed
-    publisher: MIRI
     primary: false
     clusters: [ai]
   - url: https://blog.redwoodresearch.org/feed

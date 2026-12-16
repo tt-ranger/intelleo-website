@@ -18,10 +18,20 @@
  */
 import { readFileSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
-import { listPublished, loadRegistry, subjectCounts, clusterCounts, daysSince, articlesInWindow } from './lib/articles.mjs';
+import {
+  listPublished,
+  loadRegistry,
+  subjectCounts,
+  clusterCounts,
+  daysSince,
+  articlesInWindow,
+} from './lib/articles.mjs';
 
 const argv = process.argv.slice(2);
-const flag = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
+const flag = (n, d) => {
+  const i = argv.indexOf(n);
+  return i >= 0 ? argv[i + 1] : d;
+};
 const COUNT = parseInt(flag('--count', '1'), 10);
 const JSON_OUT = argv.includes('--json');
 const OFFLINE = argv.includes('--offline');
@@ -45,7 +55,11 @@ function parseFeed(xml, publisher) {
   const pick = (block, ...tags) => {
     for (const t of tags) {
       const m = block.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`, 'i'));
-      if (m) return m[1].replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '').trim();
+      if (m)
+        return m[1]
+          .replace(/<!\[CDATA\[|\]\]>/g, '')
+          .replace(/<[^>]+>/g, '')
+          .trim();
     }
     return '';
   };
@@ -86,7 +100,12 @@ async function fetchNews() {
     .filter((i) => daysSince(i.date) <= maxAge);
 }
 
-const words = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+const words = (s) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
 
 function relevance(item, cluster, subject) {
   const hay = `${item.headline} ${item.summary}`.toLowerCase();
@@ -147,7 +166,12 @@ for (let n = 0; n < COUNT; n++) {
     subjectUsage: `${subject.used}/${subject.cap}`,
     clusterShare: `${Math.round((clusterScores[0].share ?? 0) * 100)}%`,
     newsHook: hook
-      ? { headline: hook.headline, url: hook.url, date: hook.date.toISOString().slice(0, 10), publisher: hook.publisher }
+      ? {
+          headline: hook.headline,
+          url: hook.url,
+          date: hook.date.toISOString().slice(0, 10),
+          publisher: hook.publisher,
+        }
       : null,
     angle: hook
       ? `Use "${hook.headline}" (${hook.publisher}) as the opening hook, then answer the ${subject.id.replace(/-/g, ' ')} question it raises.`
@@ -179,8 +203,12 @@ if (JSON_OUT) {
     console.log(`Brief ${i + 1}`);
     console.log(`  cluster : ${p.cluster} (currently ${p.clusterShare} of output)`);
     console.log(`  subject : ${p.subject} [${p.subjectUsage}]`);
-    console.log(`  news    : ${p.newsHook ? `${p.newsHook.headline} — ${p.newsHook.publisher}, ${p.newsHook.date}` : 'none (evergreen)'}`);
+    console.log(
+      `  news    : ${p.newsHook ? `${p.newsHook.headline} — ${p.newsHook.publisher}, ${p.newsHook.date}` : 'none (evergreen)'}`,
+    );
     console.log(`  angle   : ${p.angle}`);
-    console.log(`  links   : pillar ${p.requirements.pillarLink}${p.requirements.siblingLinks.length ? `, siblings ${p.requirements.siblingLinks.join(', ')}` : ' (no siblings yet)'}\n`);
+    console.log(
+      `  links   : pillar ${p.requirements.pillarLink}${p.requirements.siblingLinks.length ? `, siblings ${p.requirements.siblingLinks.join(', ')}` : ' (no siblings yet)'}\n`,
+    );
   });
 }

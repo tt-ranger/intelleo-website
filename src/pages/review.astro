@@ -3,10 +3,11 @@ import Base from '../layouts/Base.astro';
 import { CLUSTERS, CLUSTER_IDS } from '../data/site';
 import { buildStats } from '../lib/stats';
 import '../styles/article.css';
+import '../styles/review.css';
+import { labelFromId as label } from '../../shared/content-types.mjs';
 
 const s = await buildStats();
 const pct = (n: number) => `${Math.round(n * 100)}%`;
-const label = (x: string) => x.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 const subjectIds = [...new Set(s.subjects.map((x) => x.id))];
 ---
 <Base

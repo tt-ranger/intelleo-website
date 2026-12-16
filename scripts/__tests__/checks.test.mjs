@@ -1,9 +1,20 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checkSubstance, checkSources, checkAnswerFirst, checkQuestionHeadings,
-  checkInternalLinks, checkNewsFreshness, checkSubjectCap, checkClusterBalance,
-  checkClaimShape, checkDuplication, checkRateLimit, similarity, angleOverlap, MIN_WORDS,
+  checkSubstance,
+  checkSources,
+  checkAnswerFirst,
+  checkQuestionHeadings,
+  checkInternalLinks,
+  checkNewsFreshness,
+  checkSubjectCap,
+  checkClusterBalance,
+  checkClaimShape,
+  checkDuplication,
+  checkRateLimit,
+  similarity,
+  angleOverlap,
+  MIN_WORDS,
 } from '../lib/checks.mjs';
 import { loadRegistry } from '../lib/articles.mjs';
 import { keyTerms, extractText, checkSource } from '../link-check.mjs';
@@ -22,7 +33,9 @@ function article(overrides = {}, bodyOverride) {
   return {
     slug: 'test-article',
     path: '/tmp/test-article.md',
-    body: bodyOverride ?? `
+    body:
+      bodyOverride ??
+      `
 ## What is the first question?
 ${words(700)}
 [pillar](/topics/ml) and [sibling](/blog/existing-one) and [other](/blog/existing-two)
@@ -104,7 +117,10 @@ describe('question headings', () => {
 
 describe('internal links', () => {
   test('rejects a missing pillar link', () => {
-    const a = article({}, `## Why?\n${words(700)}\n[x](/blog/existing-one) [y](/blog/existing-two)\n## How?\n${words(700)}`);
+    const a = article(
+      {},
+      `## Why?\n${words(700)}\n[x](/blog/existing-one) [y](/blog/existing-two)\n## How?\n${words(700)}`,
+    );
     assert.ok(codes(checkInternalLinks(a, baseCtx)).includes('no-pillar-link'));
   });
   test('rejects too few sibling links', () => {
@@ -112,7 +128,10 @@ describe('internal links', () => {
     assert.ok(codes(checkInternalLinks(a, baseCtx)).includes('few-internal-links'));
   });
   test('rejects a link to a non-existent article', () => {
-    const a = article({}, `## Why?\n${words(700)}\n[p](/topics/ml) [bad](/blog/does-not-exist) [ok](/blog/existing-one)\n## How?\n${words(700)}`);
+    const a = article(
+      {},
+      `## Why?\n${words(700)}\n[p](/topics/ml) [bad](/blog/does-not-exist) [ok](/blog/existing-one)\n## How?\n${words(700)}`,
+    );
     assert.ok(codes(checkInternalLinks(a, baseCtx)).includes('broken-internal-link'));
   });
   test('does not demand siblings when the corpus is empty', () => {
@@ -131,7 +150,9 @@ describe('internal links', () => {
   });
   test('siblings published only in this batch do not count toward the minimum', () => {
     const a = article({}, `## Why?\n${words(700)}\n[p](/topics/ml)\n## How?\n${words(700)}`);
-    assert.ok(!codes(checkInternalLinks(a, { ...baseCtx, publishedSlugs: ['existing-one'] })).includes('few-internal-links'));
+    assert.ok(
+      !codes(checkInternalLinks(a, { ...baseCtx, publishedSlugs: ['existing-one'] })).includes('few-internal-links'),
+    );
   });
 });
 
@@ -200,7 +221,11 @@ describe('duplication', () => {
     assert.ok(codes(checkDuplication(a, { corpus: [dup] })).includes('duplicate-topic'));
   });
   test('rejects an identical title', () => {
-    const other = { slug: 'other', body: 'completely different words entirely here', data: { title: 'A Reasonable Title For Testing' } };
+    const other = {
+      slug: 'other',
+      body: 'completely different words entirely here',
+      data: { title: 'A Reasonable Title For Testing' },
+    };
     assert.ok(codes(checkDuplication(article(), { corpus: [other] })).includes('duplicate-title'));
   });
   test('accepts distinct content', () => {
@@ -209,7 +234,8 @@ describe('duplication', () => {
   });
   test('rejects the same angle in different words within 90 days', () => {
     const other = {
-      slug: 'other', body: 'completely different words entirely here',
+      slug: 'other',
+      body: 'completely different words entirely here',
       data: { ...article().data, title: 'Reasonable Title Testing Again', publishDate: new Date('2026-09-01') },
     };
     const issues = codes(checkDuplication(article(), { corpus: [other], asOf: new Date('2026-09-15') }));
@@ -218,13 +244,21 @@ describe('duplication', () => {
   });
   test('allows revisiting an angle after the window', () => {
     const other = {
-      slug: 'other', body: 'completely different words entirely here',
+      slug: 'other',
+      body: 'completely different words entirely here',
       data: { ...article().data, title: 'Reasonable Title Testing Again', publishDate: new Date('2026-01-01') },
     };
-    assert.ok(!codes(checkDuplication(article(), { corpus: [other], asOf: new Date('2026-09-15') })).includes('duplicate-angle'));
+    assert.ok(
+      !codes(checkDuplication(article(), { corpus: [other], asOf: new Date('2026-09-15') })).includes(
+        'duplicate-angle',
+      ),
+    );
   });
   test('angle overlap ignores filler words and handles empty text', () => {
-    assert.equal(angleOverlap({ data: { title: 'How does the RAG work?' } }, { data: { title: 'Why the RAG works' } }), 1 / 3);
+    assert.equal(
+      angleOverlap({ data: { title: 'How does the RAG work?' } }, { data: { title: 'Why the RAG works' } }),
+      1 / 3,
+    );
     assert.equal(angleOverlap({ data: {} }, { data: { title: 'Anything' } }), 0);
   });
   test('similarity is bounded 0..1', () => {
@@ -234,18 +268,42 @@ describe('duplication', () => {
 });
 
 describe('internal links within a batch', () => {
-  const linking = () => article({}, `## What is it?\n${words(700)}\n[pillar](/topics/ml) [a](/blog/existing-one) [b](/blog/new-sibling)\n## How?\n${words(700)}`);
+  const linking = () =>
+    article(
+      {},
+      `## What is it?\n${words(700)}\n[pillar](/topics/ml) [a](/blog/existing-one) [b](/blog/new-sibling)\n## How?\n${words(700)}`,
+    );
   test('a link to an article in the same batch resolves', () => {
-    const issues = codes(checkInternalLinks(linking(), { publishedSlugs: ['existing-one', 'existing-two'], batchSlugs: ['new-sibling'] }));
+    const issues = codes(
+      checkInternalLinks(linking(), { publishedSlugs: ['existing-one', 'existing-two'], batchSlugs: ['new-sibling'] }),
+    );
     assert.ok(!issues.includes('broken-internal-link'));
   });
   test('without the batch the same link is broken', () => {
-    assert.ok(codes(checkInternalLinks(linking(), { publishedSlugs: ['existing-one', 'existing-two'] })).includes('broken-internal-link'));
+    assert.ok(
+      codes(checkInternalLinks(linking(), { publishedSlugs: ['existing-one', 'existing-two'] })).includes(
+        'broken-internal-link',
+      ),
+    );
   });
   test('batch articles do not raise the sibling minimum', () => {
-    const one = article({}, `## What is it?\n${words(700)}\n[pillar](/topics/ml) [a](/blog/existing-one)\n## How?\n${words(700)}`);
-    const published = [{ slug: 'existing-one', data: { cluster: 'ml' } }, { slug: 'new-sibling', data: { cluster: 'ml' } }];
-    assert.ok(!codes(checkInternalLinks(one, { publishedSlugs: ['existing-one'], batchSlugs: ['test-article', 'new-sibling'], published })).includes('few-internal-links'));
+    const one = article(
+      {},
+      `## What is it?\n${words(700)}\n[pillar](/topics/ml) [a](/blog/existing-one)\n## How?\n${words(700)}`,
+    );
+    const published = [
+      { slug: 'existing-one', data: { cluster: 'ml' } },
+      { slug: 'new-sibling', data: { cluster: 'ml' } },
+    ];
+    assert.ok(
+      !codes(
+        checkInternalLinks(one, {
+          publishedSlugs: ['existing-one'],
+          batchSlugs: ['test-article', 'new-sibling'],
+          published,
+        }),
+      ).includes('few-internal-links'),
+    );
   });
 });
 
@@ -257,17 +315,23 @@ describe('rate limit', () => {
     const on = (day) => article({ publishDate: new Date(`${day}T08:00:00Z`) });
     assert.equal(checkRateLimit(on('2026-11-24'), { published, maxPerDay: 1, dayLimits }).length, 0);
     assert.ok(codes(checkRateLimit(on('2026-11-25'), { published, maxPerDay: 1, dayLimits })).includes('rate-limit'));
-    assert.ok(codes(checkRateLimit(on('2026-11-24'), { published: [...published, at('2026-11-24', 2)], maxPerDay: 1, dayLimits })).includes('rate-limit'));
+    assert.ok(
+      codes(
+        checkRateLimit(on('2026-11-24'), { published: [...published, at('2026-11-24', 2)], maxPerDay: 1, dayLimits }),
+      ).includes('rate-limit'),
+    );
   });
   test('rejects a fifth article on the same day', () => {
     const published = Array.from({ length: 4 }, (_, i) => ({
-      slug: `p${i}`, data: { publishDate: new Date('2026-09-15') },
+      slug: `p${i}`,
+      data: { publishDate: new Date('2026-09-15') },
     }));
     assert.ok(codes(checkRateLimit(article(), { published, maxPerDay: 4 })).includes('rate-limit'));
   });
   test('accepts a fourth', () => {
     const published = Array.from({ length: 3 }, (_, i) => ({
-      slug: `p${i}`, data: { publishDate: new Date('2026-09-15') },
+      slug: `p${i}`,
+      data: { publishDate: new Date('2026-09-15') },
     }));
     assert.equal(checkRateLimit(article(), { published, maxPerDay: 4 }).length, 0);
   });
@@ -292,17 +356,21 @@ describe('citation verification', () => {
     assert.deepEqual([r.ok, r.level, r.code], [false, 'warn', 'citation-blocked']);
   });
   test('flags a live URL that does not mention the cited topic', async () => {
-    const fetchImpl = async () => new Response('<p>recipes for bread and cake</p>', {
-      status: 200, headers: { 'content-type': 'text/html' },
-    });
+    const fetchImpl = async () =>
+      new Response('<p>recipes for bread and cake</p>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
     const r = await checkSource({ url: 'https://x.example/ok', title: 'Vector Databases Benchmark' }, { fetchImpl });
     assert.equal(r.ok, false);
     assert.equal(r.code, 'citation-mismatch');
   });
   test('accepts a live URL that does mention it', async () => {
-    const fetchImpl = async () => new Response('<p>a benchmark of vector databases</p>', {
-      status: 200, headers: { 'content-type': 'text/html' },
-    });
+    const fetchImpl = async () =>
+      new Response('<p>a benchmark of vector databases</p>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
     const r = await checkSource({ url: 'https://x.example/ok', title: 'Vector Databases Benchmark' }, { fetchImpl });
     assert.equal(r.ok, true);
   });

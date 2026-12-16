@@ -15,7 +15,10 @@
 import { MODELS, object, list, text, boolean, integer } from './models.mjs';
 import { digestPassages, quotedIn } from './coherence.mjs';
 
-const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+const clean = (value) =>
+  String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 // The digest the reader brief is written from: about 15k tokens, enough for a paper's results.
 export const ASSESS_BUDGET = 60000;
@@ -74,10 +77,16 @@ export async function assessHero(run, hero, option = {}) {
   const passages = digestPassages(hero, { budget: ASSESS_BUDGET });
   const figures = (hero.paper?.figures ?? []).map(({ number, caption }) => ({ number, caption }));
   const brief = await run({
-    model: MODELS.opus, name: 'reader_brief', schema: readerSchema, maxOutput: 5000, effort: 'medium',
+    model: MODELS.opus,
+    name: 'reader_brief',
+    schema: readerSchema,
+    maxOutput: 5000,
+    effort: 'medium',
     instructions: INSTRUCTIONS,
     data: {
-      centralQuestion: option.centralQuestion ?? '', concept: option.concept ?? '', debate: option.debate ?? '',
+      centralQuestion: option.centralQuestion ?? '',
+      concept: option.concept ?? '',
+      debate: option.debate ?? '',
       hero: { title: hero.title, publisher: hero.publisher, date: hero.date, passages },
       ...(figures.length && { figures }),
     },
@@ -100,28 +109,46 @@ export function checkReaderBrief(proposal, hero) {
     if (statement) dropped.push(`${label}: ${statement.slice(0, 100)}`);
     return null;
   };
-  const points = (entries, label) => (entries ?? []).map((entry) => verified(entry, label)).filter(Boolean).slice(0, MAX_ITEMS);
+  const points = (entries, label) =>
+    (entries ?? [])
+      .map((entry) => verified(entry, label))
+      .filter(Boolean)
+      .slice(0, MAX_ITEMS);
   const conceptQuote = clean(proposal.concept?.quote);
   const defined = Boolean(proposal.concept?.definedInSource) && quotedIn(hero, conceptQuote);
   const concept = {
-    term: clean(proposal.concept?.term).slice(0, 60), plain: clean(proposal.concept?.plain).slice(0, 400),
-    definedInSource: defined, quote: defined ? conceptQuote : '',
+    term: clean(proposal.concept?.term).slice(0, 60),
+    plain: clean(proposal.concept?.plain).slice(0, 400),
+    definedInSource: defined,
+    quote: defined ? conceptQuote : '',
   };
   const known = new Set((hero.paper?.figures ?? []).map(({ number }) => number));
-  const figures = [...new Map((proposal.figures ?? [])
-    .filter(({ number }) => known.has(number))
-    .map(({ number, why }) => [number, { number, why: clean(why).slice(0, 200) }])).values()].slice(0, MAX_FIGURES);
+  const figures = [
+    ...new Map(
+      (proposal.figures ?? [])
+        .filter(({ number }) => known.has(number))
+        .map(({ number, why }) => [number, { number, why: clean(why).slice(0, 200) }]),
+    ).values(),
+  ].slice(0, MAX_FIGURES);
   const needs = (proposal.needs ?? [])
-    .map(({ need, why, query, essential }) => ({ need: clean(need), why: clean(why), query: clean(query), essential: Boolean(essential) }))
+    .map(({ need, why, query, essential }) => ({
+      need: clean(need),
+      why: clean(why),
+      query: clean(query),
+      essential: Boolean(essential),
+    }))
     .filter(({ need, query }) => need.length >= 6 && query.length >= 3);
   if (concept.term && !defined && !needs.some(({ need }) => need.toLowerCase().includes(concept.term.toLowerCase()))) {
     needs.unshift({
-      need: `A plain-language definition of ${concept.term}`, why: 'The source does not explain its central concept in plain words.',
-      query: `what is ${concept.term}`, essential: false,
+      need: `A plain-language definition of ${concept.term}`,
+      why: 'The source does not explain its central concept in plain words.',
+      query: `what is ${concept.term}`,
+      essential: false,
     });
   }
   const brief = {
-    concept, testedPart: clean(proposal.testedPart).slice(0, 400),
+    concept,
+    testedPart: clean(proposal.testedPart).slice(0, 400),
     coreFinding: verified(proposal.coreFinding, 'core finding'),
     example: verified(proposal.example, 'example'),
     method: points(proposal.method, 'method'),
@@ -133,8 +160,12 @@ export function checkReaderBrief(proposal, hero) {
   };
   const substance = Boolean(brief.coreFinding) && brief.results.length >= MIN_RESULTS && brief.method.length >= 1;
   const verdict = !substance ? 'insufficient' : brief.needs.length ? 'needs-support' : 'sufficient';
-  const quotes = [concept.quote, ...[brief.coreFinding, brief.example, brief.place, brief.caveat, ...brief.method, ...brief.results]
-    .filter(Boolean).map(({ quote }) => quote)].filter(Boolean);
+  const quotes = [
+    concept.quote,
+    ...[brief.coreFinding, brief.example, brief.place, brief.caveat, ...brief.method, ...brief.results]
+      .filter(Boolean)
+      .map(({ quote }) => quote),
+  ].filter(Boolean);
   return { brief, verdict, dropped, quotes };
 }
 
@@ -144,7 +175,9 @@ export function checkReaderBrief(proposal, hero) {
  */
 export function needsMet(assessment, filled) {
   const done = new Set(filled);
-  const unfilled = assessment.brief.needs.map((need, index) => ({ ...need, index })).filter(({ index }) => !done.has(index));
+  const unfilled = assessment.brief.needs
+    .map((need, index) => ({ ...need, index }))
+    .filter(({ index }) => !done.has(index));
   const essential = unfilled.filter(({ essential }) => essential);
   const ok = !essential.length && (assessment.verdict !== 'insufficient' || done.size > 0);
   return { ok, unfilled };

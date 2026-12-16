@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import { SITE, POLICY } from '../data/site';
 import { getPublished, formatDate } from '../lib/content';
 import '../styles/article.css';
+import { ENTITY, ref } from '../lib/schema';
 
 const corrected = (await getPublished())
   .filter(({ data }) => data.correction)
@@ -13,7 +14,7 @@ const schema = [{
   '@id': `${SITE.url}${POLICY.corrections}#page`,
   url: `${SITE.url}${POLICY.corrections}`,
   name: 'Corrections',
-  isPartOf: { '@id': `${SITE.url}/#website` },
+  isPartOf: ref(ENTITY.website),
 }];
 ---
 <Base

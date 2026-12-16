@@ -8,3 +8,6 @@ dist/
 npm-debug.log*
 notex.txt
 .editorial/
+
+# Private working files (editorial workbooks)
+docs/local/

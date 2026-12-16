@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Run the same steps as .github/workflows/quality-gate.yml, locally.
+# Run the same steps as .github/workflows/quality-gate.yml, locally, plus the gate on uncommitted work.
 #
 # Uses the Node version CI uses, not whatever is on PATH. A mismatch between
 # local Node 20 and CI Node 22 is what let a broken test command reach CI
 # once already, so the version is pinned here deliberately.
 #
+# The gate checks the articles this checkout changes against origin/main
+# (commits, staged, unstaged and untracked), as CI checks a pull request.
+# To audit every article instead: npm run gate:all
+#
 #   ./scripts/ci-local.sh            # offline: skips live citation checks
-#   ./scripts/ci-local.sh --online   # full gate, exactly as CI runs it
+#   ./scripts/ci-local.sh --online   # also verifies citation URLs, as CI does
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,14 +39,23 @@ npm ci --no-audit --no-fund >/dev/null
 echo "ok"
 
 step "unit tests"
-node --test scripts/__tests__/*.test.mjs 2>&1 | grep -E '^# (tests|pass|fail)'
+npm test 2>&1 | grep -E '^# (tests|pass|fail)'
+
+step "type check"
+npm run check --silent
+
+step "lint"
+npm run lint --silent
+
+step "format"
+npm run format:check --silent
 
 step "quality gate"
 if [ "$ONLINE" = "--online" ]; then
-  node scripts/quality-gate.mjs
+  node scripts/quality-gate.mjs --worktree
 else
   echo "(offline — pass --online to verify citation URLs)"
-  node scripts/quality-gate.mjs --offline
+  node scripts/quality-gate.mjs --worktree --offline
 fi
 
 step "build"

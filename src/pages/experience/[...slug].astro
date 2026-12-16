@@ -1,12 +1,14 @@
 ---
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import { SITE, CLUSTERS } from '../../data/site';
 import { formatDate } from '../../lib/content';
 import '../../styles/article.css';
+import { getPublishedExperience } from '../../lib/experience';
+import { ENTITY, breadcrumbs, ref } from '../../lib/schema';
 
 export async function getStaticPaths() {
-  const entries = await getCollection('experience', ({ data }) => !data.draft);
+  const entries = await getPublishedExperience();
   return entries.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 }
 
@@ -27,18 +29,11 @@ const schema = [
     inLanguage: 'en',
     mainEntityOfPage: { '@type': 'WebPage', '@id': url },
     // First-hand writing by a named person: the core experience signal.
-    author: { '@id': `${SITE.url}/#person-sandeep`, name: data.author },
-    publisher: { '@id': `${SITE.url}/#organization` },
+    author: { ...ref(ENTITY.person), name: data.author },
+    publisher: ref(ENTITY.organization),
     about: cluster.label,
   },
-  {
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: SITE.url },
-      { '@type': 'ListItem', position: 2, name: 'Experience', item: `${SITE.url}/experience` },
-      { '@type': 'ListItem', position: 3, name: data.title, item: url },
-    ],
-  },
+  breadcrumbs([['Home', SITE.url], ['Experience', `${SITE.url}/experience`], [data.title, url]]),
 ];
 ---
 <Base title={`${data.title} | Intelleo`} description={data.description} ogType="article" schema={schema}>

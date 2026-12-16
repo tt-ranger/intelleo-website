@@ -1,3 +1,7 @@
+> **Status: archived (historical).** This was the phased plan for E-E-A-T foundations, local publishing,
+> templates and the mascot, introduced in b8cc47a. Its PRs have shipped; the code and `docs/operations/` are now the
+> source of truth. Kept for the reasoning behind decisions, not as current instructions.
+
 # Intelleo editorial: E-E-A-T, local publishing, templates and mascot (phased)
 
 ## Context

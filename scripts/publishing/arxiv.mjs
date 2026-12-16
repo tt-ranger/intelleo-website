@@ -18,7 +18,10 @@ const MAX_PAPER_CHARS = 400_000;
 const ID = /^(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(v\d+)?$/i;
 const RESULTS = /result|experiment|evaluat|benchmark|ablation|finding|conclu|limitation|discussion/i;
 
-const compact = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+const compact = (value) =>
+  String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 /** The arXiv ID (without version) of an arXiv abstract, PDF or HTML URL or a Hugging Face paper page, else null. */
 export function arxivId(value) {
@@ -29,9 +32,12 @@ export function arxivId(value) {
     return null;
   }
   const host = url.hostname.replace(/^www\./, '').toLowerCase();
-  const path = host === 'arxiv.org' || host === 'export.arxiv.org'
-    ? url.pathname.match(/^\/(?:abs|pdf|html)\/(.+?)(?:\.pdf)?\/?$/i)?.[1]
-    : host === 'huggingface.co' ? url.pathname.match(/^\/papers\/(.+?)\/?$/)?.[1] : null;
+  const path =
+    host === 'arxiv.org' || host === 'export.arxiv.org'
+      ? url.pathname.match(/^\/(?:abs|pdf|html)\/(.+?)(?:\.pdf)?\/?$/i)?.[1]
+      : host === 'huggingface.co'
+        ? url.pathname.match(/^\/papers\/(.+?)\/?$/)?.[1]
+        : null;
   return path?.match(ID)?.[1] ?? null;
 }
 
@@ -60,20 +66,42 @@ export function parseAbstractPage(html, now = Date.now()) {
   if (!id || title.length < 10) return null;
   const [year, month, day] = meta('citation_date').split('/').map(Number);
   const time = Date.UTC(year, (month || 1) - 1, day || 1);
-  const versions = [...$('.submission-history').text().matchAll(/\[v(\d+)\]/g)].map((match) => Number(match[1]));
-  const href = $('.abs-license a[href], a[href*="creativecommons.org"], a[href*="arxiv.org/licenses"]').first().attr('href') ?? '';
-  const authors = $('meta[name="citation_author"]').toArray().map((node) => compact($(node).attr('content'))).filter(Boolean);
+  const versions = [
+    ...$('.submission-history')
+      .text()
+      .matchAll(/\[v(\d+)\]/g),
+  ].map((match) => Number(match[1]));
+  const href =
+    $('.abs-license a[href], a[href*="creativecommons.org"], a[href*="arxiv.org/licenses"]').first().attr('href') ?? '';
+  const authors = $('meta[name="citation_author"]')
+    .toArray()
+    .map((node) => compact($(node).attr('content')))
+    .filter(Boolean);
   return {
-    id, title, abstract: meta('citation_abstract'),
+    id,
+    title,
+    abstract: meta('citation_abstract'),
     date: year && Number.isFinite(time) && time <= now ? new Date(time).toISOString() : null,
-    version: versions.length ? Math.max(...versions) : 1, license: licenseOf(href), authors,
+    version: versions.length ? Math.max(...versions) : 1,
+    license: licenseOf(href),
+    authors,
   };
 }
 
 const SYMBOLS = [
-  [/\\%/g, '%'], [/\\bullet/g, '•'], [/\\times/g, '×'], [/\\pm/g, '±'], [/\\(leq|le)\b/g, '≤'], [/\\(geq|ge)\b/g, '≥'],
-  [/\\approx/g, '≈'], [/\\sim/g, '~'], [/\\(to|rightarrow)\b/g, '→'], [/\\cdot/g, '·'], [/\\(checkmark|ding\{51\})/g, '✓'],
-  [/\\(mathrm|text|textbf|mathbf|operatorname|textit|mathit)\s*\{([^{}]*)\}/g, '$2'], [/\\[,;!: ]/g, ' '],
+  [/\\%/g, '%'],
+  [/\\bullet/g, '•'],
+  [/\\times/g, '×'],
+  [/\\pm/g, '±'],
+  [/\\(leq|le)\b/g, '≤'],
+  [/\\(geq|ge)\b/g, '≥'],
+  [/\\approx/g, '≈'],
+  [/\\sim/g, '~'],
+  [/\\(to|rightarrow)\b/g, '→'],
+  [/\\cdot/g, '·'],
+  [/\\(checkmark|ding\{51\})/g, '✓'],
+  [/\\(mathrm|text|textbf|mathbf|operatorname|textit|mathit)\s*\{([^{}]*)\}/g, '$2'],
+  [/\\[,;!: ]/g, ' '],
 ];
 
 /** A formula's LaTeX made readable inline: common symbols as characters, wrappers and braces dropped. */
@@ -95,17 +123,24 @@ export function parsePaperHtml(html, { base = null } = {}) {
   const root = $('article.ltx_document').first();
   if (!root.length) return null;
   // The abstract comes from the abstract page's metadata; the bibliography and author block are not evidence.
-  root.find('script, style, nav, .ltx_abstract, .ltx_bibliography, .ltx_authors, .ltx_dates, .ltx_page_footer').remove();
+  root
+    .find('script, style, nav, .ltx_abstract, .ltx_bibliography, .ltx_authors, .ltx_dates, .ltx_page_footer')
+    .remove();
   // replaceWith parses HTML, so a formula's text is escaped ("a<b" stays text).
   const escape = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  root.find('math').each((_index, node) => { $(node).replaceWith(escape(mathText($(node).attr('alttext')))); });
+  root.find('math').each((_index, node) => {
+    $(node).replaceWith(escape(mathText($(node).attr('alttext'))));
+  });
   const figures = [];
   root.find('figure.ltx_figure').each((_index, node) => {
     const figure = $(node);
     if (figure.parents('figure.ltx_figure').length) return;
     const caption = compact(figure.children('figcaption').first().text());
     const number = Number(caption.match(/^Figure (\d+)\s*[:.]/)?.[1]);
-    const images = figure.find('img[src]').toArray().map((image) => $(image).attr('src'));
+    const images = figure
+      .find('img[src]')
+      .toArray()
+      .map((image) => $(image).attr('src'));
     if (!Number.isInteger(number) || !images.length || figures.some((known) => known.number === number)) return;
     let src = images[0];
     try {
@@ -125,7 +160,10 @@ export function parsePaperHtml(html, { base = null } = {}) {
     if (node.tagName !== 'tr' && element.parents('figcaption, table').length) continue;
     let line;
     if (node.tagName === 'tr') {
-      const cells = element.children('td, th').toArray().map((cell) => compact($(cell).text()));
+      const cells = element
+        .children('td, th')
+        .toArray()
+        .map((cell) => compact($(cell).text()));
       if (cells.filter(Boolean).length < 2) continue;
       line = cells.join(' | ');
     } else {
@@ -146,9 +184,11 @@ export function parsePaperHtml(html, { base = null } = {}) {
 
 // Section headings as arXiv's HTML renders them into passages: "5 Experiments", "5.2 Overall Performance",
 // "Appendix A Evaluated Systems", "A.1 Prompts". Table rows (" | ") and sentences (a final period) are not headings.
-const HEADING = /^(?:\d+(?:\.\d+)*\s+[A-Z][^|]{1,88}|Appendix [A-Z]\b[^|]{0,88}|[A-Z]\.\d+(?:\.\d+)*\s+[A-Z][^|]{1,88})$/;
+const HEADING =
+  /^(?:\d+(?:\.\d+)*\s+[A-Z][^|]{1,88}|Appendix [A-Z]\b[^|]{0,88}|[A-Z]\.\d+(?:\.\d+)*\s+[A-Z][^|]{1,88})$/;
 const TOP_HEADING = /^(?:(\d+)\s|Appendix ([A-Z])\b)/;
-const RESULT_SECTION = /result|experiment|evaluation|ablation|finding|conclu|limitation|discussion|analys|case stud|failure|performance|generali/i;
+const RESULT_SECTION =
+  /result|experiment|evaluation|ablation|finding|conclu|limitation|discussion|analys|case stud|failure|performance|generali/i;
 const RELATED_SECTION = /related work|background|prior work|literature/i;
 const SKIP_SECTION = /acknowledg|reference|bibliograph|author contribution|checklist|broader impact/i;
 const CAPTION = /^(?:Figure|Table) \d+[:.]/;
@@ -169,8 +209,17 @@ export function sectionKinds(passages) {
     const top = isHeading(line) && line.match(TOP_HEADING);
     if (top) {
       sections += 1;
-      kind = SKIP_SECTION.test(line) ? 'skip' : top[2] ? 'appendix' : /introduction/i.test(line) ? 'intro'
-        : RELATED_SECTION.test(line) ? 'related' : RESULT_SECTION.test(line) ? 'results' : 'method';
+      kind = SKIP_SECTION.test(line)
+        ? 'skip'
+        : top[2]
+          ? 'appendix'
+          : /introduction/i.test(line)
+            ? 'intro'
+            : RELATED_SECTION.test(line)
+              ? 'related'
+              : RESULT_SECTION.test(line)
+                ? 'results'
+                : 'method';
     }
     if (kind === 'front') return CAPTION.test(line) ? 'results' : 'skip';
     return kind;
@@ -183,23 +232,33 @@ export function sectionKinds(passages) {
  * conclusion and limitations sections (where a paper's evidence is), then the introduction.
  */
 export function paperExcerpts(abstract, { passages, sections }) {
-  const paragraphs = passages.map((text, index) => ({ text, section: sections[index] }))
+  const paragraphs = passages
+    .map((text, index) => ({ text, section: sections[index] }))
     .filter(({ text }) => text.length >= 80 && !text.includes(' | '));
   const firstOf = (rows, perSection) => {
     const seen = new Map();
-    return rows.filter(({ section }) => {
-      seen.set(section, (seen.get(section) ?? 0) + 1);
-      return seen.get(section) <= perSection;
-    }).map(({ text }) => text);
+    return rows
+      .filter(({ section }) => {
+        seen.set(section, (seen.get(section) ?? 0) + 1);
+        return seen.get(section) <= perSection;
+      })
+      .map(({ text }) => text);
   };
-  const evidence = firstOf(paragraphs.filter(({ section }) => RESULTS.test(section)), 2);
+  const evidence = firstOf(
+    paragraphs.filter(({ section }) => RESULTS.test(section)),
+    2,
+  );
   const opening = paragraphs.filter(({ section }) => !RESULTS.test(section)).map(({ text }) => text);
   return [...new Set([abstract, ...evidence, ...opening].filter((text) => compact(text).length >= 40))]
-    .slice(0, 10).map((text) => text.slice(0, 380));
+    .slice(0, 10)
+    .map((text) => text.slice(0, 380));
 }
 
 /** One request at a time to arXiv, each starting at least `delay` ms after the previous one started. */
-export function requestQueue(delay = CRAWL_DELAY_MS, { clock = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+export function requestQueue(
+  delay = CRAWL_DELAY_MS,
+  { clock = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {},
+) {
   let chain = Promise.resolve();
   let last = -Infinity;
   return (task) => {
@@ -221,9 +280,10 @@ const arxivQueue = requestQueue();
  * text. Returns the bytes, or null when the image is refused, missing or not an image.
  */
 export async function fetchArxivImage(url, { get, permitted, queue = arxivQueue, limit = 8_000_000 }) {
-  if (!/^https:\/\/arxiv\.org\/html\//.test(url) || !await permitted(url)) return null;
+  if (!/^https:\/\/arxiv\.org\/html\//.test(url) || !(await permitted(url))) return null;
   const response = await queue(() => get(url, { accept: 'image/png,image/jpeg,image/svg+xml,image/*', limit }));
-  if (!response.ok || !/^image\/(png|jpeg|gif|webp|svg\+xml)/.test(response.headers.get('content-type') ?? '')) return null;
+  if (!response.ok || !/^image\/(png|jpeg|gif|webp|svg\+xml)/.test(response.headers.get('content-type') ?? ''))
+    return null;
   return response.bytes();
 }
 
@@ -232,10 +292,13 @@ export async function fetchArxivImage(url, { get, permitted, queue = arxivQueue,
  * in the shape `extractPublisher` returns, plus `paper: { id, version, license }`; null when either page is missing
  * or not a paper (no HTML rendering means the paper is left out).
  */
-export async function fetchArxivPaper(id, { hint = {}, now = Date.now(), get, permitted, queue = arxivQueue, log = console.log }) {
+export async function fetchArxivPaper(
+  id,
+  { hint = {}, now = Date.now(), get, permitted, queue = arxivQueue, log = console.log },
+) {
   const absUrl = arxivAbsUrl(id);
   const htmlUrl = `https://arxiv.org/html/${id}`;
-  if (!await permitted(absUrl) || !await permitted(htmlUrl)) return null;
+  if (!(await permitted(absUrl)) || !(await permitted(htmlUrl))) return null;
   const page = async (url, limit) => {
     const response = await queue(() => get(url, { limit }));
     return response.ok && response.headers.get('content-type')?.includes('text/html') ? response.text() : null;
@@ -254,12 +317,20 @@ export async function fetchArxivPaper(id, { hint = {}, now = Date.now(), get, pe
   if (paper.truncated) log(JSON.stringify({ arxiv: id, note: `full text cut at ${MAX_PAPER_CHARS} characters` }));
   const passages = [...new Set([meta.abstract, ...paper.passages].filter(Boolean))];
   return {
-    url: absUrl, title: meta.title.slice(0, 240), publisher: 'arXiv', date: meta.date ?? hint.date ?? null, lang: 'en', type: 'primary',
+    url: absUrl,
+    title: meta.title.slice(0, 240),
+    publisher: 'arXiv',
+    date: meta.date ?? hint.date ?? null,
+    lang: 'en',
+    type: 'primary',
     hash: hash(passages.join('\n').slice(0, 12000)),
     excerpts: paperExcerpts(meta.abstract, paper),
     passages,
     paper: {
-      id, version: meta.version, license: meta.license, authors: meta.authors.slice(0, 12),
+      id,
+      version: meta.version,
+      license: meta.license,
+      authors: meta.authors.slice(0, 12),
       figures: paper.figures.filter(({ src }) => src.startsWith('https://arxiv.org/html/')).slice(0, 40),
     },
   };

@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { SITE, CLUSTERS, CLUSTER_IDS } from '../../data/site';
 import { getPublished } from '../../lib/content';
 import '../../styles/article.css';
+import { ENTITY, ref } from '../../lib/schema';
 
 const posts = await getPublished();
 const counts = Object.fromEntries(
@@ -14,7 +15,7 @@ const schema = [{
   '@id': `${SITE.url}/topics#collection`,
   name: 'Topics — Intelleo',
   url: `${SITE.url}/topics`,
-  isPartOf: { '@id': `${SITE.url}/#website` },
+  isPartOf: ref(ENTITY.website),
 }];
 ---
 <Base

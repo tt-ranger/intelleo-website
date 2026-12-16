@@ -3,37 +3,55 @@
   "type": "module",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=22.18 <23"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
     "gate": "node scripts/quality-gate.mjs",
+    "gate:all": "node scripts/quality-gate.mjs --offline",
     "plan": "node scripts/topic-planner.mjs",
     "stats": "node scripts/content-stats.mjs",
-    "test:gate": "node --test scripts/__tests__/*.test.mjs",
+    "test": "node --test scripts/__tests__/*.test.mjs",
+    "test:gate": "npm test",
     "review": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs review",
     "ci": "bash scripts/ci-local.sh",
     "publisher": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs",
     "publish:daily": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/daily-publish.mjs",
-    "desk": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/desk.mjs"
+    "desk": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/desk.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
-    "@astrojs/partytown": "^2.1.4",
     "@astrojs/rss": "^4.0.11",
     "@astrojs/sitemap": "^3.2.1",
     "astro": "^5.1.1",
     "yaml": "^2.7.0"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@eslint/js": "^10.0.1",
     "ai": "^7.0.109",
     "ajv": "^8.20.0",
     "cheerio": "^1.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-astro": "^3.2.3",
+    "globals": "^17.15.0",
     "ipaddr.js": "^2.5.0",
+    "prettier": "^3.10.3",
     "remark-parse": "^11.0.0",
     "sharp": "^0.35.5",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0",
     "undici": "^6.29.1",
     "unified": "^11.0.5"
+  },
+  "overrides": {
+    "@astrojs/language-server": "2.16.16"
   }
 }

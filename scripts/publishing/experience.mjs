@@ -9,11 +9,12 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { SITE_URL } from '../../shared/site.mjs';
 import { ROOT, parseArticle } from '../lib/articles.mjs';
 
 export const EXPERIENCE_DIR = join(ROOT, 'src/content/experience');
 export const EXPERIENCE_KIND = 'intelleo';
-const SITE_URL = 'https://www.intelleo.in';
+
 // Above any index into the planner's ranked pool (at most 52 rows).
 const FIRST_ID = 1000;
 const MAX_PER_BRIEF = 2;
@@ -57,9 +58,15 @@ export function relevantExperience(entries, { subject, cluster }) {
 
 export function experienceSource(entry, id) {
   return {
-    id, url: `${SITE_URL}/experience/${entry.slug}`, title: entry.data.title, publisher: 'Intelleo',
-    kind: EXPERIENCE_KIND, date: new Date(entry.data.updatedDate ?? entry.data.publishDate).toISOString(),
-    lead: false, event: null, excerpts: excerptsOf(entry.body),
+    id,
+    url: `${SITE_URL}/experience/${entry.slug}`,
+    title: entry.data.title,
+    publisher: 'Intelleo',
+    kind: EXPERIENCE_KIND,
+    date: new Date(entry.data.updatedDate ?? entry.data.publishDate).toISOString(),
+    lead: false,
+    event: null,
+    excerpts: excerptsOf(entry.body),
   };
 }
 

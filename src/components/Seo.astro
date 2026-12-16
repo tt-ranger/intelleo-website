@@ -1,5 +1,6 @@
 ---
 import { SITE, AUTHOR, POLICY } from '../data/site';
+import { ENTITY, ref } from '../lib/schema';
 
 interface Props {
   title: string;
@@ -28,7 +29,7 @@ const ogImageUrl = new URL(ogImage, Astro.site).href;
 const graph = [
   {
     '@type': 'Organization',
-    '@id': `${SITE.url}/#organization`,
+    '@id': ENTITY.organization,
     name: SITE.name,
     url: SITE.url,
     description: SITE.description,
@@ -37,7 +38,7 @@ const graph = [
     foundingDate: SITE.foundingDate,
     logo: new URL(SITE.logo, SITE.url).href,
     address: { '@type': 'PostalAddress', addressCountry: SITE.country },
-    founder: { '@id': `${SITE.url}/#person-sandeep` },
+    founder: ref(ENTITY.person),
     // Trust signals: how content is produced, corrected and kept honest.
     publishingPrinciples: new URL(POLICY.editorialPolicy, SITE.url).href,
     correctionsPolicy: new URL(`${POLICY.editorialPolicy}#corrections`, SITE.url).href,
@@ -46,21 +47,21 @@ const graph = [
   },
   {
     '@type': 'Person',
-    '@id': `${SITE.url}/#person-sandeep`,
+    '@id': ENTITY.person,
     name: AUTHOR.name,
     jobTitle: AUTHOR.jobTitle,
     url: AUTHOR.url,
-    worksFor: { '@id': `${SITE.url}/#organization` },
+    worksFor: ref(ENTITY.organization),
     alumniOf: AUTHOR.alumniOf.map((name) => ({ '@type': 'CollegeOrUniversity', name })),
     knowsAbout: AUTHOR.knowsAbout,
     ...(AUTHOR.sameAs.length ? { sameAs: AUTHOR.sameAs } : {}),
   },
   {
     '@type': 'WebSite',
-    '@id': `${SITE.url}/#website`,
+    '@id': ENTITY.website,
     url: SITE.url,
     name: SITE.name,
-    publisher: { '@id': `${SITE.url}/#organization` },
+    publisher: ref(ENTITY.organization),
   },
   ...schema,
 ];

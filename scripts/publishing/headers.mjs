@@ -3,21 +3,18 @@
  * read alike; the playful styles are confined to the kicker (the short line
  * above the title), so titles stay plain enough to rank and be cited.
  */
+import { TITLE_STYLE_NAMES, TITLE_STYLES } from '../../shared/content-types.mjs';
 import { TEMPLATES } from './templates.mjs';
 
-export const TITLE_STYLES = Object.freeze({
-  casual: 'Plain and conversational, as a senior engineer would say it to a colleague.',
-  contrarian: 'Pushes back on a common assumption, without clickbait or exaggeration.',
-  versus: 'Names the two options being weighed: "X vs Y" or "X or Y?".',
-  equation: 'A compact formula such as "Latency budget = deadline − queue" or "Recall ≠ relevance".',
-  question: 'The direct question the article answers.',
-});
-export const TITLE_STYLE_NAMES = Object.keys(TITLE_STYLES);
+// Title styles live in shared/content-types.mjs, so the site's schema and CMS use the same list.
+export { TITLE_STYLE_NAMES, TITLE_STYLES };
 
 export const KICKER_STYLES = Object.freeze({
   plain: 'A plain one-line framing of who the article is for or what is at stake.',
-  'satirical-aside': 'A dry, wry aside about the situation, in the voice of a tired practitioner. Never mocks people or companies.',
-  'pop-style': 'A playful riff on the rhythm of a familiar phrase or idiom. Never quotes lyrics, titles or names of real artists, songs or films.',
+  'satirical-aside':
+    'A dry, wry aside about the situation, in the voice of a tired practitioner. Never mocks people or companies.',
+  'pop-style':
+    'A playful riff on the rhythm of a familiar phrase or idiom. Never quotes lyrics, titles or names of real artists, songs or films.',
 });
 const KICKER_ROTATION = Object.keys(KICKER_STYLES);
 const RECENT = 3;
@@ -49,6 +46,7 @@ export function headerProblems(title, kicker) {
   const problems = [];
   if (title.length < 10 || title.length > 60) problems.push('The title must be 10–60 characters.');
   if (kicker.length < 8 || kicker.length > 60) problems.push('The kicker must be 8–60 characters.');
-  if (kicker.trim().toLowerCase() === title.trim().toLowerCase()) problems.push('The kicker must not repeat the title.');
+  if (kicker.trim().toLowerCase() === title.trim().toLowerCase())
+    problems.push('The kicker must not repeat the title.');
   return problems;
 }

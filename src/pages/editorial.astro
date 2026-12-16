@@ -2,15 +2,16 @@
 import Base from '../layouts/Base.astro';
 import { SITE, AUTHOR, POLICY } from '../data/site';
 import '../styles/article.css';
+import { ENTITY, ref } from '../lib/schema';
 
 const schema = [{
   '@type': 'Organization',
-  '@id': `${SITE.url}${POLICY.editorial}#team`,
+  '@id': ENTITY.editorialTeam,
   name: 'Intelleo Editorial',
   url: `${SITE.url}${POLICY.editorial}`,
-  parentOrganization: { '@id': `${SITE.url}/#organization` },
+  parentOrganization: ref(ENTITY.organization),
   // Accountable for the workflow and its standards.
-  member: { '@id': `${SITE.url}/#person-sandeep` },
+  member: ref(ENTITY.person),
   publishingPrinciples: `${SITE.url}${POLICY.editorialPolicy}`,
 }];
 ---

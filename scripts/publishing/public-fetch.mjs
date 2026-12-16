@@ -6,8 +6,15 @@ import ipaddr from 'ipaddr.js';
 export function publicUrl(value) {
   const url = new URL(value);
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port
-      || !hostname.includes('.') || isIP(hostname) || /(?:^|\.)(localhost|local|internal|test|invalid)$/.test(hostname)) {
+  if (
+    !['https:', 'http:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.port ||
+    !hostname.includes('.') ||
+    isIP(hostname) ||
+    /(?:^|\.)(localhost|local|internal|test|invalid)$/.test(hostname)
+  ) {
     throw new Error('Expected a public HTTP(S) URL.');
   }
   return url;
@@ -50,11 +57,17 @@ async function readBytes(response, limit) {
   }
 }
 
-export async function fetchPublic(value, { accept = 'text/html', limit = 1500000, signal = AbortSignal.timeout(9000), headers = {} } = {}) {
+export async function fetchPublic(
+  value,
+  { accept = 'text/html', limit = 1500000, signal = AbortSignal.timeout(9000), headers = {} } = {},
+) {
   let url = publicUrl(value);
   for (let hops = 0; hops <= 4; hops++) {
     const response = await fetch(url, {
-      dispatcher, signal, redirect: 'manual', headers: { ...headers, accept, 'user-agent': CRAWLER },
+      dispatcher,
+      signal,
+      redirect: 'manual',
+      headers: { ...headers, accept, 'user-agent': CRAWLER },
     });
     const location = response.headers.get('location');
     if (REDIRECTS.has(response.status) && location) {
@@ -64,10 +77,24 @@ export async function fetchPublic(value, { accept = 'text/html', limit = 1500000
     }
     if (!response.ok) {
       await response.body?.cancel();
-      return { ok: false, status: response.status, url: url.href, headers: response.headers, text: async () => '', bytes: async () => Buffer.alloc(0) };
+      return {
+        ok: false,
+        status: response.status,
+        url: url.href,
+        headers: response.headers,
+        text: async () => '',
+        bytes: async () => Buffer.alloc(0),
+      };
     }
     const bytes = await readBytes(response, limit);
-    return { ok: true, status: response.status, url: url.href, headers: response.headers, text: async () => bytes.toString('utf8'), bytes: async () => bytes };
+    return {
+      ok: true,
+      status: response.status,
+      url: url.href,
+      headers: response.headers,
+      text: async () => bytes.toString('utf8'),
+      bytes: async () => bytes,
+    };
   }
   throw new Error('Too many publisher redirects.');
 }

@@ -7,25 +7,23 @@
  * replaces each marker with escaped HTML built from the data; nothing in a
  * box is ever interpreted as Markdown or HTML.
  */
+import { INFOBOX_LABELS } from '../../shared/content-types.mjs';
+
 const MARKER = /^\{\{box-(\d+)\}\}$/;
 
-export const INFOBOX_LABELS = {
-  tldr: 'In brief',
-  metrics: 'By the numbers',
-  steps: 'The steps',
-  mythPairs: 'Belief vs evidence',
-  verdict: 'Verdict',
-  checklist: 'Checklist',
-  callout: 'Note',
-};
+export { INFOBOX_LABELS };
 
-const escape = (value = '') => String(value)
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const escape = (value = '') =>
+  String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function source(item) {
   if (!item.source) return '';
-  let host = '';
-  try { host = new URL(item.source).hostname.replace(/^www\./, ''); } catch { return ''; }
+  let host;
+  try {
+    host = new URL(item.source).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
   return ` <a class="ib-src" href="${escape(item.source)}" rel="noopener nofollow">${escape(host)}</a>`;
 }
 
@@ -34,8 +32,10 @@ function itemHtml(type, item) {
     case 'metrics':
       return `<li><span class="ib-value">${escape(item.value)}</span><span class="ib-label">${escape(item.text)}${source(item)}</span></li>`;
     case 'mythPairs':
-      return `<li><span class="ib-myth"><span class="ib-tag">Belief</span><s>${escape(item.label)}</s></span>`
-        + `<span class="ib-fact"><span class="ib-tag">Evidence</span>${escape(item.text)}${source(item)}</span></li>`;
+      return (
+        `<li><span class="ib-myth"><span class="ib-tag">Belief</span><s>${escape(item.label)}</s></span>` +
+        `<span class="ib-fact"><span class="ib-tag">Evidence</span>${escape(item.text)}${source(item)}</span></li>`
+      );
     case 'verdict':
       return `<li><span class="ib-when">${escape(item.label)}</span><span class="ib-pick">${escape(item.text)}</span></li>`;
     default:
@@ -47,9 +47,11 @@ function itemHtml(type, item) {
 export function renderInfobox(box) {
   const tag = box.type === 'steps' ? 'ol' : 'ul';
   const title = box.title || INFOBOX_LABELS[box.type] || 'Note';
-  return `<aside class="infobox ib-${escape(box.type)}" aria-label="${escape(title)}">`
-    + `<span class="ib-k">${escape(title)}</span>`
-    + `<${tag}>${box.items.map((item) => itemHtml(box.type, item)).join('')}</${tag}></aside>`;
+  return (
+    `<aside class="infobox ib-${escape(box.type)}" aria-label="${escape(title)}">` +
+    `<span class="ib-k">${escape(title)}</span>` +
+    `<${tag}>${box.items.map((item) => itemHtml(box.type, item)).join('')}</${tag}></aside>`
+  );
 }
 
 export default function remarkInfoboxes() {
