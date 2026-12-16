@@ -24,7 +24,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run test:gate
+      - run: npm test
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run format:check
       - name: Validate changed articles and live citations
         env:
           EVENT: ${{ github.event_name }}

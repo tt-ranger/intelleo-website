@@ -12,6 +12,7 @@ import {
   BLOG_DIR,
   DRAFTS_DIR,
 } from './lib/articles.mjs';
+import { mergeBase, worktreeChanges } from './lib/changes.mjs';
 import { runPureChecks } from './lib/checks.mjs';
 import { articleContext } from './publishing/article.mjs';
 import { checkSources as verifyCitations } from './link-check.mjs';
@@ -35,8 +36,14 @@ if (asOfAt >= 0) {
   asOf = Date.parse(`${value}T23:59:59Z`);
   argv.splice(asOfAt, inline === undefined ? 2 : 1);
 }
+// --worktree checks what this checkout changes against origin/main: commits since the merge base, staged and
+// unstaged edits, and untracked articles. For local runs; CI uses --base.
+const worktree = argv.includes('--worktree');
+if (worktree && base) throw new Error('Use --base or --worktree, not both.');
 const files = argv.filter((argument) => !argument.startsWith('--'));
-if (base && files.length) throw new Error('Use a base commit or an explicit list of files.');
+if ((base || worktree) && files.length) throw new Error('Use a base commit or an explicit list of files.');
+// The commit articles are compared with (for corrections to published articles).
+const since = base ?? (worktree ? mergeBase() : null);
 const offline = argv.includes('--offline');
 const json = argv.includes('--json');
 const quarantine = argv.includes('--quarantine');
@@ -49,7 +56,9 @@ const changed = base
     )
       .split('\0')
       .filter((path) => path.endsWith('.md'))
-  : null;
+  : worktree
+    ? worktreeChanges({ from: since, dir: trackedBlogDir })
+    : null;
 
 const registry = loadRegistry();
 const targets = changed ? changed.map(parseArticle) : files.length ? files.map(parseArticle) : listArticles();
@@ -62,9 +71,9 @@ const priorSlugs = corpus.map(({ slug }) => slug);
 const report = [];
 
 function existingArticle(article) {
-  if (!base) return null;
+  if (!since) return null;
   try {
-    const raw = execFileSync('git', ['show', `${base}:${relative(process.cwd(), article.path)}`], {
+    const raw = execFileSync('git', ['show', `${since}:${relative(process.cwd(), article.path)}`], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     });
