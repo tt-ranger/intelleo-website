@@ -9,6 +9,7 @@
   --copper:#E0935A;
   --copper-bright:#F2B07C;
   --signal:#5AC8E0;
+  --blog-blue:#add5f4;
   --display:"Chakra Petch",sans-serif;
   --body:"Manrope",sans-serif;
   --mono:"JetBrains Mono",monospace;
@@ -16,6 +17,9 @@
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{font-family:var(--body);background:var(--bg);color:var(--text);line-height:1.65;font-size:16px}
+/* The night sky behind every page: two star tiles (scripts/render/starfield.mjs) on a fixed layer. */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:url(/images/home/3d/stars-bright.svg) 0 0/1013px repeat,url(/images/home/3d/stars-dust.svg) 0 0/613px repeat}
 a{color:inherit}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--copper);display:block;margin-bottom:14px}
@@ -39,12 +43,21 @@ header{position:sticky;top:0;z-index:50;background:rgba(11,15,26,.82);backdrop-f
 .logo .node{width:10px;height:10px;border:2px solid var(--copper);border-radius:50%;position:relative}
 .logo .node::after{content:"";position:absolute;inset:2px;background:var(--copper);border-radius:50%;animation:nodepulse 2.4s ease-in-out infinite}
 @keyframes nodepulse{0%,100%{opacity:.35}50%{opacity:1}}
-.nav-links{display:flex;gap:28px;font-size:14px;font-weight:500}
-.nav-links a{text-decoration:none;color:var(--muted);transition:color .15s}
-.nav-links a:hover,.nav-links a:focus-visible{color:var(--text)}
-.nav-cta{font-family:var(--mono);font-size:13px;text-decoration:none;border:1px solid var(--copper);color:var(--copper-bright);padding:9px 18px;border-radius:6px;transition:all .2s}
+.nav-links{display:flex;align-items:center;gap:28px;font-size:14px;font-weight:500}
+.nav-links a{display:inline-flex;align-items:center;gap:7px;min-height:44px;text-decoration:none;color:var(--muted);transition:color .15s;position:relative}
+.nav-links a:hover,.nav-links a:focus-visible,.nav-links a[aria-current="page"]{color:var(--text)}
+.nav-links a[aria-current="page"]::after{content:"";position:absolute;left:0;right:0;bottom:6px;height:2px;border-radius:1px;background:var(--copper)}
+.nav-links a:focus-visible{outline:2px solid var(--blog-blue);outline-offset:3px}
+.nav-cta{font-family:var(--mono);font-size:13px;text-decoration:none;border:1px solid var(--copper);color:var(--copper-bright);padding:9px 18px;border-radius:6px;transition:all .2s;white-space:nowrap}
 .nav-cta:hover,.nav-cta:focus-visible{background:var(--copper);color:var(--bg)}
-@media(max-width:760px){.nav-links{display:none}}
+.contact-short{display:none}
+@media(max-width:760px){
+  .nav{padding-inline:clamp(16px,5vw,24px);gap:12px}
+  .nav-links{gap:18px}
+  .nav-links .nav-what,.contact-long{display:none}
+  .contact-short{display:inline}
+  .nav .nav-cta{padding:10px 12px}
+}
 
 /* ---------- buttons ---------- */
 .btn{font-family:var(--mono);font-size:14px;text-decoration:none;padding:13px 26px;border-radius:6px;transition:all .2s}

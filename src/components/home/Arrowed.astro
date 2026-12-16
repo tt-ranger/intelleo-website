@@ -1,0 +1,28 @@
+---
+/**
+ * Text followed by a drawn arrow. The last word and the arrow never wrap apart, and the
+ * arrow is an SVG (not a "→" glyph) so it renders the same on every OS and font fallback.
+ * The arrow takes its colour from `--arrow-color` (default: currentColor).
+ */
+interface Props {
+  text: string;
+  dir?: 'right' | 'up-right';
+}
+const { text, dir = 'right' } = Astro.props;
+const words = text.trim().split(/\s+/);
+const last = words.pop();
+const head = words.join(' ');
+---
+{head && `${head} `}<span class="tail">{last}<svg class="arrow-icon" width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{dir === 'right' ? <path d="M2.5 8h10.5M9 4l4 4-4 4" /> : <path d="M4.5 11.5l7-7M5.5 4.5h6v6" />}</svg></span>
+<style>
+  .tail { white-space: nowrap }
+  .arrow-icon {
+    display: inline-block;
+    margin-left: .32em;
+    vertical-align: -.11em;
+    color: var(--arrow-color, currentColor);
+    transition: transform .15s;
+  }
+  :global(a:is(:hover, :focus-visible)) .arrow-icon { transform: translateX(var(--arrow-nudge, 3px)) }
+  @media (prefers-reduced-motion: reduce) { .arrow-icon { transition: none } }
+</style>

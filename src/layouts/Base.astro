@@ -12,17 +12,21 @@ interface Props {
   ogType?: 'website' | 'article';
   ogImage?: string;
   schema?: Record<string, unknown>[];
+  blogListing?: boolean;
 }
 
-const { title, description, noindex, ogType, ogImage, schema } = Astro.props;
+const { title, description, noindex, ogType, ogImage, schema, blogListing = false } = Astro.props;
 ---
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class:list={{ 'blog-index': blogListing }}>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="alternate" type="application/rss+xml" title="Intelleo Insights" href="/rss.xml" />
+  {blogListing && (
+    <link rel="preload" href="/fonts/blog/instrument-normal.woff2" as="font" type="font/woff2" crossorigin />
+  )}
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link

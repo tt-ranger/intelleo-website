@@ -1,4 +1,6 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
+import { CLUSTERS } from '../data/site';
+import { CLUSTER_TOPIC, thumbnail, type BlogCard } from './blog';
 
 export type Post = CollectionEntry<'blog'>;
 
@@ -50,4 +52,18 @@ export function wordCount(body: string): number {
 
 export function readingTime(body: string): number {
   return Math.max(1, Math.round(wordCount(body) / 225));
+}
+
+/** Shared by the static HTML and the browser's search index. Never ship the article body. */
+export function blogCard({ id, data, body }: Post): BlogCard {
+  const { title, cluster, subject, description, tags, hero } = data;
+  const topic = CLUSTER_TOPIC[cluster];
+  return {
+    href: `/blog/${id}`,
+    title,
+    topic,
+    image: thumbnail(topic, hero),
+    minutes: readingTime(body ?? ''),
+    keywords: [description, CLUSTERS[cluster].label, cluster, subject, subject.replaceAll('-', ' '), ...tags].join('\n'),
+  };
 }
