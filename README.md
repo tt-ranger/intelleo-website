@@ -80,7 +80,7 @@ The steps:
 
 1. resolves any article PR left open by an earlier run (merged and live, or closed);
 2. collects publisher feeds (`src/data/feeds.yaml`, fetched with conditional
-   requests), release notes, Hugging Face Daily Papers, Anthropic news (from its
+   requests), Hugging Face Daily Papers, Anthropic news (from its
    sitemap) and high-point AI stories on Hacker News (Algolia). There is no
    broad daily search: it brought in mostly noise. Search runs only once a hero
    is chosen, to find its support, and skips known junk sites

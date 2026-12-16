@@ -9,7 +9,7 @@
  *   as a page adds nothing. A feed that cannot page reports how far back it reached.
  * - Only pages whose own date falls in the window are kept (sitemap dates are edit times, not publication).
  * - At most two fetches at a time per site; arXiv also keeps its own crawl delay (arxiv.mjs), which sets the pace.
- * - Hacker News, Hugging Face papers and Anthropic are read day by day or from the sitemap; GitHub from releases.
+ * - Hacker News, Hugging Face papers and Anthropic are read day by day or from the sitemap.
  * - Pages already stored are skipped, so a rerun only adds what is missing. No model calls: seeded pages are filed
  *   into stories by keyword, and a new story is dated by its publication, so it never counts as recent.
  * - Seeded sources (origin `seed:…`) are research history only: they are never scored, so they never become heroes
@@ -19,7 +19,7 @@
 import { parse } from 'yaml';
 import { readFileSync } from 'node:fs';
 import { fetchPublic } from './public-fetch.mjs';
-import { RELEASE_REPOS, canonicalUrl, fetchPublisher, groupEvent, parseFeed, releases } from './sources.mjs';
+import { canonicalUrl, fetchPublisher, groupEvent, parseFeed } from './sources.mjs';
 import { anthropicHints, hfPaperHints, hnHints } from './stories.mjs';
 
 const DAY = 86_400_000;
@@ -127,9 +127,6 @@ function historyTasks({ since, now, get, feeds }) {
     ['Hacker News', 'adapter:hacker-news', () => hackerNewsHistory({ since, now, get })],
     ['Hugging Face Papers', 'adapter:hf-papers', () => paperHistory({ since, now, get })],
     ['Anthropic', 'adapter:anthropic', () => anthropicHistory({ since, now, get })],
-    ...RELEASE_REPOS.map((repo) => [repo, 'adapter:github-releases', async () => ({
-      items: (await releases(repo, { perPage: 100, get, limit: 20_000_000 })).filter(within(since, now)),
-    })]),
   ];
 }
 

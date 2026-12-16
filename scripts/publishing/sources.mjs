@@ -7,7 +7,6 @@ import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './s
 import { arxivAbsUrl, arxivId, fetchArxivPaper } from './arxiv.mjs';
 
 const HOUR = 3600000;
-export const RELEASE_REPOS = ['vllm-project/vllm', 'huggingface/transformers', 'duckdb/duckdb', 'apache/iceberg', 'kubernetes/kubernetes', 'pytorch/pytorch'];
 // Sites where an organization announces its own work: a page found on one by search is a primary source.
 const PRIMARY_DOMAINS = [
   'openai.com', 'anthropic.com', 'huggingface.co', 'arxiv.org', 'developers.googleblog.com', 'research.google', 'nvidia.com', 'microsoft.com',
@@ -68,12 +67,6 @@ function dateOrNull(value, now = Date.now()) {
   return Number.isFinite(date) && date <= now ? new Date(date).toISOString() : null;
 }
 
-async function publicText(url, accept, { get = fetchPublic, limit } = {}) {
-  const response = await get(url, { accept, ...(limit && { limit }) });
-  if (!response.ok) throw new Error(`Publisher HTTP ${response.status}.`);
-  return response.text();
-}
-
 export function parseFeed(xml, source, { limit = 12 } = {}) {
   const $ = load(xml, { xml: true });
   // A feed with `categories` keeps only the items tagged with one of them (RSS <category>, Atom <category term>).
@@ -99,12 +92,6 @@ function rssSources(db, now) {
     const { body } = await cachedText(db, source.url.replace(/^http:/, 'https:'), 'application/xml,text/xml,application/atom+xml,application/rss+xml', { now });
     return parseFeed(body, source);
   }, `feed:${source.publisher}`]);
-}
-
-export async function releases(repo, { perPage = 3, get = fetchPublic, limit } = {}) {
-  const data = JSON.parse(await publicText(`https://api.github.com/repos/${repo}/releases?per_page=${perPage}`, 'application/vnd.github+json', { get, limit }));
-  return data.filter((release) => !release.draft && !release.prerelease && release.published_at)
-    .map((release) => ({ url: release.html_url, date: release.published_at, primary: true, signals: { reactions: release.reactions?.total_count ?? 0 } }));
 }
 
 /**
@@ -289,11 +276,11 @@ export async function fileSources(fetched, events, cluster, now) {
 export async function ingestSources(db, { now = Date.now(), cluster = null } = {}) {
   // Each task: [name, run, origin]: our own feeds and adapters. Search is used only to find support for a chosen
   // hero (research.mjs gatherSupport); broad daily search brought in mostly noise and was dropped.
+  // GitHub release notes were dropped on 11 Dec 2026: GitHub marks release pages noindex for bots, so none was ever stored.
   const tasks = [...rssSources(db, now),
     ['Hacker News', () => hackerNewsAlgolia(db, { now }), 'adapter:hacker-news'],
     ['Hugging Face Papers', () => hfDailyPapers(db, { now }), 'adapter:hf-papers'],
-    ['Anthropic', () => anthropicNews(db, { now }), 'adapter:anthropic'],
-    ...RELEASE_REPOS.map((repo) => [repo, () => releases(repo), 'adapter:github-releases'])];
+    ['Anthropic', () => anthropicNews(db, { now }), 'adapter:anthropic']];
   const results = await Promise.allSettled(tasks.map(([, run]) => run()));
   const hints = new Map();
   const failures = new Set();
