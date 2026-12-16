@@ -45,8 +45,8 @@ export function deskHandler(ctx) {
       }
       if (request.method === 'GET' && url.pathname === '/edit')
         return send(response, 200, editorPage(token), 'text/html; charset=utf-8');
-      const script = url.pathname.match(/^\/js\/(editor\.js|doc-citations\.mjs)$/);
-      if (request.method === 'GET' && script)
+      const script = url.pathname.match(/^\/js\/(editor\.js|doc-citations\.mjs|desk\/client\/[a-z-]+\.js)$/);
+      if (request.method === 'GET' && script && Object.hasOwn(scripts, script[1]))
         return send(response, 200, readFileSync(scripts[script[1]], 'utf8'), 'text/javascript; charset=utf-8');
       const sheet = url.pathname.match(/^\/site\/(tokens|article)\.css$/);
       if (request.method === 'GET' && sheet)

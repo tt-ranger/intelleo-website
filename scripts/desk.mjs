@@ -40,6 +40,18 @@ export const DESK_PORT = 4400;
 
 export const PREVIEW_PORT = 4401;
 
+// The editor's browser modules (scripts/desk/client/), imported by /js/editor.js and served as /js/desk/client/<name>.
+const CLIENT_MODULES = [
+  'api.js',
+  'autosave.js',
+  'dom.js',
+  'figures.js',
+  'markdown.js',
+  'render.js',
+  'sources.js',
+  'state.js',
+];
+
 export function createDesk({
   store,
   home = editorialHome(),
@@ -60,6 +72,9 @@ export function createDesk({
   scripts = {
     'editor.js': new URL('./desk-editor.js', import.meta.url),
     'doc-citations.mjs': new URL('./publishing/doc-citations.mjs', import.meta.url),
+    ...Object.fromEntries(
+      CLIENT_MODULES.map((name) => [`desk/client/${name}`, new URL(`./desk/client/${name}`, import.meta.url)]),
+    ),
   },
   // Network mode: also answer on this address (e.g. the LAN IP), so the desk can be used from another device.
   networkHost = null,
