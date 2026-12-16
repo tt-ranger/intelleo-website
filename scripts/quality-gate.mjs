@@ -16,6 +16,16 @@ if (baseAt >= 0) {
   if (!/^[a-f0-9]{40}$/i.test(base ?? '')) throw new Error('--base must be a Git commit SHA.');
   argv.splice(baseAt, 2);
 }
+// --as-of=YYYY-MM-DD judges freshness on that day instead of today, so full-archive audits can be compared over time.
+const asOfAt = argv.findIndex((argument) => argument === '--as-of' || argument.startsWith('--as-of='));
+let asOf = Date.now();
+if (asOfAt >= 0) {
+  const [flag, inline] = argv[asOfAt].split('=');
+  const value = inline ?? argv[asOfAt + 1];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '') || Number.isNaN(Date.parse(value))) throw new Error(`${flag} must be a date, YYYY-MM-DD.`);
+  asOf = Date.parse(`${value}T23:59:59Z`);
+  argv.splice(asOfAt, inline === undefined ? 2 : 1);
+}
 const files = argv.filter((argument) => !argument.startsWith('--'));
 if (base && files.length) throw new Error('Use a base commit or an explicit list of files.');
 const offline = argv.includes('--offline');
@@ -87,7 +97,7 @@ for (const article of targets) {
     continue;
   }
   const prior = existingArticle(article);
-  const ctx = articleContext(corpus, registry);
+  const ctx = articleContext(corpus, registry, asOf);
   // Articles checked together ship together (any failure fails the run), so links between them resolve.
   ctx.publishedSlugs = priorSlugs;
   ctx.batchSlugs = [...targetSlugs];
