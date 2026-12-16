@@ -17,26 +17,29 @@ import { runPureChecks } from '../lib/checks.mjs';
 import { DRAFT_ATTEMPTS, FACT_ROUNDS, PATCH_ROUNDS, VISUAL_TRIES } from './drafting/budgets.mjs';
 import { bodyParagraphs } from './drafting/common.mjs';
 import { draftContext } from './drafting/context.mjs';
-import { repairClaims } from './drafting/evidence.mjs';
-import { draftFix, editorialBlockers, factIssues, verifyFactually } from './drafting/factcheck.mjs';
+import { repairClaims, syncLedger } from './drafting/evidence.mjs';
+import { draftFix, editorialBlockers, factIssues, openIssues, verifyFactually } from './drafting/factcheck.mjs';
 import { patchDraft } from './drafting/patch.mjs';
-import { proseIssues, proseProblems, readerFirst } from './drafting/prose.mjs';
+import { proseIssues, proseProblems } from './drafting/prose.mjs';
+import { betterRevision } from './drafting/repairs.mjs';
 import { digestOf, figureSrc, formatArticle } from './drafting/serialize.mjs';
 import { checkVisuals, chooseHero, designVisuals, titleCardHero } from './drafting/visuals.mjs';
-import { draftSchema, READER_FIRST, WRITER } from './drafting/writer.mjs';
+import { draftSchema, WRITER } from './drafting/writer.mjs';
 import { reviewEditorial } from './editorial.mjs';
 import { renderFigure } from './figures.mjs';
 import { MODELS } from './models.mjs';
+import { READER } from './style-guide.mjs';
 
 export { bodyParagraphs } from './drafting/common.mjs';
 export {
   groundingBlockers,
   repairClaims,
   SOURCED_SHARE,
+  syncLedger,
   validateMarkdown,
   verifyEvidence,
 } from './drafting/evidence.mjs';
-export { planCandidates, rankedPool, validEvent } from './drafting/plan.mjs';
+export { BEATS, checkOutline, DEFAULT_OUTLINE, planCandidates, rankedPool, validEvent } from './drafting/plan.mjs';
 export { articleContext, draftContext } from './drafting/context.mjs';
 export { digestOf, figureCredits, figureSrc, placeFigures, redateArtifact } from './drafting/serialize.mjs';
 export {
@@ -50,7 +53,23 @@ export {
   readerIssues,
   verbatimIssues,
 } from './drafting/prose.mjs';
-export { draftFix, editorialBlockers, factFix, factIssues, verifyFactually } from './drafting/factcheck.mjs';
+export {
+  draftFix,
+  editorialBlockers,
+  factFix,
+  factIssues,
+  openIssues,
+  verifyFactually,
+} from './drafting/factcheck.mjs';
+export {
+  betterRevision,
+  classifyIssue,
+  DEFECTS,
+  prioritisedFix,
+  REVIEW_TARGETS,
+  revisionRank,
+  routeIssue,
+} from './drafting/repairs.mjs';
 export { checkVisuals, expandPaperFigures, illustrationMeta } from './drafting/visuals.mjs';
 export { applyPatch, patchDraft, replaceParagraphs, replaceSection } from './drafting/patch.mjs';
 export { DRAFT_ATTEMPTS, FACT_ROUNDS, PATCH_ROUNDS, PATCHABLE_SHARE, VISUAL_TRIES } from './drafting/budgets.mjs';
@@ -151,10 +170,13 @@ export async function produceDraft(
   // Code-checks prose, patching problems a patch can fix. Returns the prose, or null with the feedback for a rewrite.
   const settleProse = async (draft, attempt) => {
     // Evidence quotes that do not check are dropped from the claim ledger first, in code.
+    // The ledger then follows the text: claims whose numbers a revision removed are dropped.
     const quoted = (candidate) => {
       const { draft: repaired, dropped } = repairClaims(candidate, brief.sources);
       if (dropped.length) onRepair?.({ stage: 'claim repairs', attempt, dropped });
-      return repaired;
+      const { draft: synced, dropped: stale } = syncLedger(repaired);
+      if (stale.length) onRepair?.({ stage: 'ledger sync', attempt, dropped: stale });
+      return synced;
     };
     let current = quoted(draft);
     let issues = proseIssues(current, brief, context);
@@ -222,6 +244,7 @@ export async function produceDraft(
   };
 
   const factDraft = () => ({ ...prose, infoboxes: visuals.raw.infoboxes, figures: visuals.figures });
+  // The review reads the article as assembled: the opening answer, the body, and the boxes and figures with captions.
   const editorialInput = () => ({
     ...prose,
     claims: undefined,
@@ -229,14 +252,25 @@ export async function produceDraft(
     singleSource: undefined,
     format: brief.format,
     paragraphs: bodyParagraphs(prose.body).map((text, index) => ({ n: index + 1, text })),
+    infoboxes: (visuals?.infoboxes ?? []).map(({ type, title, items }) => ({
+      type,
+      ...(title && { title }),
+      items: items.map(({ label, text, value }) => ({ ...(label && { label }), text, ...(value && { value }) })),
+    })),
+    figures: (visuals?.figures ?? []).map(({ kind, title, caption, columns, items = [] }) => ({
+      kind,
+      title,
+      caption,
+      ...(columns?.length && { columns }),
+      items: items.map(({ label, detail, cells, value, value2 }) => ({ label, detail, cells, value, value2 })),
+    })),
     context: {
       centralQuestion: brief.centralQuestion,
       gaps: brief.composition?.gaps ?? [],
+      reader: READER,
       ...(brief.basis && { basis: brief.basis }),
-      ...(readerFirst(brief) && {
-        reader: 'a smart, curious reader outside the field',
-        readerBrief: brief.readerBrief,
-      }),
+      ...(brief.readerBrief && { readerBrief: brief.readerBrief }),
+      ...(brief.outline && { outline: brief.outline }),
       sources: brief.sources.map(({ id, publisher, kind, date }) => ({
         id,
         publisher,
@@ -252,12 +286,15 @@ export async function produceDraft(
     const { artifact, combined } = state.built;
     // A held draft waits in the desk until fixed or published over: its editorial-review issues join the fact-check's
     // blockers, so the desk lists them and the publish gate holds the draft until they are dealt with.
+    // Every open issue, classified (factual, interpretive, clarity, presentation) with its severity, for the desk.
+    const issues = openIssues(state.facts, state.editorial);
     const facts = state.editorial.pass
-      ? state.facts
+      ? { ...state.facts, issues }
       : {
           ...state.facts,
           pass: false,
           blockers: [...state.facts.blockers, ...editorialBlockers(state.editorial)],
+          issues,
         };
     state = { ...state, facts };
     const hero = await chooseHero(combined, brief, artifact.slug, {
@@ -301,16 +338,9 @@ export async function produceDraft(
     };
   };
   // The best version that passed every code check but not the fact-check or the editorial review: held for the editor
-  // if no attempt passes. One the review passed beats one it did not; then the one with fewer issues.
+  // if no attempt passes. Chosen by factual objections first, then the reader's comprehension, coherence and
+  // originality (drafting/repairs.mjs revisionRank).
   let held = null;
-  const rank = ({ facts, editorial }) => [
-    editorial.pass ? 0 : 1,
-    facts.blockers.length + (editorial.pass ? 0 : Math.max(1, editorial.issues.length)),
-  ];
-  const better = (a, b) => {
-    const [x, y] = [rank(a), rank(b)];
-    return x[0] < y[0] || (x[0] === y[0] && x[1] < y[1]);
-  };
 
   for (let attempt = 1; attempt <= DRAFT_ATTEMPTS; attempt++) {
     started = Date.now();
@@ -321,11 +351,12 @@ export async function produceDraft(
         schema: draftSchema,
         maxOutput: 12000,
         effort: 'medium',
-        instructions: readerFirst(brief) ? WRITER + READER_FIRST : WRITER,
+        instructions: WRITER,
         data: {
           // What the sources cannot support comes first, so the writer reads it before the brief.
           gaps: brief.composition?.gaps ?? [],
-          brief: { ...brief, dossier: undefined, paperFigures: undefined },
+          brief: { ...brief, dossier: undefined, paperFigures: undefined, outline: undefined },
+          outline: brief.outline ?? spec?.structure ?? null,
           template: spec && { name: template, structure: spec.structure, proseWords: words },
           ...(!spec && { proseWords: words }),
           header,
@@ -372,6 +403,8 @@ export async function produceDraft(
         rewrite = true;
         break;
       }
+      if (fix.deferred?.length)
+        onRepair?.({ stage: 'deferred', attempt, round, deferred: fix.deferred.map(({ issue }) => issue) });
       let changed = [];
       if (fix.prose.length) {
         const parts = factIssues(fix.prose);
@@ -397,10 +430,11 @@ export async function produceDraft(
         rewrite = true;
         break;
       }
-      // A patch can break a fact that passed, so the fact-check always rechecks; the review only if it failed.
+      // A patch can break a fact that passed, so the fact-check always rechecks; the review rechecks when it failed or
+      // the prose changed, since a fix can break the article's coherence.
       [facts, editorial] = await Promise.all([
         verifyFactually(run, factDraft(), brief, { allowedInternal, previous: { blockers: facts.blockers, changed } }),
-        editorial.pass
+        editorial.pass && !changed.length
           ? editorial
           : reviewEditorial(run, editorialInput(), { previous: { issues: editorial.issues, changed } }),
       ]);
@@ -409,7 +443,7 @@ export async function produceDraft(
       // Every code check passed on this version: keep it in case no attempt does better.
       // (A failed patch or redesign leaves the checked version in place; a failed article check clears `built`.)
       const candidate = { prose, visuals, built, facts, editorial, attempt };
-      if (visuals && built && (!held || better(candidate, held))) held = candidate;
+      if (visuals && built && (!held || betterRevision(candidate, held))) held = candidate;
       if (rewrite || visuals) {
         const issues = editorial.pass
           ? []

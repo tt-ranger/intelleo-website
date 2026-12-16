@@ -4,6 +4,14 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SITE_URL } from '../../shared/site.mjs';
 import { parseArticleText } from '../lib/articles.mjs';
+import { classifyIssue } from '../publishing/drafting/repairs.mjs';
+
+/**
+ * A draft's open objections, classified (`{ text, class, severity }`): the classes recorded with the verdict, or, for
+ * drafts stored before issues carried a class, classified from their text.
+ */
+export const draftIssues = (facts) =>
+  facts && !facts.pass ? (facts.issues?.length ? facts.issues : facts.blockers).map(classifyIssue) : [];
 
 export function summary(run, home) {
   const article = run.draft?.markdown ? parseArticleText(run.draft.markdown, `${run.slug}.md`) : null;
@@ -22,6 +30,7 @@ export function summary(run, home) {
     kicker: article?.data.kicker,
     template: article?.data.template ?? article?.data.shape,
     blockers: run.draft?.facts && !run.draft.facts.pass ? run.draft.facts.blockers : [],
+    issues: draftIssues(run.draft?.facts),
     override: run.draft?.override ?? null,
     reviewedBy: article?.data.reviewedBy ?? null,
     hasPreview: existsSync(join(home, 'pending', String(run.id), 'site', 'index.html')),
@@ -112,8 +121,23 @@ const iso = (value) => (value ? new Date(value).toISOString() : null);
  * closed drafts, newest first. A change waiting to merge is attached to its article.
  */
 /** An article's recorded issues as one list: the objections it went live with, then the composer's open gaps. */
+/** A published article's recorded issues and open gaps, classified, most severe first. */
+export const issueRecords = (record) =>
+  record
+    ? [...record.issues, ...record.open.map((gap) => `Open gap: ${gap}`)]
+        .map(classifyIssue)
+        .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+    : [];
+const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 };
+
+/** The same, as text (issues are recorded as text, or with their class since issues were classified). */
 export const issueList = (record) =>
-  record ? [...record.issues, ...record.open.map((gap) => `Open gap: ${gap}`)] : [];
+  record
+    ? [
+        ...record.issues.map((issue) => (typeof issue === 'string' ? issue : issue.text)),
+        ...record.open.map((gap) => `Open gap: ${gap}`),
+      ]
+    : [];
 
 export function deskRows({ store, catalog, home }) {
   const changes = new Map();
@@ -147,6 +171,7 @@ export function deskRows({ store, catalog, home }) {
     url: `${SITE_URL}/blog/${slug}`,
     change: lastChange(slug),
     blockers: issueList(issues.get(slug)),
+    issues: issueRecords(issues.get(slug)),
   }));
   const onMain = new Set(articles.map(({ slug }) => slug));
   const closed = store

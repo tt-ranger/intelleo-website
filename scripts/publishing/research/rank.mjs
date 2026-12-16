@@ -4,14 +4,16 @@ import { storyCoverage } from '../stories.mjs';
 import { DAY } from './common.mjs';
 
 /**
- * How the hero criteria add up. Tune here; every pick logs each criterion. Salience (does it advance a live debate)
- * sits beside interest (does it change a practice), so a field-defining result is not outscored by a narrow one.
+ * How the hero criteria add up. Tune here; every pick logs each criterion. Interest is explanatory potential for a
+ * general reader (a surprising finding, a relatable example) and salience is significance (does it change what is
+ * known, or advance a live debate); together they outweigh recency, so a field-defining result is not outscored by a
+ * fresher but narrower one, and immediate engineering applicability counts for little on its own.
  */
 export const HERO_WEIGHTS = Object.freeze({
   interest: 0.2,
-  salience: 0.15,
+  salience: 0.2,
   novelty: 0.15,
-  recency: 0.2,
+  recency: 0.15,
   popularity: 0.15,
   quality: 0.1,
   balance: 0.05,

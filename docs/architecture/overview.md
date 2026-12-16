@@ -64,13 +64,16 @@ so importers did not change when the folders were introduced.
 
 - `research.mjs` over `research/`: ranking candidate heroes, selecting and supporting sources, gap repair, the
   composing editor.
-- `article.mjs` over `drafting/`: planning the brief, evidence, prose, patches, the fact-check, visuals and
+- `article.mjs` over `drafting/`: planning the brief and its narrative outline, evidence, prose, patches, the
+  fact-check, repair routing (`repairs.mjs`: defects, issue classes, severity, revision ranking), visuals and
   serialising the article. Each model prompt and its output schema sit with their stage.
+- `style-guide.mjs`: the one editorial direction every prompt quotes (reader, the five questions, number rules).
 - `scripts/daily-publish.mjs` over `delivery/`: the publish slot, the checkout and lock, snapshots and change files,
   PRs, and waiting for the deploy. Its methods are attached to `DailyPublisher` from those modules.
 - `local-store.mjs` over `store/`: the SQLite schema, migrations (idempotent, in a fixed order) and row helpers.
 - Smaller modules: sources and feeds, stories, models (Anthropic and LiteLLM clients with the budget), review,
-  figures, illustration and mascot, replay, seed.
+  figures, illustration and mascot, replay, evaluation (the evaluation set, blind comparisons, rollout monitoring),
+  seed.
 
 `scripts/__tests__/publishing-modules.test.mjs` pins the entry modules' export surfaces and the wiring above. The
 replay test (`replay.test.mjs` with `fixtures/molmoweb-2-draft.json`) re-checks a stored draft without model calls.

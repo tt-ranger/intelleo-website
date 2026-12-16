@@ -91,7 +91,9 @@ function notes(r) {
   if (r.reviewedBy) out.push('<div class="sub">edited by ' + esc(r.reviewedBy) + '</div>');
   if (r.type === 'draft' && r.reason) out.push('<div class="sub ' + (['nixed', 'failed'].includes(r.status) ? '' : 'info') + '">' + esc(r.reason) + '</div>');
   const n = r.blockers ? r.blockers.length : 0, issues = n + ' issue' + (n === 1 ? '' : 's');
-  if (n) out.push('<div class="sub warn" title="' + esc(r.blockers.join('\\n')) + '">' + (r.type === 'article'
+  const listed = r.issues && r.issues.length ? r.issues.map(function (i) { return '[' + i.severity + ' · ' + i.class + '] ' + i.text; }) : r.blockers;
+  const high = r.issues ? r.issues.filter(function (i) { return i.severity === 'high'; }).length : 0;
+  if (n) out.push('<div class="sub warn" title="' + esc(listed.join('\\n')) + '">' + (high ? high + ' factual · ' : '') + (r.type === 'article'
     ? 'Published with ' + issues + ' open: Fix to correct them and republish'
     : r.override ? 'Fact-check objections: ' + n + ' (overridden by ' + esc(r.override.by) + ')'
     : issues + ' open: publishes with errors at its slot unless fixed') + '</div>');

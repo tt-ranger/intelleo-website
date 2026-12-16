@@ -260,6 +260,7 @@ async function save(override = null) {
       await load();
     } else if (r.issues && r.issues.length) {
       state.blockers = r.issues;
+      state.issues = [];
       renderRail();
       toast(
         `Published with errors: ${r.issues.length} issue${r.issues.length === 1 ? '' : 's'} still open (listed on the right). The edit is on its way; fix them and save again.`,
@@ -274,6 +275,7 @@ async function save(override = null) {
   } catch (error) {
     if (error.data?.blockers) {
       state.blockers = error.data.blockers;
+      state.issues = [];
       renderRail();
       const reason = prompt(
         `The fact-check objects:\n\n- ${error.data.blockers.join('\n- ')}\n\nCancel to keep editing, or say why they do not apply to publish anyway:`,
@@ -341,6 +343,7 @@ async function load() {
   state.D = data.doc;
   state.IMAGES = data.images;
   state.blockers = data.blockers ?? [];
+  state.issues = data.issues ?? [];
   SVG.clear();
   state.removed = [];
   state.chosen = null;

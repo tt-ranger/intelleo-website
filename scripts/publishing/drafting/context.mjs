@@ -1,7 +1,7 @@
 /** The corpus, balance and timing context a draft is planned, written and checked against. */
 import { articlesInWindow, clusterCounts, subjectCounts } from '../../lib/articles.mjs';
 import { KICKER_STYLES, TITLE_STYLES } from '../headers.mjs';
-import { TEMPLATES } from '../templates.mjs';
+import { TEMPLATES, templateWords } from '../templates.mjs';
 
 export function articleContext(corpus, registry, asOf = Date.now()) {
   const rolling = articlesInWindow(corpus, registry.balance.subjectWindowDays, asOf);
@@ -39,7 +39,7 @@ export function draftContext(brief, { corpus, registry, now = Date.now(), existi
     allowedInternal: [`/topics/${brief.cluster}`, ...nearby.map(({ slug }) => `/blog/${slug}`)],
     template,
     spec,
-    words: spec?.words ?? (brief.format === 'news' ? [550, 900] : [1250, 1550]),
+    words: templateWords(template, brief.format) ?? (brief.format === 'news' ? [550, 900] : [1250, 1550]),
     header: {
       titleStyle: brief.titleStyle && { name: brief.titleStyle, guide: TITLE_STYLES[brief.titleStyle] },
       kickerStyle: brief.kickerStyle && { name: brief.kickerStyle, guide: KICKER_STYLES[brief.kickerStyle] },

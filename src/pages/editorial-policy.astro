@@ -46,7 +46,10 @@ const schema = [{
       <ul>
         <li>Every material claim is tied to a dated source that is listed at the end of the article and linked inline.</li>
         <li>News rests on a primary source: the organisation that made the announcement or published the work.</li>
-        <li>Disputed or consequential claims need corroboration from an independent organisation.</li>
+        <li>Disputed or consequential claims need corroboration from an independent organisation, or are attributed to
+          the organisation that makes them.</li>
+        <li>Numbers keep what gives them meaning: their unit, what they are out of, what they are compared with, the
+          scope of the work they come from, and who reports them.</li>
         <li>Vendor claims and preprints are attributed as such, not presented as established fact.</li>
         <li>We comment on research papers in our own words and quote them only briefly, in quotation marks. We cite each
           paper's arXiv ID and version and link to arXiv; we never host papers or text extracted from them.</li>
@@ -69,7 +72,9 @@ const schema = [{
 
       <h2 id="volume">How often do we publish?</h2>
       <p>
-        At most one article a day, and only when a draft passes every check. Each subject is capped over a rolling
+        At most one article a day, and only when a draft passes every structural check. A draft on which the automated
+        fact-check or editorial review still objects is published at its scheduled time with those objections recorded
+        for correction; see <a href={POLICY.editorial}>how the workflow works</a>. Each subject is capped over a rolling
         90 days so the site covers its areas in depth rather than repeating itself.
       </p>
     </div>

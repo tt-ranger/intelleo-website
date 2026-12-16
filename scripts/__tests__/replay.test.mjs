@@ -103,9 +103,15 @@ test('a figure that fails its checks is dropped when another figure passes, and 
     figures: [...structuredClone(golden.visuals.figures), broken],
   };
   const visuals = checkVisuals(proposal, structuredClone(golden.draft), golden.brief, golden.brief.template);
+  // The stored draft's own comparison table shows Ai2's percentages without quoting them: comparison rows that state
+  // numbers now need a source quote, so it is dropped with the broken one, and the stat figure stays.
   assert.deepEqual(
     visuals.figures.map(({ kind }) => kind),
-    golden.visuals.figures.map(({ kind }) => kind),
+    golden.visuals.figures.map(({ kind }) => kind).filter((kind) => kind !== 'comparison'),
+  );
+  assert.ok(
+    visuals.repairs.some((repair) => /\(comparison\): .*states numbers/.test(repair)),
+    visuals.repairs.join('\n'),
   );
   assert.ok(
     visuals.repairs.some((repair) => /^Dropped figure \d \(comparison\): .*column headings/.test(repair)),

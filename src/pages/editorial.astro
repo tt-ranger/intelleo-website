@@ -37,10 +37,12 @@ const schema = [{
 
       <h2>Where does the material come from?</h2>
       <p>
-        The workflow collects publisher feeds, release notes from open-source projects, and web search results
-        once a day. Each source is scored for relevance, evidence, authority and freshness before it
-        can lead a story. News must rest on a primary source, and every article draws on at least three sources
-        from at least two independent organisations.
+        The workflow collects publisher feeds, research papers, release notes from open-source projects and
+        technology news once a day. Each source is scored for relevance, evidence, authority and freshness before it
+        can lead a story, and news must rest on a primary source. An article explaining one piece of work, such as a
+        research paper, may rest on that work alone, or on it and the material found to fill what it lacks (a plain
+        definition, independent corroboration, the original behind a report); the article says which, and anything
+        else draws on at least three sources.
       </p>
       <p>
         When an article describes Intelleo's own experience, that claim must come from a case study or field note
@@ -50,22 +52,32 @@ const schema = [{
 
       <h2>How is an article written and checked?</h2>
       <ol>
-        <li>Each article starts from one item our own feeds collected, chosen for how recent, popular, substantive, new
-          and useful to practitioners it is, and from the single question it answers. Related material is then found in
+        <li>Each article starts from one item our own feeds collected, chosen for how new and surprising its finding is,
+          how well it can be explained to a curious reader without specialist background, how significant it is, and
+          how recent, popular and substantive. The item then gets the question a reader would ask about it. Related material is then found in
           our archive and by web search; a separate model checks that every source addresses the question, and an
           editing model decides how they fit together: older material is used only as dated background, and anything
           superseded by newer reporting is left out. An article without enough is not written.</li>
-        <li>A writing model drafts the article to a template suited to the material (a news dispatch, a teardown of how
-          something works, a scorecard comparing options, a mythbuster, or a step-by-step playbook), along with a ledger
-          tying each material claim to an exact quoted passage.</li>
-        <li>A second model adds the summary boxes and figures. Figures are drawn by software, and any number, date or
-          belief-versus-evidence item in a box or figure must be quoted from a source.</li>
+        <li>A research step decides what a reader needs from the work: the example to open with, the concept to explain,
+          the findings and method details that must survive simplification (with the units, baselines and scope that
+          give their numbers meaning), and the limits of the conclusions. Each item is checked against an exact passage
+          of the source that supports it. A planning step then outlines the article, usually from a concrete example to
+          the question it raises, the idea, what was done, what was found, and what remains uncertain.</li>
+        <li>A writing model drafts the article from that outline, along with a ledger tying each material claim to an
+          exact quoted passage. The headline is written last, from the finding the article best supports.</li>
+        <li>A second model may add up to two information boxes and up to two figures, only where they teach something the
+          text does not. Figures are drawn by software, and any number or date in a box or figure must be quoted from a
+          source.</li>
         <li>Software checks that every quoted passage really appears in its source, that consequential claims are
           independently corroborated, and that every link points to a listed source.</li>
         <li>A different model from the writer fact-checks the full article, boxes and figures against the source passages
           and blocks anything unsupported, including paragraphs of general advice or invented scenarios the sources do
           not contain. Every section must cite a source.</li>
-        <li>An editorial review rejects drafts that are generic, repetitive or do not answer their own headline.</li>
+        <li>An editorial review, by a different model from the writer, reads the assembled article as a reader would and
+          scores its opening, accessibility, depth, structure, precision with evidence, insight and concision. Its
+          objections are repaired: a missing piece of evidence is restored, an unexplained term explained, a weak
+          opening rewritten, a structure that does not hold together rebuilt. After each repair the article is
+          fact-checked and reviewed again.</li>
         <li>A quality gate re-fetches every cited source, rejects near-duplicates of earlier articles, and caps
           output at one article a day.</li>
         <li>Each draft waits a few hours before publishing, during which Intelleo's editor may review it: drop it, hold
@@ -73,7 +85,14 @@ const schema = [{
         <li>The workflow runs once a day on Intelleo's own workstation. The article then goes to the site's public
           repository as a pull request, where the same quality gate runs again independently before it can be published.</li>
       </ol>
-      <p>A draft that fails any step is revised or discarded. On some days nothing is published.</p>
+      <p>
+        A draft that fails a structural check (sources, links, length, duplication, the daily limit) is revised or
+        discarded, and on some days nothing is published. A draft that passes those checks but on which the fact-check
+        or the editorial review still objects after its repairs is not discarded: it publishes at its scheduled time
+        unless the editor fixes, holds or drops it first, and its open objections are recorded, each marked as a
+        factual, interpretive, clarity or presentation problem, so they can be fixed and the article republished. The
+        editor may also publish over an objection, giving the reason, which is recorded.
+      </p>
       <p>
         Only a draft that has passed every check gets a header image, generated with AI and inspected by a separate model
         for stray text and logos. About every other one shows Intelleo, our lion mascot, a fictional character drawn

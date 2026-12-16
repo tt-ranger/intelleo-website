@@ -42,7 +42,20 @@ test('pipeline modules re-export the shared definitions rather than copies', () 
 });
 
 test('the taxonomy is internally consistent', () => {
-  assert.deepEqual(TEMPLATE_NAMES, ['dispatch', 'teardown', 'scorecard', 'mythbuster', 'explained', 'playbook']);
+  assert.deepEqual(TEMPLATE_NAMES, [
+    'story',
+    'dispatch',
+    'teardown',
+    'scorecard',
+    'mythbuster',
+    'explained',
+    'playbook',
+  ]);
+  // New briefs are all written to the current template; the rest stay valid for published articles and stored drafts.
+  assert.deepEqual(
+    TEMPLATE_NAMES.filter((name) => TEMPLATES[name].current),
+    ['story'],
+  );
   for (const template of Object.values(LEGACY_SHAPES)) assert.ok(TEMPLATE_NAMES.includes(template), template);
   for (const [name, t] of Object.entries(TEMPLATES)) {
     for (const style of t.titleStyles) assert.ok(TITLE_STYLE_NAMES.includes(style), `${name}: ${style}`);

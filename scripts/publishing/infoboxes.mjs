@@ -73,11 +73,17 @@ function itemCheck(box, item, sources) {
  */
 export function repairInfoboxes(boxes, { template, sources, sections }) {
   if (!Array.isArray(boxes)) return { boxes, repairs: [] };
-  const required = new Set(TEMPLATES[template]?.boxes.required ?? []);
+  const spec = TEMPLATES[template]?.boxes;
+  const required = new Set(spec?.required ?? []);
   const repairs = [];
   const kept = [];
   boxes.forEach((box, index) => {
     const essential = required.has(box.type) || clean(box.title) === EXPERIENCE_TITLE;
+    // A type the template leaves out (a story's tldr repeats its opening answer) is dropped, not sent back.
+    if (spec?.excluded?.includes(box.type) && !essential) {
+      repairs.push(`Dropped the ${box.type} box: the ${template} template does not use it.`);
+      return;
+    }
     const ownProblems = boxProblems(box, sections);
     const checked = INFOBOX_TYPES.includes(box.type) ? box.items.map((item) => itemCheck(box, item, sources)) : [];
     const [min, max] = ITEMS[box.type] ?? [1, 0];
@@ -98,6 +104,14 @@ export function repairInfoboxes(boxes, { template, sources, sections }) {
       );
     }
   });
+  // Beyond the template's maximum, optional boxes are dropped from the end; required ones stay.
+  const max = spec?.max ?? Infinity;
+  while (kept.length > max) {
+    const at = kept.findLastIndex((box) => !required.has(box.type) && clean(box.title) !== EXPERIENCE_TITLE);
+    if (at < 0) break;
+    repairs.push(`Dropped the ${kept[at].type} box: the ${template} template allows at most ${max}.`);
+    kept.splice(at, 1);
+  }
   return { boxes: kept, repairs };
 }
 
@@ -108,14 +122,18 @@ export function repairInfoboxes(boxes, { template, sources, sections }) {
  * Every problem is reported at once, so one revision can fix them all.
  */
 export function validateInfoboxes(boxes, { template, sources, sections }) {
-  if (!Array.isArray(boxes)) throw new Error('Supply at most four info boxes.');
+  const spec = TEMPLATES[template];
+  const max = spec?.boxes.max ?? 4;
+  if (!Array.isArray(boxes)) throw new Error(`Supply at most ${max} info boxes.`);
   const problems = [];
   const fail = (index, message) => problems.push(`Info box ${index + 1}: ${message}`);
-  const spec = TEMPLATES[template];
-  if (boxes.length > 4) problems.push('Supply at most four info boxes.');
+  if (boxes.length > max) problems.push(`Supply at most ${max} info boxes.`);
   if (spec) {
     const missing = spec.boxes.required.filter((type) => !boxes.some((box) => box.type === type));
     if (missing.length) problems.push(`The ${template} template requires these info boxes: ${missing.join(', ')}.`);
+    const excluded = boxes.filter(({ type }) => spec.boxes.excluded?.includes(type)).map(({ type }) => type);
+    if (excluded.length)
+      problems.push(`The ${template} template does not use these info boxes: ${excluded.join(', ')}.`);
   }
   const experience = sources.filter(({ kind }) => kind === EXPERIENCE_KIND);
   if (

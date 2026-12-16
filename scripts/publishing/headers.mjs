@@ -1,7 +1,8 @@
 /**
- * Headline styles. The title style rotates so consecutive headlines do not
- * read alike; the playful styles are confined to the kicker (the short line
- * above the title), so titles stay plain enough to rank and be cited.
+ * Headline styles, for legacy templates. New articles (the "story" template) have no title-style rotation: the
+ * headline is written from the finished article's strongest supported finding, and the kicker is optional.
+ * Legacy rotation: the title style rotates so consecutive headlines do not read alike; the playful styles are
+ * confined to the kicker (the short line above the title), so titles stay plain enough to rank and be cited.
  */
 import { TITLE_STYLE_NAMES, TITLE_STYLES } from '../../shared/content-types.mjs';
 import { TEMPLATES } from './templates.mjs';
@@ -41,11 +42,15 @@ export function chooseTitleStyle(template, corpus, now = Date.now()) {
 /** Kickers rotate by day, so each style appears every third article. */
 export const chooseKickerStyle = (now = Date.now()) => KICKER_ROTATION[Math.floor(now / DAY) % KICKER_ROTATION.length];
 
-/** Returns problems with a title and kicker, or an empty list. */
-export function headerProblems(title, kicker) {
+/**
+ * Returns problems with a title and kicker, or an empty list. The kicker is optional (`required` for legacy templates
+ * that rotate kicker styles): an empty one is fine, but one that is given must fit and must not repeat the title.
+ */
+export function headerProblems(title, kicker, { required = false } = {}) {
   const problems = [];
   if (title.length < 10 || title.length > 60) problems.push('The title must be 10–60 characters.');
-  if (kicker.length < 8 || kicker.length > 60) problems.push('The kicker must be 8–60 characters.');
+  if (!kicker.trim() && !required) return problems;
+  if (kicker.length < 8 || kicker.length > 60) problems.push('The kicker must be 8–60 characters, or left empty.');
   if (kicker.trim().toLowerCase() === title.trim().toLowerCase())
     problems.push('The kicker must not repeat the title.');
   return problems;

@@ -1,7 +1,15 @@
-import { LEGACY_SHAPE_NAMES, LEGACY_SHAPES, TEMPLATE_NAMES, TEMPLATES } from '../../shared/content-types.mjs';
+import {
+  CURRENT_TEMPLATE,
+  LEGACY_SHAPE_NAMES,
+  LEGACY_SHAPES,
+  TEMPLATE_NAMES,
+  TEMPLATES,
+  templateWords,
+} from '../../shared/content-types.mjs';
 
 // Template and shape definitions live in shared/content-types.mjs, so the site's schema and CMS use the same lists.
-export { LEGACY_SHAPE_NAMES, LEGACY_SHAPES, TEMPLATE_NAMES, TEMPLATES };
+// New briefs are all CURRENT_TEMPLATE ("story"); the rotation helpers below serve legacy articles and stored drafts.
+export { CURRENT_TEMPLATE, LEGACY_SHAPE_NAMES, LEGACY_SHAPES, TEMPLATE_NAMES, TEMPLATES, templateWords };
 /** Templates a paper-led brief may use: the reader-first explainer, whatever the rotation. */
 export const PAPER_TEMPLATES = TEMPLATE_NAMES.filter((name) => TEMPLATES[name].forPapers);
 
@@ -26,7 +34,7 @@ export function recentTemplates(corpus, count = RECENT) {
 export function availableTemplates(formats, recent = [], { paper = false } = {}) {
   const fits = (name) => TEMPLATES[name].formats.some((format) => formats.includes(format));
   if (paper) return PAPER_TEMPLATES.filter(fits);
-  const allowed = TEMPLATE_NAMES.filter((name) => !TEMPLATES[name].forPapers && fits(name));
+  const allowed = TEMPLATE_NAMES.filter((name) => !TEMPLATES[name].forPapers && !TEMPLATES[name].current && fits(name));
   const fresh = allowed.filter((name) => !recent.includes(name));
   const covers = formats.every((format) => fresh.some((name) => TEMPLATES[name].formats.includes(format)));
   return covers ? fresh : allowed;

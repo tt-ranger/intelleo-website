@@ -21,7 +21,7 @@
  * This module runs the day's flows (draft, publish, preview, apply). Scheduling, checkout management, artifacts,
  * pull-request delivery and deployment verification live in scripts/publishing/delivery/.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { editorialDay, listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
@@ -38,6 +38,7 @@ import { mascotClient } from './publishing/mascot.mjs';
 import { BudgetExhausted, modelClient } from './publishing/models.mjs';
 import { draftArticle, refreshSources } from './publishing/pipeline.mjs';
 import { replayRun } from './publishing/replay.mjs';
+import { compareRun, evaluationSet, monitorReport, reviewSheet } from './publishing/evaluation.mjs';
 import { publishWithErrors } from './publishing/review.mjs';
 import { seedHistory } from './publishing/seed.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
@@ -235,7 +236,12 @@ export class DailyPublisher {
    * open gaps. They clear when a later edit checks clean.
    */
   recordIssues(runId, artifact) {
-    const issues = artifact.facts?.pass ? [] : (artifact.facts?.blockers ?? []);
+    // Recorded with their class and severity when the verdict carries them, so the desk can show how serious each is.
+    const issues = artifact.facts?.pass
+      ? []
+      : artifact.facts?.issues?.length
+        ? artifact.facts.issues
+        : (artifact.facts?.blockers ?? []);
     const open = artifact.evidence?.brief?.composition?.open ?? [];
     this.store.recordIssues(artifact.slug, { runId, issues, open }, this.now);
     if (issues.length || open.length)
@@ -466,9 +472,67 @@ async function replay(args) {
   }
 }
 
+/**
+ * Evaluation (scripts/publishing/evaluation.mjs), written under .editorial/eval/:
+ * `evalset`: every automated article with its stored run, brief and verdicts (free);
+ * `compare <run-id> [--reassess]`: redraft that run's brief with today's pipeline, never publishing, as a blind pair
+ * for a human reviewer (paid, within the daily budget);
+ * `monitor [--since=YYYY-MM-DD] [--limit=N]`: how the first articles of the general-reader pipeline fared (free).
+ */
+async function evaluate(command, args) {
+  const out = join(editorialHome(), 'eval');
+  mkdirSync(out, { recursive: true });
+  const value = (name) => args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null;
+  const store = openStore();
+  let release = () => {};
+  try {
+    if (command === 'evalset') {
+      const set = evaluationSet(store, listPublished());
+      writeFileSync(join(out, 'evalset.json'), `${JSON.stringify(set, null, 2)}\n`);
+      for (const entry of set)
+        console.log(
+          `${entry.slug}  run ${entry.runId ?? '-'}  ${entry.attempts} attempt(s)${entry.case ? `  [case: ${entry.case.name}]` : ''}`,
+        );
+      console.log(`${set.length} articles -> ${join(out, 'evalset.json')}`);
+    } else if (command === 'compare') {
+      const runId = Number(args[0]);
+      if (!Number.isInteger(runId) || args.slice(1).some((arg) => arg !== '--reassess'))
+        throw new Error('Usage: publish:daily compare <run-id> [--reassess]');
+      // Drafting spends the budget, so it takes the run lock like any other paid work.
+      release = acquireLock(join(editorialHome(), 'run.lock'));
+      const result = await compareRun(store, runId, {
+        run: modelClient(store),
+        corpus: listPublished(),
+        registry: loadRegistry(),
+        reassess: args.includes('--reassess'),
+      });
+      const dir = join(out, String(runId));
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'A.md'), result.pair.A);
+      writeFileSync(join(dir, 'B.md'), result.pair.B);
+      writeFileSync(join(dir, 'key.json'), `${JSON.stringify(result.pair.key)}\n`);
+      writeFileSync(join(dir, 'review.md'), reviewSheet(result));
+      writeFileSync(join(dir, 'verdicts.json'), `${JSON.stringify(result.verdicts, null, 2)}\n`);
+      console.log(`Blind pair for ${result.slug} -> ${dir} (A.md, B.md, review.md; key.json holds which is which)`);
+    } else {
+      const since = value('since');
+      const limit = Number(value('limit') ?? 14);
+      if ((since && !/^\d{4}-\d{2}-\d{2}$/.test(since)) || !Number.isInteger(limit) || limit < 1)
+        throw new Error('Usage: publish:daily monitor [--since=YYYY-MM-DD] [--limit=N]');
+      const report = monitorReport(store, { since, limit });
+      writeFileSync(join(out, 'monitor.json'), `${JSON.stringify(report, null, 2)}\n`);
+      console.log(JSON.stringify(report.totals, null, 2));
+    }
+  } finally {
+    store.close();
+    release();
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === 'replay') return replay(args.slice(1));
+  if (['evalset', 'compare', 'monitor'].includes(args[0])) return evaluate(args[0], args.slice(1));
   const command = ['draft', 'publish', 'preview', 'apply', 'seed'].includes(args[0]) ? args.shift() : 'once';
   const daysAt = args.findIndex((arg) => arg.startsWith('--days='));
   const days = daysAt >= 0 ? Number(args.splice(daysAt, 1)[0].slice('--days='.length)) : 90;

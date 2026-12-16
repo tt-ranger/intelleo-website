@@ -27,14 +27,35 @@ export const labelFromId = (id) => id.replace(/-/g, ' ').replace(/\b\w/g, (c) =>
 /**
  * Article templates: the structure an article follows, the info boxes it must
  * carry (`required`; `optional` lists the ones that suit it, but any type may be
- * added) and the figures that suit it. The planner picks one per brief,
- * avoiding templates used in the most recent articles, so consecutive
- * articles read and look different.
+ * added) and the figures that suit it.
+ *
+ * New articles are all `story`: an example-led explanation for a curious general reader whose structure comes from
+ * the brief's narrative outline, not from a fixed template. The other templates are legacy: published articles and
+ * stored drafts still carry them, so they stay valid and keep their checks, but the planner no longer assigns them.
+ * A template may limit its boxes (`boxes.max`, `boxes.excluded`), its figures (`figureRange`) and its word range by
+ * format (`wordsByFormat`, over `words`).
  *
  * Supersedes the older `shape` field; published articles that only have a
- * shape are mapped to the template it became, for rotation.
+ * shape are mapped to the template it became.
  */
 export const TEMPLATES = Object.freeze({
+  story: {
+    label: 'Story',
+    formats: ['news', 'analysis', 'explainer'],
+    words: [700, 1000],
+    // A news report is shorter; an explainer may run longer when the material needs it.
+    wordsByFormat: { news: [450, 750], analysis: [700, 1000], explainer: [700, 1200] },
+    // The opening answer ("In short") is the summary, so no tldr box repeats it; boxes are supplementary.
+    boxes: { required: [], optional: ['metrics', 'callout', 'steps'], max: 2, excluded: ['tldr'] },
+    figures: ['flow', 'paired', 'chart', 'comparison', 'paper', 'stat', 'timeline'],
+    figureRange: [0, 2],
+    titleStyles: [],
+    current: true,
+    structure: `An example-led explanation for a curious reader with no specialist background, following the brief's
+narrative outline. By default: a concrete example or surprising observation; the question it naturally raises; the
+concept in plain language; what the researchers or builders actually did; what they found and why it matters; the
+limitations and a closing insight. Sections may merge, disappear or change order when the material calls for it.`,
+  },
   dispatch: {
     label: 'Dispatch',
     formats: ['news'],
@@ -107,6 +128,21 @@ to do, how to tell it worked, and a common mistake. Close with what to do when i
 
 /** @typedef {keyof typeof TEMPLATES} TemplateName */
 export const TEMPLATE_NAMES = /** @type {[TemplateName, ...TemplateName[]]} */ (Object.keys(TEMPLATES));
+
+/** The template every new brief is written to. */
+export const CURRENT_TEMPLATE = 'story';
+
+/**
+ * The prose word range of a template for a format: its `wordsByFormat` entry, else its `words`; null for no template.
+ * @param {string | undefined} name
+ * @param {string | undefined} format
+ * @returns {[number, number] | null}
+ */
+export function templateWords(name, format) {
+  const template = name ? /** @type {Record<string, any>} */ (TEMPLATES)[name] : null;
+  if (!template) return null;
+  return (format && template.wordsByFormat?.[format]) ?? template.words;
+}
 
 /** The template each older `shape` became. */
 export const LEGACY_SHAPES = Object.freeze({

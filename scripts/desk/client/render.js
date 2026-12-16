@@ -173,6 +173,18 @@ function heroHtml() {
       <div id="ed-cand"></div></div>`;
 }
 
+// Severity first, then class: "high · factual". Issues stored before they were classified show as plain text.
+const SEVERITY_COLOUR = { high: '#E2725B', medium: '#E0B04A', low: '#8FA3BF' };
+function issueItems() {
+  if (!state.issues.length) return state.blockers.map((b) => `<li>${esc(b)}</li>`).join('');
+  return state.issues
+    .map(
+      (issue) =>
+        `<li><span style="font:600 11px var(--mono);color:${SEVERITY_COLOUR[issue.severity] ?? 'inherit'};text-transform:uppercase">${esc(issue.severity)} · ${esc(issue.class)}</span> ${esc(issue.text)}</li>`,
+    )
+    .join('');
+}
+
 export function renderArticle() {
   const f = flags();
   $('#ed-article').innerHTML = `
@@ -265,7 +277,7 @@ export function renderRail() {
       .join('')}</ul></div>
     ${
       state.blockers.length
-        ? `<div class="ed-card"><h3>${KIND === 'draft' ? 'Fact-check objections' : 'Open issues (published with errors)'}</h3><div class="ed-warn" style="margin:0"><ul>${state.blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>
+        ? `<div class="ed-card"><h3>${KIND === 'draft' ? 'Fact-check objections' : 'Open issues (published with errors)'}</h3><div class="ed-warn" style="margin:0"><ul>${issueItems()}</ul></div>
       ${KIND === 'draft' ? '<p style="margin-top:10px"><button class="ed-btn" id="ed-override">Publish anyway…</button></p>' : ''}</div>`
         : ''
     }
