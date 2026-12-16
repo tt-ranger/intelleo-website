@@ -31,10 +31,12 @@ const PER_HOST = 2;
 const FEED_ACCEPT = 'application/xml,text/xml,application/atom+xml,application/rss+xml';
 
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
-const within = (since, now) => ({ date }) => {
-  const time = Date.parse(date);
-  return Number.isFinite(time) && time >= since && time <= now;
-};
+const within =
+  (since, now) =>
+  ({ date }) => {
+    const time = Date.parse(date);
+    return Number.isFinite(time) && time >= since && time <= now;
+  };
 async function text(get, url, accept) {
   const response = await get(url, { accept, limit: 5_000_000 });
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
@@ -60,18 +62,26 @@ export async function feedHistory(source, { since, now, get = fetchPublic, maxPa
     try {
       for (let page = 0; page < maxPages && short(); page++) {
         const after = cursor ? `&cursor=${encodeURIComponent(cursor)}` : offset ? `&offset=${offset}` : '';
-        const body = JSON.parse(await text(get, `${origin}/api/v1/archive?sort=new&limit=12${after}`, 'application/json'));
+        const body = JSON.parse(
+          await text(get, `${origin}/api/v1/archive?sort=new&limit=12${after}`, 'application/json'),
+        );
         const posts = Array.isArray(body) ? body : body?.posts;
         if (!Array.isArray(posts) || !posts.length) break;
         for (const post of posts) {
           if (post?.canonical_url && post.post_date && post.audience !== 'only_paid' && !seen.has(post.canonical_url)) {
-            seen.set(post.canonical_url, { url: post.canonical_url, date: post.post_date, primary: source.primary ?? true });
+            seen.set(post.canonical_url, {
+              url: post.canonical_url,
+              date: post.post_date,
+              primary: source.primary ?? true,
+            });
           }
         }
         offset += posts.length;
         if (!Array.isArray(body) && !(cursor = body.nextCursor)) break;
       }
-    } catch { /* Not a Substack archive after all: page the feed instead. */ }
+    } catch {
+      /* Not a Substack archive after all: page the feed instead. */
+    }
   }
   // WordPress feeds page with ?paged=N; other servers ignore it and repeat the feed, which adds nothing and stops.
   for (let page = 2; page <= maxPages && short(); page++) {
@@ -98,7 +108,13 @@ export async function hackerNewsHistory({ since, now, get = fetchPublic, perDay 
     const from = Math.floor(start / 1000);
     const to = Math.floor(Math.min(start + DAY, now) / 1000);
     const filters = encodeURIComponent(`points>=100,created_at_i>${from},created_at_i<=${to}`);
-    const json = JSON.parse(await text(get, `https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=200&numericFilters=${filters}`, 'application/json'));
+    const json = JSON.parse(
+      await text(
+        get,
+        `https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=200&numericFilters=${filters}`,
+        'application/json',
+      ),
+    );
     items.push(...hnHints(json).slice(0, perDay));
   }
   return { items };
@@ -108,7 +124,9 @@ export async function hackerNewsHistory({ since, now, get = fetchPublic, perDay 
 export async function paperHistory({ since, now, get = fetchPublic, perDay = PAPERS_PER_DAY }) {
   const items = [];
   for (let start = since; start < now; start += DAY) {
-    const json = JSON.parse(await text(get, `https://huggingface.co/api/daily_papers?date=${isoDay(start)}`, 'application/json'));
+    const json = JSON.parse(
+      await text(get, `https://huggingface.co/api/daily_papers?date=${isoDay(start)}`, 'application/json'),
+    );
     items.push(...hfPaperHints(json, perDay));
   }
   return { items };
@@ -123,7 +141,11 @@ export async function anthropicHistory({ since, now, get = fetchPublic }) {
 /** The window's discovery tasks: [name, origin, discover]. */
 function historyTasks({ since, now, get, feeds }) {
   return [
-    ...feeds.map((source) => [source.publisher, `feed:${source.publisher}`, () => feedHistory(source, { since, now, get })]),
+    ...feeds.map((source) => [
+      source.publisher,
+      `feed:${source.publisher}`,
+      () => feedHistory(source, { since, now, get }),
+    ]),
     ['Hacker News', 'adapter:hacker-news', () => hackerNewsHistory({ since, now, get })],
     ['Hugging Face Papers', 'adapter:hf-papers', () => paperHistory({ since, now, get })],
     ['Anthropic', 'adapter:anthropic', () => anthropicHistory({ since, now, get })],
@@ -150,11 +172,19 @@ export function interleaveByHost(hints) {
  * Seeds the store with the window's history. Idempotent: anything already stored is skipped. With `dryRun` it only
  * discovers and reports what it would fetch.
  */
-export async function seedHistory(db, {
-  days = 90, now = Date.now(), dryRun = false, get = fetchPublic, fetchPage = fetchPublisher, log = console.log,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  feeds = parse(readFileSync(new URL('../../src/data/feeds.yaml', import.meta.url), 'utf8')).feeds,
-} = {}) {
+export async function seedHistory(
+  db,
+  {
+    days = 90,
+    now = Date.now(),
+    dryRun = false,
+    get = fetchPublic,
+    fetchPage = fetchPublisher,
+    log = console.log,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    feeds = parse(readFileSync(new URL('../../src/data/feeds.yaml', import.meta.url), 'utf8')).feeds,
+  } = {},
+) {
   if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('The seed window must be 1 to 365 days.');
   const since = now - days * DAY;
   const tasks = historyTasks({ since, now, get, feeds });
@@ -174,13 +204,21 @@ export async function seedHistory(db, {
         const previous = hints.get(url);
         if (!previous || (item.primary && !previous.primary)) hints.set(url, { ...item, url, origin });
         found++;
-      } catch { /* Ignore malformed or non-public URLs. */ }
+      } catch {
+        /* Ignore malformed or non-public URLs. */
+      }
     }
     report.push({ source: name, found, ...(result.value.reach && { reach: result.value.reach }) });
   });
   const stored = db.storedUrls([...hints.keys()]);
   const queue = interleaveByHost([...hints.values()].filter(({ url }) => !stored.has(url)));
-  const summary = { days, since: isoDay(since), discovered: hints.size, alreadyStored: stored.size, toFetch: queue.length };
+  const summary = {
+    days,
+    since: isoDay(since),
+    discovered: hints.size,
+    alreadyStored: stored.size,
+    toFetch: queue.length,
+  };
   log(JSON.stringify({ seed: 'discovered', ...summary, sources: report }));
   if (dryRun) return { ...summary, sources: report };
 
@@ -205,7 +243,9 @@ export async function seedHistory(db, {
       let page = null;
       try {
         page = await fetchPage(hint, now);
-      } catch { /* Counted as skipped. */ } finally {
+      } catch {
+        /* Counted as skipped. */
+      } finally {
         busy.set(host, busy.get(host) - 1);
       }
       if (!page) {

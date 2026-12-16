@@ -25,8 +25,10 @@ const PROVIDERS = {
     params: { size: '1344x768' },
   },
   openrouter: {
-    url: () => 'https://openrouter.ai/api/v1/images', key: (env) => env.OPEN_ROUTER_API_KEY,
-    model: 'recraft/recraft-v4.1-flash', params: { aspect_ratio: '16:9', usage: { include: true } },
+    url: () => 'https://openrouter.ai/api/v1/images',
+    key: (env) => env.OPEN_ROUTER_API_KEY,
+    model: 'recraft/recraft-v4.1-flash',
+    params: { aspect_ratio: '16:9', usage: { include: true } },
   },
 };
 // Reserved before each call and settled to the reported cost. MAI-Image-2.7-Flash costs about $0.01;
@@ -51,7 +53,14 @@ export function illustrationPrompt(concept) {
   return `${STYLE} ${concept.replace(/\s+/g, ' ').trim()} ${FORBIDDEN}`;
 }
 
-const checkSchema = object({ text: boolean, logos: boolean, people: boolean, malformed: boolean, charts: boolean, border: boolean });
+const checkSchema = object({
+  text: boolean,
+  logos: boolean,
+  people: boolean,
+  malformed: boolean,
+  charts: boolean,
+  border: boolean,
+});
 // What fails a photo: no people, malformed anatomy, or a border. Text, logos and charts are reported and logged but
 // allowed: background screens and signs made every photo fail, and a title card is the worse outcome.
 const FAILS = { people: (value) => !value, malformed: Boolean, border: Boolean };
@@ -59,21 +68,29 @@ const FAILS = { people: (value) => !value, malformed: Boolean, border: Boolean }
 export async function inspectIllustration(run, image) {
   const preview = await sharp(image).resize(512).jpeg({ quality: 70 }).toBuffer();
   const verdict = await run({
-    model: MODELS.luna, name: 'illustration_check', schema: checkSchema, maxOutput: 600,
+    model: MODELS.luna,
+    name: 'illustration_check',
+    schema: checkSchema,
+    maxOutput: 600,
     instructions: `Inspect the image. Report whether it contains any legible or pseudo text, letters or numbers; logos or brand
 marks; at least one person (people); malformed anatomy such as extra or fused fingers, distorted faces or missing limbs
 (malformed); charts, diagrams or user-interface screenshots; and a visible border or frame.`,
     data: { task: 'Check this illustration.' },
     images: [`data:image/jpeg;base64,${preview.toString('base64')}`],
   });
-  const failed = Object.entries(FAILS).filter(([name, fails]) => fails(verdict[name])).map(([name]) => name);
+  const failed = Object.entries(FAILS)
+    .filter(([name, fails]) => fails(verdict[name]))
+    .map(([name]) => name);
   return { ...verdict, failed, pass: !failed.length };
 }
 
 /** 1200×630 WebP under the gate's size limit. */
 export async function toHero(raw) {
   for (const quality of [82, 70, 58]) {
-    const image = await sharp(raw).resize(1200, 630, { fit: 'cover', position: 'attention' }).webp({ quality }).toBuffer();
+    const image = await sharp(raw)
+      .resize(1200, 630, { fit: 'cover', position: 'attention' })
+      .webp({ quality })
+      .toBuffer();
     if (image.length <= MAX_BYTES) return image;
   }
   throw new Error('Illustration could not be encoded under the size limit.');
@@ -83,16 +100,23 @@ export async function toHero(raw) {
  * Returns `illustrate(concept) -> { image, model } | null`, or null when
  * illustrations are disabled or unconfigured.
  */
-export function illustrationClient(db, run, {
-  env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, log = console.log,
-} = {}) {
+export function illustrationClient(
+  db,
+  run,
+  { env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, log = console.log } = {},
+) {
   const name = env.ILLUSTRATION_PROVIDER || 'litellm';
   if (name === 'none') return null;
   const provider = PROVIDERS[name];
   if (!provider) throw new Error(`Unknown ILLUSTRATION_PROVIDER "${name}".`);
   const key = provider.key(env);
   if (!key) {
-    log(JSON.stringify({ illustration: 'disabled', reason: `${name === 'litellm' ? 'LITELLM_URL or GPT_IMAGE_API_KEY' : `${name} key`} is not set` }));
+    log(
+      JSON.stringify({
+        illustration: 'disabled',
+        reason: `${name === 'litellm' ? 'LITELLM_URL or GPT_IMAGE_API_KEY' : `${name} key`} is not set`,
+      }),
+    );
     return null;
   }
   const model = env.ILLUSTRATION_MODEL || provider.model;
@@ -103,7 +127,9 @@ export function illustrationClient(db, run, {
     let cost = MAX_IMAGE_MICROS;
     try {
       const response = await fetchImpl(provider.url(env), {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(90000),
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         body: JSON.stringify({ model, prompt: illustrationPrompt(concept), n: 1, ...provider.params }),
       });

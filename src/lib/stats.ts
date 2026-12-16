@@ -26,7 +26,10 @@ function loadRegistry() {
   const subjects = Object.entries(reg.clusters).flatMap(([cluster, v]) =>
     v.subjects.map((s) => ({ id: s.id, cluster, cap: s.cap ?? defaultCap })),
   );
-  return { subjects, balance: { maxClusterShare: 0.35, minNewsHookShare: 0.4, subjectWindowDays: 90, ...(reg.balance ?? {}) } };
+  return {
+    subjects,
+    balance: { maxClusterShare: 0.35, minNewsHookShare: 0.4, subjectWindowDays: 90, ...(reg.balance ?? {}) },
+  };
 }
 
 /** Rejected drafts written by the quality gate's --quarantine mode. */

@@ -8,7 +8,8 @@ const [command = 'preflight', ...args] = process.argv.slice(2);
 const supported = new Set(['preflight', 'review']);
 let store;
 try {
-  if (!supported.has(command)) throw new Error('Usage: publisher preflight | review <article.md> [...]. The daily run is npm run publish:daily.');
+  if (!supported.has(command))
+    throw new Error('Usage: publisher preflight | review <article.md> [...]. The daily run is npm run publish:daily.');
   if (command === 'review' && !args.length) throw new Error('Pass one or more Markdown articles to review.');
   store = openStore();
   const run = modelClient(store);

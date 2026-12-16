@@ -28,10 +28,16 @@ const bar = (p) => '█'.repeat(Math.round(p * 20)).padEnd(20, '·');
 function print(article, review) {
   const { answers, issues, pass, usage } = review;
   console.log(`\n${article.slug}`);
-  console.log(`  answers the title  ${bar(answers.answersTheTitle.probability)} ${(answers.answersTheTitle.probability * 100).toFixed(0)}%`);
+  console.log(
+    `  answers the title  ${bar(answers.answersTheTitle.probability)} ${(answers.answersTheTitle.probability * 100).toFixed(0)}%`,
+  );
   console.log(`  evidence           ${bar(answers.evidence.score / 3)} ${answers.evidence.score.toFixed(2)} / 3`);
-  console.log(`  generic filler     ${bar(answers.genericFiller.probability)} ${(answers.genericFiller.probability * 100).toFixed(0)}%`);
-  console.log(`  intent             ${answers.intent.choice} (${(answers.intent.probabilities[answers.intent.choice] * 100).toFixed(0)}%)`);
+  console.log(
+    `  generic filler     ${bar(answers.genericFiller.probability)} ${(answers.genericFiller.probability * 100).toFixed(0)}%`,
+  );
+  console.log(
+    `  intent             ${answers.intent.choice} (${(answers.intent.probabilities[answers.intent.choice] * 100).toFixed(0)}%)`,
+  );
   for (const i of issues) console.log(`  ${i.level === 'error' ? '✗' : '!'} ${i.code}: ${i.message}`);
   if (usage?.totalTokens) {
     const cost = usage.costUsd === undefined ? '' : `, $${usage.costUsd.toFixed(6)}`;

@@ -11,3 +11,7 @@ scripts/render/
 *.yaml
 *.yml
 package-lock.json
+*.css
+# prettier-plugin-astro 1.1 drops frontmatter comments and adds whitespace inside inline elements, which changes
+# rendered spacing. Astro files are checked by ESLint and astro check instead.
+*.astro

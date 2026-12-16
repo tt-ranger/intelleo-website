@@ -6,8 +6,15 @@ import { reserveModel, settleModel } from '../publishing/store.mjs';
 const day = '2099-01-01';
 const now = Date.parse('2026-11-24T09:00:00Z');
 const event = { id: 'test-event', title: 'Test event', keywords: ['test', 'event'] };
-const source = { url: 'https://example.com/test', title: 'Test source', publisher: 'Test',
-  date: '2026-11-23T12:00:00Z', type: 'primary', hash: 'prior', excerpts: ['One supported fact.'] };
+const source = {
+  url: 'https://example.com/test',
+  title: 'Test source',
+  publisher: 'Test',
+  date: '2026-11-23T12:00:00Z',
+  type: 'primary',
+  hash: 'prior',
+  excerpts: ['One supported fact.'],
+};
 
 test('model spend is reserved under the daily cap and settled to the reported cost', () => {
   const store = new EditorialStore(':memory:', { dailyBudgetMicros: 2_000_000 });
@@ -21,8 +28,14 @@ test('model spend is reserved under the daily cap and settled to the reported co
   assert.equal(store.spentMicros('2099-01-02'), 0);
   // The call's name and tokens are kept, so reservations can later be sized from real usage.
   store.settleModel(reservations[1], 20_000, 'usage-2', { name: 'fact_check', inputTokens: 9000, outputTokens: 1200 });
-  assert.deepEqual({ ...store.db.prepare('select name, input_tokens, output_tokens from model_calls where id = ?').get(reservations[1]) },
-    { name: 'fact_check', input_tokens: 9000, output_tokens: 1200 });
+  assert.deepEqual(
+    {
+      ...store.db
+        .prepare('select name, input_tokens, output_tokens from model_calls where id = ?')
+        .get(reservations[1]),
+    },
+    { name: 'fact_check', input_tokens: 9000, output_tokens: 1200 },
+  );
   assert.throws(() => store.reserveModel('gpt-6-luna', 0, day), /Invalid/);
   assert.throws(() => new EditorialStore(':memory:', { dailyBudgetMicros: Number.NaN }), /Invalid daily budget/);
 });
@@ -50,7 +63,9 @@ test('sources upsert, are assessed once per content hash, and expire', () => {
   store.saveSource({ ...source, hash: 'newer' }, event, now);
   assert.equal(store.sourceEventId(source.url), 'test-event');
   assert.equal(store.sourceEventId('https://example.com/missing'), null);
-  assert.deepEqual(store.recentEvents(now), [{ id: 'test-event', title: 'Test event', keywords: ['test', 'event'], summary: null }]);
+  assert.deepEqual(store.recentEvents(now), [
+    { id: 'test-event', title: 'Test event', keywords: ['test', 'event'], summary: null },
+  ]);
   assert.deepEqual([...store.recentlyFetched([source.url, 'https://example.com/other'], now)], [source.url]);
   assert.equal(store.recentlyFetched([source.url], now + 13 * 3_600_000).size, 0);
 
@@ -87,7 +102,10 @@ test('runs record the day, and only an open or live article counts as done', () 
   store.updateRun(opened, { status: 'opened', pr: 7, slug: 'a-slug', draft: { eventId: 'e1', slug: 'a-slug' } });
   assert.equal(store.succeededToday(day, 'article'), true);
   assert.equal(store.succeededToday(day, 'correction'), false);
-  assert.deepEqual(store.openRuns().map(({ pr, draft }) => [pr, draft.slug]), [[7, 'a-slug']]);
+  assert.deepEqual(
+    store.openRuns().map(({ pr, draft }) => [pr, draft.slug]),
+    [[7, 'a-slug']],
+  );
   assert.deepEqual(store.usedEvents(), ['e1']);
   store.updateRun(opened, { status: 'published' });
   assert.equal(store.openRuns().length, 0);

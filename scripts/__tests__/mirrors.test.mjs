@@ -23,9 +23,13 @@ test('templates, shapes, title styles and box types match across the pipeline, c
   assert.deepEqual(list(cms, /const ARTICLE_TEMPLATES = \[([^\]]*)\]/), TEMPLATE_NAMES);
   assert.deepEqual(list(config, /headerStyle: z\.enum\(\[([^\]]*)\]\)/), TITLE_STYLE_NAMES);
   assert.deepEqual(list(cms, /const TITLE_STYLES = \[([^\]]*)\]/), TITLE_STYLE_NAMES);
-  const boxTypes = (text) => [...text.match(/type: z\.enum\(\[([^\]]*)\]\)/)[1].matchAll(/'([A-Za-z]+)'/g)].map(([, v]) => v);
+  const boxTypes = (text) =>
+    [...text.match(/type: z\.enum\(\[([^\]]*)\]\)/)[1].matchAll(/'([A-Za-z]+)'/g)].map(([, v]) => v);
   assert.deepEqual(boxTypes(config), INFOBOX_TYPES);
-  assert.deepEqual([...cms.match(/const INFOBOX_TYPES = \[([^\]]*)\]/)[1].matchAll(/'([A-Za-z]+)'/g)].map(([, v]) => v), INFOBOX_TYPES);
+  assert.deepEqual(
+    [...cms.match(/const INFOBOX_TYPES = \[([^\]]*)\]/)[1].matchAll(/'([A-Za-z]+)'/g)].map(([, v]) => v),
+    INFOBOX_TYPES,
+  );
   assert.deepEqual(Object.keys(INFOBOX_LABELS), INFOBOX_TYPES);
 });
 
@@ -35,10 +39,19 @@ test('the desk credits the same editor name as the site', async () => {
 });
 
 test('cluster labels in the pipeline match the site', () => {
-  const site = Object.fromEntries([...read('src/data/site.ts').matchAll(/^\s+'?([a-z-]+)'?: \{\n\s+label: '([^']+)'/gm)]
-    .map(([, id, label]) => [id, label]));
-  const pipeline = Object.fromEntries([...read('scripts/publishing/article.mjs')
-    .match(/const CLUSTER_LABELS = \{([\s\S]*?)\};/)[1].matchAll(/'?([a-z-]+)'?: '([^']+)'/g)].map(([, id, label]) => [id, label]));
+  const site = Object.fromEntries(
+    [...read('src/data/site.ts').matchAll(/^\s+'?([a-z-]+)'?: \{\n\s+label: '([^']+)'/gm)].map(([, id, label]) => [
+      id,
+      label,
+    ]),
+  );
+  const pipeline = Object.fromEntries(
+    [
+      ...read('scripts/publishing/article.mjs')
+        .match(/const CLUSTER_LABELS = \{([\s\S]*?)\};/)[1]
+        .matchAll(/'?([a-z-]+)'?: '([^']+)'/g),
+    ].map(([, id, label]) => [id, label]),
+  );
   assert.equal(Object.keys(site).length, 5);
   assert.deepEqual(pipeline, site);
 });

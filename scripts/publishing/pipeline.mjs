@@ -31,25 +31,41 @@ export async function refreshSources(db, run, { now = Date.now(), log = console.
  * a page that no longer matches its title) is dropped before writing; the brief is dropped if that loses its lead or
  * breaks the source rules. A site that only refuses automated checks is kept, as the gate only warns about it.
  */
-export async function refreshBriefSources(brief, now, { fetchPage = fetchPublisher, checkLinks = checkSources, log = () => {} } = {}) {
+export async function refreshBriefSources(
+  brief,
+  now,
+  { fetchPage = fetchPublisher, checkLinks = checkSources, log = () => {} } = {},
+) {
   const linked = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
   const results = await checkLinks(linked.map(({ url, title }) => ({ url, title })));
-  const failing = new Map(results.filter((result) => !result.ok && (result.level ?? 'error') === 'error').map((result) => [result.url, result]));
+  const failing = new Map(
+    results
+      .filter((result) => !result.ok && (result.level ?? 'error') === 'error')
+      .map((result) => [result.url, result]),
+  );
   if (failing.size) {
-    log({ stage: 'link check', dropped: [...failing.values()].map(({ url, code, message }) => `${url}: ${code} (${message})`) });
+    log({
+      stage: 'link check',
+      dropped: [...failing.values()].map(({ url, code, message }) => `${url}: ${code} (${message})`),
+    });
     const kept = linked.filter(({ url }) => !failing.has(url));
     if (failing.has(brief.lead.url) || sourceProblems(kept, { basis: brief.basis ?? null }).length) return null;
     brief = withoutSources(brief, new Set(failing.keys()));
   }
   const external = brief.sources.filter(({ kind }) => kind !== EXPERIENCE_KIND);
-  const fresh = await Promise.allSettled(external.map((source) =>
-    fetchPage({ url: source.url, primary: source.kind === 'primary', date: source.date }, now)));
+  const fresh = await Promise.allSettled(
+    external.map((source) =>
+      fetchPage({ url: source.url, primary: source.kind === 'primary', date: source.date }, now),
+    ),
+  );
   const usable = (index) => fresh[index].status === 'fulfilled' && fresh[index].value?.url === external[index].url;
   const leadIndex = external.findIndex(({ id }) => id === brief.lead.id);
   if (leadIndex >= 0 && fresh[leadIndex].status === 'fulfilled' && fresh[leadIndex].value === null) return null;
-  const sources = external.map((source, index) => (usable(index)
-    ? { ...source, excerpts: fresh[index].value.excerpts, passages: fresh[index].value.passages ?? [] }
-    : source));
+  const sources = external.map((source, index) =>
+    usable(index)
+      ? { ...source, excerpts: fresh[index].value.excerpts, passages: fresh[index].value.passages ?? [] }
+      : source,
+  );
   const lead = sources.find(({ id }) => id === brief.lead.id);
   if (!lead || !validEvent(brief, lead, now)) return null;
   return attachExperience({ ...brief, sources, lead });
@@ -64,12 +80,23 @@ export async function refreshBriefSources(brief, now, { fetchPage = fetchPublish
 export function supportPlan(assessment, hero, { mustInclude = [] } = {}) {
   const needs = [...assessment.brief.needs];
   if (hero.kind !== 'primary' && needs.length < 3) {
-    needs.push({ need: 'The original paper, documentation or announcement behind this story', why: 'The hero is not a primary source.',
-      query: String(hero.title ?? '').split(/\s+/).slice(0, 6).join(' '), essential: true });
+    needs.push({
+      need: 'The original paper, documentation or announcement behind this story',
+      why: 'The hero is not a primary source.',
+      query: String(hero.title ?? '')
+        .split(/\s+/)
+        .slice(0, 6)
+        .join(' '),
+      essential: true,
+    });
   }
   const verdict = assessment.verdict === 'sufficient' && needs.length ? 'needs-support' : assessment.verdict;
   const route = verdict === 'sufficient' && !mustInclude.length ? 'single' : 'search';
-  const standAlone = verdict !== 'insufficient' && hero.kind === 'primary' && !mustInclude.length && !needs.some(({ essential }) => essential);
+  const standAlone =
+    verdict !== 'insufficient' &&
+    hero.kind === 'primary' &&
+    !mustInclude.length &&
+    !needs.some(({ essential }) => essential);
   return { verdict, needs, route, standAlone };
 }
 
@@ -78,8 +105,22 @@ export function singleComposition(hero) {
   return {
     sources: [hero],
     composition: {
-      sources: [{ url: hero.url, publisher: hero.publisher, role: 'hero', asOf: String(hero.date).slice(0, 10), use: 'the article\'s only source', found: 'hero' }],
-      timeline: [], notes: [], gaps: [], resolved: [], limits: [], open: [],
+      sources: [
+        {
+          url: hero.url,
+          publisher: hero.publisher,
+          role: 'hero',
+          asOf: String(hero.date).slice(0, 10),
+          use: "the article's only source",
+          found: 'hero',
+        },
+      ],
+      timeline: [],
+      notes: [],
+      gaps: [],
+      resolved: [],
+      limits: [],
+      open: [],
     },
   };
 }
@@ -89,16 +130,38 @@ export function singleComposition(hero) {
  * (`gapNeeds`), then one recompose with what was found. A gap nothing filled stays open, recorded for fixing later.
  * Bounded: never more than one search, and an editor's own picks are not re-opened (their gaps stay open, unsearched).
  */
-export async function fillGapNeeds(db, run, option, composed, {
-  hero, support, needs = [], searched = [], now = Date.now(), mustInclude = [], log = () => {}, gather = gatherSupport, recompose = compose,
-}) {
+export async function fillGapNeeds(
+  db,
+  run,
+  option,
+  composed,
+  {
+    hero,
+    support,
+    needs = [],
+    searched = [],
+    now = Date.now(),
+    mustInclude = [],
+    log = () => {},
+    gather = gatherSupport,
+    recompose = compose,
+  },
+) {
   const extra = composed.gapNeeds ?? [];
   const settle = (result, missed, found = []) => {
     const { gapNeeds: _unused, ...rest } = result;
     const unsearched = (result.gapNeeds ?? []).map(({ gap }) => gap);
-    return { ...rest, composition: { ...rest.composition,
-      resolved: [...(rest.composition.resolved ?? []), ...found.map(({ gap }) => ({ gap, how: 'searched and found new sources', quotes: [] }))],
-      open: [...(rest.composition.open ?? []), ...missed, ...unsearched] } };
+    return {
+      ...rest,
+      composition: {
+        ...rest.composition,
+        resolved: [
+          ...(rest.composition.resolved ?? []),
+          ...found.map(({ gap }) => ({ gap, how: 'searched and found new sources', quotes: [] })),
+        ],
+        open: [...(rest.composition.open ?? []), ...missed, ...unsearched],
+      },
+    };
   };
   // No gap needs, or an editor's own picks: whatever was not searched stays open as it is.
   if (!extra.length || !needs.length) return settle(composed, []);
@@ -108,18 +171,30 @@ export async function fillGapNeeds(db, run, option, composed, {
   // The new finds join the shortlist with their needs numbered after the hero's own, so the composer sees both.
   const offset = needs.length;
   const known = new Set(support.map(({ url }) => url));
-  const pool = [...support, ...gathered.shortlist.filter(({ url, found }) => !known.has(url) && found !== 'editor')
-    .map((source) => ({ ...source, coherence: { ...source.coherence, need: source.coherence.need + offset } }))]
-    .map((source, index) => ({ ...source, id: index + 1 }));
-  const attempt = await recompose(run, { option, hero, shortlist: pool, now, mustInclude,
-    needs: [...needs, ...extra.map(({ gap: _gap, ...need }) => need)], searched: [...searched, ...extra.map(({ need }) => need)] });
+  const pool = [
+    ...support,
+    ...gathered.shortlist
+      .filter(({ url, found }) => !known.has(url) && found !== 'editor')
+      .map((source) => ({ ...source, coherence: { ...source.coherence, need: source.coherence.need + offset } })),
+  ].map((source, index) => ({ ...source, id: index + 1 }));
+  const attempt = await recompose(run, {
+    option,
+    hero,
+    shortlist: pool,
+    now,
+    mustInclude,
+    needs: [...needs, ...extra.map(({ gap: _gap, ...need }) => need)],
+    searched: [...searched, ...extra.map(({ need }) => need)],
+  });
   if (!attempt.sources) {
     log({ stage: 'gaps', hero: option.row.title, recompose: attempt.reason });
     return settle({ ...composed, gapNeeds: [] }, none);
   }
   const kept = new Set(attempt.sources.map((source) => source.coherence?.need));
   const found = extra.filter((_need, index) => kept.has(offset + index));
-  const missed = extra.filter((_need, index) => !kept.has(offset + index)).map(({ gap }) => `${gap} (searched; none found)`);
+  const missed = extra
+    .filter((_need, index) => !kept.has(offset + index))
+    .map(({ gap }) => `${gap} (searched; none found)`);
   return settle(attempt, missed, found);
 }
 
@@ -129,7 +204,12 @@ export async function fillGapNeeds(db, run, option, composed, {
  */
 export function newsEligible(row, now = Date.now()) {
   const published = Date.parse(row?.published_at ?? '');
-  return row?.source_type === 'primary' && Number.isFinite(published) && published <= now && now - published <= 72 * 3_600_000;
+  return (
+    row?.source_type === 'primary' &&
+    Number.isFinite(published) &&
+    published <= now &&
+    now - published <= 72 * 3_600_000
+  );
 }
 
 /** The brief without the given source URLs, and without every reference to them (IDs, dossier, composition). */
@@ -142,7 +222,9 @@ export function withoutSources(brief, urls) {
     ...(brief.relevance && { relevance: brief.relevance.filter(({ sourceId }) => !gone.has(sourceId)) }),
     ...(brief.dossier && { dossier: brief.dossier.filter(({ sourceId }) => !gone.has(sourceId)) }),
     ...(brief.coherence && { coherence: brief.coherence.filter(({ url }) => !urls.has(url)) }),
-    ...(brief.composition && { composition: { ...brief.composition, sources: brief.composition.sources.filter(({ url }) => !urls.has(url)) } }),
+    ...(brief.composition && {
+      composition: { ...brief.composition, sources: brief.composition.sources.filter(({ url }) => !urls.has(url)) },
+    }),
   };
 }
 
@@ -156,7 +238,10 @@ function plannerNotes(option, composition, editorNotes = '') {
     ...(clean(editorNotes) ? [`Editor's notes: ${editorNotes}`] : []),
   ].join('\n');
 }
-const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
+const clean = (value) =>
+  String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
 const DAY = 86_400_000;
 // The daily run tries this many heroes before giving up for the day; a story that fails is skipped for this many days.
 const HEROES_PER_RUN = 5;
@@ -168,7 +253,20 @@ const FAILED_STORY_DAYS = 7;
  * together, plan the brief around that set, then write and check it. `stage(artifact)` must prove the article builds
  * and passes the gate. Returns null when no hero gathers enough support: a missed day beats an incoherent article.
  */
-export async function draftArticle(db, run, { now = Date.now(), publishAt = now, illustrate, drawMascot, stage, curated = null, log = console.log, record = null } = {}) {
+export async function draftArticle(
+  db,
+  run,
+  {
+    now = Date.now(),
+    publishAt = now,
+    illustrate,
+    drawMascot,
+    stage,
+    curated = null,
+    log = console.log,
+    record = null,
+  } = {},
+) {
   const corpus = listPublished();
   const registry = loadRegistry();
   // An editor's pick may redraft a story whose earlier draft they nixed; the daily run never does.
@@ -176,20 +274,37 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
   const note = (entry) => log(JSON.stringify(entry));
   // A story the daily run could not use is skipped for a week, so one stubborn story cannot take every day's slot.
   // An editor's own pick is never remembered as failed.
-  const failed = (option) => { if (!curated) db.failEvent(option.row.event_id, now); };
+  const failed = (option) => {
+    if (!curated) db.failEvent(option.row.event_id, now);
+  };
   let options;
   let mustInclude = [];
   if (curated) {
     const [heroRow] = db.scoredByUrl(RUBRIC_VERSION, [curated.leadUrl]);
-    if (!heroRow?.published_at) throw new Error('The chosen hero is not in the source pool, or has no publication date.');
-    mustInclude = db.scoredByUrl(RUBRIC_VERSION, (curated.sourceUrls ?? []).filter((url) => url !== curated.leadUrl));
+    if (!heroRow?.published_at)
+      throw new Error('The chosen hero is not in the source pool, or has no publication date.');
+    mustInclude = db.scoredByUrl(
+      RUBRIC_VERSION,
+      (curated.sourceUrls ?? []).filter((url) => url !== curated.leadUrl),
+    );
     options = await pickHero(run, [scoredCandidate(heroRow, { now })], {
-      now, corpus, registry, formats: curated.format ? [curated.format] : DAILY_FORMATS, limit: 1, editorNotes: curated.notes ?? '',
+      now,
+      corpus,
+      registry,
+      formats: curated.format ? [curated.format] : DAILY_FORMATS,
+      limit: 1,
+      editorNotes: curated.notes ?? '',
     });
     if (!options.length) throw new Error('The chosen hero could not be framed (its subject may be at its cap).');
   } else {
     const skipped = [...usedEvents, ...db.failedEvents(now - FAILED_STORY_DAYS * DAY)];
-    options = await pickHero(run, heroCandidates(scoredSources(db), { now, usedEvents: skipped }), { now, corpus, registry, formats: DAILY_FORMATS, limit: HEROES_PER_RUN });
+    options = await pickHero(run, heroCandidates(scoredSources(db), { now, usedEvents: skipped }), {
+      now,
+      corpus,
+      registry,
+      formats: DAILY_FORMATS,
+      limit: HEROES_PER_RUN,
+    });
   }
   // A hero on the organisation's own site is the primary source for its story, whatever its feed was typed as.
   for (const option of options) {
@@ -198,8 +313,19 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       option.row = { ...option.row, source_type: 'primary' };
     }
   }
-  note({ stage: 'hero', options: options.map(({ row, total, scores, reason, centralQuestion, searchQueries }) => ({
-    title: row.title, publisher: row.publisher, origin: row.origin, total, scores, reason, centralQuestion, searchQueries })) });
+  note({
+    stage: 'hero',
+    options: options.map(({ row, total, scores, reason, centralQuestion, searchQueries }) => ({
+      title: row.title,
+      publisher: row.publisher,
+      origin: row.origin,
+      total,
+      scores,
+      reason,
+      centralQuestion,
+      searchQueries,
+    })),
+  });
 
   for (const option of options) {
     let hero = asSource(option.row, 0, 'hero');
@@ -211,8 +337,15 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     // Sufficiency first: does the hero carry an article alone, and if not, what exactly is missing?
     const assessment = await assessHero(run, hero, option);
     const plan = supportPlan(assessment, hero, { mustInclude });
-    note({ stage: 'sufficiency', hero: option.row.title, verdict: plan.verdict, route: plan.route, concept: assessment.brief.concept.term,
-      needs: plan.needs.map(({ need, essential }) => `${need}${essential ? ' (essential)' : ''}`), dropped: assessment.dropped });
+    note({
+      stage: 'sufficiency',
+      hero: option.row.title,
+      verdict: plan.verdict,
+      route: plan.route,
+      concept: assessment.brief.concept.term,
+      needs: plan.needs.map(({ need, essential }) => `${need}${essential ? ' (essential)' : ''}`),
+      dropped: assessment.dropped,
+    });
     let composed = null;
     let support = [];
     if (plan.route === 'single') {
@@ -221,9 +354,19 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       if (plan.needs.length) {
         const gathered = await gatherSupport(db, run, option, { now, mustInclude, log: note, needs: plan.needs });
         const met = needsMet({ verdict: plan.verdict, brief: { needs: plan.needs } }, gathered.filled);
-        note({ stage: 'support', hero: option.row.title, filled: gathered.filled.map((index) => plan.needs[index]?.need), unfilled: met.unfilled.map(({ need }) => need) });
+        note({
+          stage: 'support',
+          hero: option.row.title,
+          filled: gathered.filled.map((index) => plan.needs[index]?.need),
+          unfilled: met.unfilled.map(({ need }) => need),
+        });
         if (!met.ok) {
-          const reason = `essential material was not found: ${met.unfilled.filter(({ essential }) => essential).map(({ need }) => need).join('; ') || 'nothing filled a need'}`;
+          const reason = `essential material was not found: ${
+            met.unfilled
+              .filter(({ essential }) => essential)
+              .map(({ need }) => need)
+              .join('; ') || 'nothing filled a need'
+          }`;
           note({ stage: 'research', hero: option.row.title, rejected: reason });
           if (curated) throw new Error(`The hero cannot carry an article: ${reason}.`);
           failed(option);
@@ -231,13 +374,32 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
         }
         support = gathered.shortlist;
       } else {
-        support = mustInclude.map((row, index) => ({ ...asSource(row, index + 1, 'editor'), coherence: { need: -1, score: 2, reason: "the editor's pick" } }));
+        support = mustInclude.map((row, index) => ({
+          ...asSource(row, index + 1, 'editor'),
+          coherence: { need: -1, score: 2, reason: "the editor's pick" },
+        }));
       }
       if (support.length) {
         const searched = plan.needs.map(({ need }) => need);
-        const attempt = await compose(run, { option, hero, shortlist: support, now, mustInclude, needs: plan.needs, searched });
+        const attempt = await compose(run, {
+          option,
+          hero,
+          shortlist: support,
+          now,
+          mustInclude,
+          needs: plan.needs,
+          searched,
+        });
         if (attempt.sources) {
-          composed = await fillGapNeeds(db, run, option, attempt, { hero, support, needs: plan.needs, searched, now, mustInclude, log: note });
+          composed = await fillGapNeeds(db, run, option, attempt, {
+            hero,
+            support,
+            needs: plan.needs,
+            searched,
+            now,
+            mustInclude,
+            log: note,
+          });
         } else note({ stage: 'compose', hero: option.row.title, rejected: attempt.reason });
       }
       // Support that fills no need is not padding: a hero with all it needs goes alone.
@@ -251,23 +413,51 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     const basis = composed.sources.length === 1 ? 'single' : 'supported';
     const { resolved = [], limits = [], open = [] } = composed.composition;
     if (resolved.length || limits.length || open.length) {
-      note({ stage: 'gaps', hero: option.row.title, resolved: resolved.map(({ gap, how }) => `${gap} -> ${how}`), open, limits });
+      note({
+        stage: 'gaps',
+        hero: option.row.title,
+        resolved: resolved.map(({ gap, how }) => `${gap} -> ${how}`),
+        open,
+        limits,
+      });
     }
-    note({ stage: 'compose', hero: option.row.title, basis, kept: composed.composition.sources.map(({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`),
-      dropped: (composed.composition.dropped ?? []).map(({ publisher, reason }) => `${publisher}: ${reason}`), gaps: composed.composition.gaps });
+    note({
+      stage: 'compose',
+      hero: option.row.title,
+      basis,
+      kept: composed.composition.sources.map(
+        ({ publisher, role, asOf, found }) => `${publisher} (${role}, ${asOf}, ${found})`,
+      ),
+      dropped: (composed.composition.dropped ?? []).map(({ publisher, reason }) => `${publisher}: ${reason}`),
+      gaps: composed.composition.gaps,
+    });
     const urls = composed.sources.map(({ url }) => url);
     // News needs a primary hero dated in the last 72 hours; otherwise (or if the news rules reject it) the piece is analysis.
-    const formats = [...new Set([option.format === 'news' && !newsEligible(option.row, now) ? 'analysis' : option.format, 'analysis'])]
-      .filter((format) => !curated?.format || format === curated.format);
+    const formats = [
+      ...new Set([option.format === 'news' && !newsEligible(option.row, now) ? 'analysis' : option.format, 'analysis']),
+    ].filter((format) => !curated?.format || format === curated.format);
     const { needs: _needs, ...readerBrief } = assessment.brief;
     let planned;
     for (const format of formats) {
       try {
         [planned] = await planCandidates(run, {
-          sources: db.scoredByUrl(RUBRIC_VERSION, urls), corpus, registry, formats: [format], excludedEvents: usedEvents, now, log,
+          sources: db.scoredByUrl(RUBRIC_VERSION, urls),
+          corpus,
+          registry,
+          formats: [format],
+          excludedEvents: usedEvents,
+          now,
+          log,
           curated: {
-            leadUrl: urls[0], sourceUrls: urls.slice(1), notes: plannerNotes(option, composed.composition, curated?.notes), format, question: option.centralQuestion,
-            basis, readerBrief, paper: Boolean(hero.paper) && format !== 'news', origin: curated ? 'curated' : 'automatic',
+            leadUrl: urls[0],
+            sourceUrls: urls.slice(1),
+            notes: plannerNotes(option, composed.composition, curated?.notes),
+            format,
+            question: option.centralQuestion,
+            basis,
+            readerBrief,
+            paper: Boolean(hero.paper) && format !== 'news',
+            origin: curated ? 'curated' : 'automatic',
           },
         });
         break;
@@ -276,22 +466,44 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
       }
     }
     if (!planned) {
-      if (curated) throw new Error(`The planner could not make a sound brief around "${option.row.title}"; see the log.`);
+      if (curated)
+        throw new Error(`The planner could not make a sound brief around "${option.row.title}"; see the log.`);
       failed(option);
       continue;
     }
     const idOf = new Map(planned.sources.map(({ url, id }) => [url, id]));
     const coherenceOf = new Map(support.map((source) => [source.url, source.coherence]));
     const brief = {
-      ...planned, centralQuestion: option.centralQuestion, searchQuery: option.searchQueries[0],
-      hero: { url: option.row.url, title: option.row.title, origin: option.row.origin, total: option.total, scores: option.scores, reason: option.reason },
-      composition: composed.composition, basis, readerBrief,
-      ...(option.concept && { concept: option.concept }), ...(option.debate && { debate: option.debate }),
-      coherence: urls.slice(1).map((url) => ({ id: idOf.get(url), url, publisher: composed.sources.find((source) => source.url === url).publisher, ...(coherenceOf.get(url) ?? { score: 2, reason: "the editor's pick" }) })),
+      ...planned,
+      centralQuestion: option.centralQuestion,
+      searchQuery: option.searchQueries[0],
+      hero: {
+        url: option.row.url,
+        title: option.row.title,
+        origin: option.row.origin,
+        total: option.total,
+        scores: option.scores,
+        reason: option.reason,
+      },
+      composition: composed.composition,
+      basis,
+      readerBrief,
+      ...(option.concept && { concept: option.concept }),
+      ...(option.debate && { debate: option.debate }),
+      coherence: urls.slice(1).map((url) => ({
+        id: idOf.get(url),
+        url,
+        publisher: composed.sources.find((source) => source.url === url).publisher,
+        ...(coherenceOf.get(url) ?? { score: 2, reason: "the editor's pick" }),
+      })),
     };
     const current = await refreshBriefSources(brief, now, { log: note });
     if (!current) {
-      note({ stage: 'sources changed', title: brief.title, reason: 'the lead no longer resolves, or a dead link left too few sources' });
+      note({
+        stage: 'sources changed',
+        title: brief.title,
+        reason: 'the lead no longer resolves, or a dead link left too few sources',
+      });
       failed(option);
       continue;
     }
@@ -300,16 +512,26 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     let prepared = { figures: [], quotes: [] };
     if (hero.paper && readerBrief.figures.length && planned.template === 'explained') {
       try {
-        prepared = await preparePaperFigures(run, { ...hero, excerpts: current.lead.excerpts, passages: current.lead.passages ?? hero.passages },
-          readerBrief.figures, { sourceId: current.lead.id, log: note });
+        prepared = await preparePaperFigures(
+          run,
+          { ...hero, excerpts: current.lead.excerpts, passages: current.lead.passages ?? hero.passages },
+          readerBrief.figures,
+          { sourceId: current.lead.id, log: note },
+        );
       } catch (error) {
         note({ stage: 'paper figures', failed: error.message });
       }
     }
     // The reader brief's quotes, the figures' values, and the hero passages the composer found for its own gaps.
     const gapQuotes = resolved.flatMap(({ quotes = [] }) => quotes);
-    const keepQuotes = [...assessment.quotes, ...prepared.quotes, ...gapQuotes].map((quote) => ({ sourceId: current.lead.id, quote }));
-    const focused = focusSources({ ...current, ...(prepared.figures.length && { paperFigures: prepared.figures }) }, { keep: keepQuotes });
+    const keepQuotes = [...assessment.quotes, ...prepared.quotes, ...gapQuotes].map((quote) => ({
+      sourceId: current.lead.id,
+      quote,
+    }));
+    const focused = focusSources(
+      { ...current, ...(prepared.figures.length && { paperFigures: prepared.figures }) },
+      { keep: keepQuotes },
+    );
     // Each attempt is kept with its brief, so it can be re-checked later without paying for a new draft.
     const keep = (entry) => {
       try {
@@ -320,9 +542,18 @@ export async function draftArticle(db, run, { now = Date.now(), publishAt = now,
     };
     let last = null;
     const artifact = await produceDraft(run, focused, {
-      corpus, registry, now, publishAt, illustrate, drawMascot, mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
+      corpus,
+      registry,
+      now,
+      publishAt,
+      illustrate,
+      drawMascot,
+      mascotEvery: Number(process.env.MASCOT_EVERY ?? 2),
       onRejection: ({ stage: step, attempt, feedback }) => note({ stage: step, attempt, rejected: feedback }),
-      onAttempt: (entry) => { last = entry; keep(entry); },
+      onAttempt: (entry) => {
+        last = entry;
+        keep(entry);
+      },
       onRepair: (entry) => note(entry),
     });
     if (!artifact) {

@@ -13,7 +13,15 @@ import { TEMPLATES } from './templates.mjs';
 export const INFOBOX_TYPES = ['tldr', 'metrics', 'steps', 'mythPairs', 'verdict', 'checklist', 'callout'];
 export const EXPERIENCE_TITLE = "From Intelleo's work";
 
-const ITEMS = { tldr: [2, 4], metrics: [2, 4], steps: [2, 6], mythPairs: [2, 3], verdict: [2, 4], checklist: [3, 6], callout: [1, 2] };
+const ITEMS = {
+  tldr: [2, 4],
+  metrics: [2, 4],
+  steps: [2, 6],
+  mythPairs: [2, 3],
+  verdict: [2, 4],
+  checklist: [3, 6],
+  callout: [1, 2],
+};
 const QUOTED = new Set(['metrics', 'mythPairs']);
 const MAX_WORDS = 14;
 const MAX_LABEL_WORDS = 8;
@@ -24,7 +32,8 @@ const words = (value) => clean(value).split(' ').filter(Boolean).length;
 function boxProblems(box, sections) {
   if (!INFOBOX_TYPES.includes(box.type)) return [`type must be one of ${INFOBOX_TYPES.join(', ')}.`];
   const problems = [];
-  if (!Number.isInteger(box.placement) || box.placement < 0 || box.placement > sections) problems.push(`placement must be 0 to ${sections}.`);
+  if (!Number.isInteger(box.placement) || box.placement < 0 || box.placement > sections)
+    problems.push(`placement must be 0 to ${sections}.`);
   if (clean(box.title).length > 40) problems.push('title must be at most 40 characters.');
   return problems;
 }
@@ -34,8 +43,10 @@ function itemCheck(box, item, sources) {
   const problems = [];
   const text = clean(item.text);
   const label = clean(item.label);
-  if (words(text) < 2 || words(text) > MAX_WORDS) problems.push(`item "${text.slice(0, 60)}" must be 2–${MAX_WORDS} words (it has ${words(text)}).`);
-  if (words(label) > MAX_LABEL_WORDS || label.length > 80) problems.push(`item labels must be at most ${MAX_LABEL_WORDS} words.`);
+  if (words(text) < 2 || words(text) > MAX_WORDS)
+    problems.push(`item "${text.slice(0, 60)}" must be 2–${MAX_WORDS} words (it has ${words(text)}).`);
+  if (words(label) > MAX_LABEL_WORDS || label.length > 80)
+    problems.push(`item labels must be at most ${MAX_LABEL_WORDS} words.`);
   if (['mythPairs', 'verdict'].includes(box.type) && words(label) < 2) problems.push(`${box.type} items need a label.`);
   let source = null;
   if (QUOTED.has(box.type) || item.sourceId >= 0) {
@@ -44,8 +55,10 @@ function itemCheck(box, item, sources) {
   }
   if (box.type === 'metrics') {
     const value = clean(item.value);
-    if (!value || value.length > 24) problems.push(`each metric needs a value of at most 24 characters ("${value}" has ${value.length}).`);
-    if (source && !valueInQuote(value, item.excerpt)) problems.push(`the metric "${value}" must appear in its quoted passage.`);
+    if (!value || value.length > 24)
+      problems.push(`each metric needs a value of at most 24 characters ("${value}" has ${value.length}).`);
+    if (source && !valueInQuote(value, item.excerpt))
+      problems.push(`the metric "${value}" must appear in its quoted passage.`);
   }
   return { problems, source, text, label };
 }
@@ -70,13 +83,17 @@ export function repairInfoboxes(boxes, { template, sources, sections }) {
     const faults = checked.flatMap(({ problems }) => problems);
     if (!ownProblems.length && good.length >= min) {
       if (good.length < box.items.length) {
-        repairs.push(`Info box ${index + 1} (${box.type}): dropped ${box.items.length - good.length} item(s)${faults.length ? `: ${faults.join('; ')}` : ' over the maximum'}`);
+        repairs.push(
+          `Info box ${index + 1} (${box.type}): dropped ${box.items.length - good.length} item(s)${faults.length ? `: ${faults.join('; ')}` : ' over the maximum'}`,
+        );
       }
       kept.push({ ...box, items: good });
     } else if (essential) {
       kept.push(box);
     } else {
-      repairs.push(`Dropped the optional ${box.type} box: ${[...ownProblems, ...faults, ...(good.length < min ? [`fewer than ${min} usable items`] : [])].join('; ')}`);
+      repairs.push(
+        `Dropped the optional ${box.type} box: ${[...ownProblems, ...faults, ...(good.length < min ? [`fewer than ${min} usable items`] : [])].join('; ')}`,
+      );
     }
   });
   return { boxes: kept, repairs };
@@ -99,11 +116,19 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
     if (missing.length) problems.push(`The ${template} template requires these info boxes: ${missing.join(', ')}.`);
   }
   const experience = sources.filter(({ kind }) => kind === EXPERIENCE_KIND);
-  if (experience.length && !boxes.some((box) => box.type === 'callout' && box.title === EXPERIENCE_TITLE
-    && box.items.some((item) => experience.some(({ id }) => id === item.sourceId) && quotedSource(item, sources)))) {
+  if (
+    experience.length &&
+    !boxes.some(
+      (box) =>
+        box.type === 'callout' &&
+        box.title === EXPERIENCE_TITLE &&
+        box.items.some((item) => experience.some(({ id }) => id === item.sourceId) && quotedSource(item, sources)),
+    )
+  ) {
     problems.push(`Add a callout titled "${EXPERIENCE_TITLE}" quoting the Intelleo experience source.`);
   }
-  if (new Set(boxes.map(({ type }) => type)).size !== boxes.length) problems.push('Use each info box type at most once.');
+  if (new Set(boxes.map(({ type }) => type)).size !== boxes.length)
+    problems.push('Use each info box type at most once.');
 
   const validated = boxes.map((box, index) => {
     const own = boxProblems(box, sections);
@@ -115,12 +140,16 @@ export function validateInfoboxes(boxes, { template, sources, sections }) {
       const { problems: itemProblems, source, text, label } = itemCheck(box, item, sources);
       itemProblems.forEach((message) => fail(index, message));
       return {
-        ...(label && { label }), text,
+        ...(label && { label }),
+        text,
         ...(box.type === 'metrics' && { value: clean(item.value) }),
         ...(source && { source: source.url }),
       };
     });
-    return { placement: box.placement, box: { type: box.type, ...(clean(box.title) && { title: clean(box.title) }), items } };
+    return {
+      placement: box.placement,
+      box: { type: box.type, ...(clean(box.title) && { title: clean(box.title) }), items },
+    };
   });
   throwAll(problems);
   return validated;
@@ -137,8 +166,10 @@ export function withoutUnbackedExperience(boxes, sources) {
 
 /** Why an item's quote was not accepted, with the fix. */
 function unquotedReason({ sourceId, excerpt }, sources) {
-  if (!sources.some(({ id }) => id === sourceId)) return `source ID ${sourceId ?? '(none)'} is not one of the brief's sources; each sourced item needs a source ID and an exact quote from that source.`;
-  if (clean(excerpt).length < 12) return 'the quote is missing or shorter than 12 characters; give an exact quote from that source.';
+  if (!sources.some(({ id }) => id === sourceId))
+    return `source ID ${sourceId ?? '(none)'} is not one of the brief's sources; each sourced item needs a source ID and an exact quote from that source.`;
+  if (clean(excerpt).length < 12)
+    return 'the quote is missing or shorter than 12 characters; give an exact quote from that source.';
   return `the quote "${clean(excerpt).slice(0, 120)}" is not in source ${sourceId}; copy an exact quote from that source's excerpts, or drop the source ID if the item is your own summary.`;
 }
 
@@ -153,12 +184,15 @@ export function placeMarkers(body, placements) {
   const after = new Map();
   for (const { marker, placement } of placements) {
     if (placement < 0 || placement > headings.length) throw new Error(`${marker} has no section ${placement}.`);
-    const anchor = placement === 0
-      ? (headings[0] ?? blocks.length) - 1
-      : Math.min(headings[placement - 1] + 1, (headings[placement] ?? blocks.length) - 1);
+    const anchor =
+      placement === 0
+        ? (headings[0] ?? blocks.length) - 1
+        : Math.min(headings[placement - 1] + 1, (headings[placement] ?? blocks.length) - 1);
     after.set(anchor, [...(after.get(anchor) ?? []), marker]);
   }
-  return [...(after.get(-1) ?? []), ...blocks.flatMap((block, index) => [block, ...(after.get(index) ?? [])])].join('\n\n');
+  return [...(after.get(-1) ?? []), ...blocks.flatMap((block, index) => [block, ...(after.get(index) ?? [])])].join(
+    '\n\n',
+  );
 }
 
 export const sectionCount = (body) => body.split('\n').filter((line) => /^##\s/.test(line)).length;

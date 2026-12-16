@@ -13,11 +13,14 @@ const SITE = 'https://www.intelleo.in';
  */
 function contentDates() {
   const dates = new Map();
-  for (const [dir, route] of [['src/content/blog', 'blog'], ['src/content/experience', 'experience']]) {
+  for (const [dir, route] of [
+    ['src/content/blog', 'blog'],
+    ['src/content/experience', 'experience'],
+  ]) {
     if (!existsSync(dir)) continue;
     for (const file of readdirSync(dir).filter((name) => name.endsWith('.md') && !name.startsWith('_'))) {
       const front = readFileSync(`${dir}/${file}`, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      const data = front ? parseYaml(front[1]) ?? {} : {};
+      const data = front ? (parseYaml(front[1]) ?? {}) : {};
       const date = new Date(data.updatedDate ?? data.publishDate);
       if (data.draft !== true && Number.isFinite(date.valueOf())) {
         dates.set(`${SITE}/${route}/${file.replace(/\.md$/, '')}/`, date.toISOString());

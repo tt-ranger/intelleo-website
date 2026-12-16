@@ -57,9 +57,15 @@ export function relevantExperience(entries, { subject, cluster }) {
 
 export function experienceSource(entry, id) {
   return {
-    id, url: `${SITE_URL}/experience/${entry.slug}`, title: entry.data.title, publisher: 'Intelleo',
-    kind: EXPERIENCE_KIND, date: new Date(entry.data.updatedDate ?? entry.data.publishDate).toISOString(),
-    lead: false, event: null, excerpts: excerptsOf(entry.body),
+    id,
+    url: `${SITE_URL}/experience/${entry.slug}`,
+    title: entry.data.title,
+    publisher: 'Intelleo',
+    kind: EXPERIENCE_KIND,
+    date: new Date(entry.data.updatedDate ?? entry.data.publishDate).toISOString(),
+    lead: false,
+    event: null,
+    excerpts: excerptsOf(entry.body),
   };
 }
 

@@ -55,7 +55,8 @@ export function snapshotSite(id, home = editorialHome()) {
   cpSync('dist', target, { recursive: true });
   return target;
 }
-export const removeSnapshot = (id, home = editorialHome()) => rmSync(join(home, 'pending', String(id)), { recursive: true, force: true });
+export const removeSnapshot = (id, home = editorialHome()) =>
+  rmSync(join(home, 'pending', String(id)), { recursive: true, force: true });
 
 export function shell(command, args, options = {}) {
   return execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options }).trim();
@@ -67,7 +68,11 @@ export function acquireLock(path) {
   if (existsSync(path)) {
     const pid = Number(readFileSync(path, 'utf8'));
     let alive;
-    try { alive = Number.isInteger(pid) && pid > 0 && process.kill(pid, 0); } catch { alive = false; }
+    try {
+      alive = Number.isInteger(pid) && pid > 0 && process.kill(pid, 0);
+    } catch {
+      alive = false;
+    }
     if (alive) throw new Error(`Another editorial run is active (PID ${pid}).`);
     rmSync(path, { force: true });
   }
@@ -95,7 +100,8 @@ const CHANGE_LABELS = { edit: 'Edit', unpublish: 'Unpublish', republish: 'Republ
  */
 export function changedArticle(current, { action, markdown, base }) {
   if (action === 'edit') {
-    if (base !== contentHash(current)) throw new Error('The article changed on main after you opened it; reopen it in the desk and edit again.');
+    if (base !== contentHash(current))
+      throw new Error('The article changed on main after you opened it; reopen it in the desk and edit again.');
     return markdown;
   }
   if (action === 'unpublish') return setFrontmatter(current, 'draft', 'true');
@@ -105,13 +111,35 @@ export function changedArticle(current, { action, markdown, base }) {
 
 export class DailyPublisher {
   constructor({
-    store, run, illustrate = null, drawMascot = null, sh = shell, now = Date.now(), log = console.log,
+    store,
+    run,
+    illustrate = null,
+    drawMascot = null,
+    sh = shell,
+    now = Date.now(),
+    log = console.log,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    pipeline = { refreshSources, draftArticle, findCorrection }, live = verifyLive,
+    pipeline = { refreshSources, draftArticle, findCorrection },
+    live = verifyLive,
     waits = { merge: 25 * MINUTE, live: 10 * MINUTE, poll: 30_000 },
-    snapshot = snapshotSite, unsnapshot = removeSnapshot,
+    snapshot = snapshotSite,
+    unsnapshot = removeSnapshot,
   }) {
-    Object.assign(this, { store, run, illustrate, drawMascot, sh, now, log, sleep, pipeline, live, waits, snapshot, unsnapshot });
+    Object.assign(this, {
+      store,
+      run,
+      illustrate,
+      drawMascot,
+      sh,
+      now,
+      log,
+      sleep,
+      pipeline,
+      live,
+      waits,
+      snapshot,
+      unsnapshot,
+    });
     this.day = editorialDay(now);
   }
 
@@ -125,7 +153,9 @@ export class DailyPublisher {
       const publishAt = first + offset * DAY_MS;
       const holders = this.store.dayHolders(editorialDay(publishAt));
       if (!holders.length) return { publishAt, replace: [] };
-      const replaceable = holders.every((run) => ['pending', 'paused'].includes(run.status) && run.origin !== 'curated');
+      const replaceable = holders.every(
+        (run) => ['pending', 'paused'].includes(run.status) && run.origin !== 'curated',
+      );
       if (curated && replaceable) return { publishAt, replace: holders };
     }
     return null;
@@ -137,7 +167,8 @@ export class DailyPublisher {
     await this.checkOpenRuns();
     this.store.expirePaused(this.now);
     const brief = briefId ? this.store.getBrief(briefId) : this.store.nextQueuedBrief();
-    if (briefId && (!brief || !['queued', 'generating'].includes(brief.status))) throw new Error(`Brief ${briefId} is not waiting to be drafted.`);
+    if (briefId && (!brief || !['queued', 'generating'].includes(brief.status)))
+      throw new Error(`Brief ${briefId} is not waiting to be drafted.`);
     const slot = force ? { publishAt: publishSlot(this.now), replace: [] } : this.chooseSlot(Boolean(brief));
     const outcome = { day: slot ? editorialDay(slot.publishAt) : null, ...(brief && { brief: brief.id }) };
     // The scheduled run (no brief named by the desk) reads the feeds every day, whether or not it drafts: feeds keep
@@ -145,34 +176,55 @@ export class DailyPublisher {
     const scheduled = !briefId;
     if (!slot) {
       this.log(JSON.stringify({ article: 'already drafted or published', day: editorialDay(publishSlot(this.now)) }));
-      if (brief) this.store.updateBrief(brief.id, { status: 'queued', reason: 'No free slot in the next 7 days; still queued.' });
+      if (brief)
+        this.store.updateBrief(brief.id, {
+          status: 'queued',
+          reason: 'No free slot in the next 7 days; still queued.',
+        });
       if (scheduled) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
       return outcome;
     }
-    const curated = brief && { leadUrl: brief.lead_url, sourceUrls: brief.source_urls, notes: brief.notes, format: brief.format };
+    const curated = brief && {
+      leadUrl: brief.lead_url,
+      sourceUrls: brief.source_urls,
+      notes: brief.notes,
+      format: brief.format,
+    };
     this.prepareCheckout();
     try {
-      outcome.article = await this.attempt('article', async (runId) => {
-        // A brief the desk drafts now was chosen from the pool, so refreshing it would only cost time.
-        if (scheduled) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
-        return this.pipeline.draftArticle(this.store, this.run, {
-          now: this.now, publishAt: slot.publishAt, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, curated,
-          stage: (artifact, options) => this.stage(artifact, options),
-          record: (entry) => this.store.saveAttempt(runId, entry),
-        });
-      }, { day: outcome.day, finish: (id, _kind, artifact) => this.hold(id, artifact, slot.publishAt) });
+      outcome.article = await this.attempt(
+        'article',
+        async (runId) => {
+          // A brief the desk drafts now was chosen from the pool, so refreshing it would only cost time.
+          if (scheduled) await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
+          return this.pipeline.draftArticle(this.store, this.run, {
+            now: this.now,
+            publishAt: slot.publishAt,
+            illustrate: this.illustrate,
+            drawMascot: this.drawMascot,
+            log: this.log,
+            curated,
+            stage: (artifact, options) => this.stage(artifact, options),
+            record: (entry) => this.store.saveAttempt(runId, entry),
+          });
+        },
+        { day: outcome.day, finish: (id, _kind, artifact) => this.hold(id, artifact, slot.publishAt) },
+      );
     } catch (error) {
       if (brief) this.store.updateBrief(brief.id, { status: 'failed', reason: error.message });
       throw error;
     }
     if (brief) {
       const drafted = outcome.article.status === 'pending';
-      this.store.updateBrief(brief.id, drafted
-        ? { status: 'drafted', runId: outcome.article.run }
-        : { status: 'failed', reason: outcome.article.reason });
+      this.store.updateBrief(
+        brief.id,
+        drafted
+          ? { status: 'drafted', runId: outcome.article.run }
+          : { status: 'failed', reason: outcome.article.reason },
+      );
       if (drafted) {
         for (const run of slot.replace) {
-          this.store.updateRun(run.id, { status: 'nixed', reason: 'Replaced by the editor\'s curated draft.' });
+          this.store.updateRun(run.id, { status: 'nixed', reason: "Replaced by the editor's curated draft." });
           this.unsnapshot(run.id);
         }
       }
@@ -191,15 +243,41 @@ export class DailyPublisher {
     const blockers = artifact.facts?.pass === false ? artifact.facts.blockers.length : 0;
     const issues = `${blockers} issue${blockers === 1 ? '' : 's'}`;
     this.store.updateRun(id, {
-      status: 'pending', publish_at: new Date(publishAt).toISOString(), origin: artifact.origin ?? 'automatic',
+      status: 'pending',
+      publish_at: new Date(publishAt).toISOString(),
+      origin: artifact.origin ?? 'automatic',
       ...(blockers && { reason: `${issues} open: publishes with errors at its slot unless you fix, pause or nix it.` }),
     });
     const { title } = parseArticleText(artifact.markdown, `${artifact.slug}.md`).data;
-    const at = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(publishAt);
-    if (blockers) this.notify(`Draft has ${issues}: ${title}`, `Publishes with errors at ${at} IST unless you fix, pause or nix it. ${DESK_URL}`);
+    const at = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(publishAt);
+    if (blockers)
+      this.notify(
+        `Draft has ${issues}: ${title}`,
+        `Publishes with errors at ${at} IST unless you fix, pause or nix it. ${DESK_URL}`,
+      );
     else this.notify(`Draft ready: ${title}`, `Publishes ${at} IST unless you nix, pause or edit it. ${DESK_URL}`);
-    this.log(JSON.stringify({ day: editorialDay(publishAt), article: blockers ? 'held' : 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { blockers }) }));
-    return { status: 'pending', slug: artifact.slug, run: id, publishAt: new Date(publishAt).toISOString(), ...(blockers && { held: blockers }) };
+    this.log(
+      JSON.stringify({
+        day: editorialDay(publishAt),
+        article: blockers ? 'held' : 'pending',
+        slug: artifact.slug,
+        run: id,
+        publishAt: new Date(publishAt).toISOString(),
+        ...(blockers && { blockers }),
+      }),
+    );
+    return {
+      status: 'pending',
+      slug: artifact.slug,
+      run: id,
+      publishAt: new Date(publishAt).toISOString(),
+      ...(blockers && { held: blockers }),
+    };
   }
 
   /**
@@ -212,14 +290,27 @@ export class DailyPublisher {
    * open gaps. They clear when a later edit checks clean.
    */
   recordIssues(runId, artifact) {
-    const issues = artifact.facts?.pass ? [] : artifact.facts?.blockers ?? [];
+    const issues = artifact.facts?.pass ? [] : (artifact.facts?.blockers ?? []);
     const open = artifact.evidence?.brief?.composition?.open ?? [];
     this.store.recordIssues(artifact.slug, { runId, issues, open }, this.now);
-    if (issues.length || open.length) this.log(JSON.stringify({ article: 'published with errors', run: runId, slug: artifact.slug, issues: issues.length, open: open.length }));
+    if (issues.length || open.length)
+      this.log(
+        JSON.stringify({
+          article: 'published with errors',
+          run: runId,
+          slug: artifact.slug,
+          issues: issues.length,
+          open: open.length,
+        }),
+      );
   }
 
   notify(summary, body) {
-    try { this.sh('notify-send', ['--app-name=Intelleo editorial', summary, body]); } catch { /* No desktop session: the log is enough. */ }
+    try {
+      this.sh('notify-send', ['--app-name=Intelleo editorial', summary, body]);
+    } catch {
+      /* No desktop session: the log is enough. */
+    }
   }
 
   /** 14:30: publishes every due draft that was not nixed or paused, then checks for corrections. */
@@ -237,7 +328,10 @@ export class DailyPublisher {
       try {
         artifactPaths(artifact);
       } catch {
-        this.store.updateRun(run.id, { reason: 'Waiting in the desk: the draft is not intact (its text, images or verdicts changed). Open it in the desk and save it again.' });
+        this.store.updateRun(run.id, {
+          reason:
+            'Waiting in the desk: the draft is not intact (its text, images or verdicts changed). Open it in the desk and save it again.',
+        });
         this.log(JSON.stringify({ article: 'held', run: run.id, slug: run.slug, reason: 'draft not intact' }));
         continue;
       }
@@ -256,12 +350,19 @@ export class DailyPublisher {
     }
     if (!this.store.succeededToday(this.day, 'correction')) {
       this.prepareCheckout();
-      outcome.correction = await this.attempt('correction', async () => {
-        const artifact = await this.pipeline.findCorrection(this.store, this.run,
-          { corpus: listPublished(), registry: loadRegistry(), now: this.now });
-        if (artifact) await this.stage(artifact);
-        return artifact;
-      }, { quietSkip: true });
+      outcome.correction = await this.attempt(
+        'correction',
+        async () => {
+          const artifact = await this.pipeline.findCorrection(this.store, this.run, {
+            corpus: listPublished(),
+            registry: loadRegistry(),
+            now: this.now,
+          });
+          if (artifact) await this.stage(artifact);
+          return artifact;
+        },
+        { quietSkip: true },
+      );
     }
     outcome.spentUsd = (this.store.spentMicros(this.day) / 1e6).toFixed(4);
     this.log(JSON.stringify({ summary: outcome }));
@@ -272,7 +373,8 @@ export class DailyPublisher {
   async previewRun(id) {
     this.mode = { dryRun: false, noPush: false };
     const run = this.store.getRun(id);
-    if (!run?.draft || !['pending', 'paused'].includes(run.status)) throw new Error(`Run ${id} is not a draft in the review window.`);
+    if (!run?.draft || !['pending', 'paused'].includes(run.status))
+      throw new Error(`Run ${id} is not a draft in the review window.`);
     this.prepareCheckout();
     try {
       await this.stage(run.draft, { verified: false });
@@ -297,7 +399,8 @@ export class DailyPublisher {
       const current = readFileSync(path, 'utf8');
       markdown = changedArticle(current, run.draft);
       const files = changeFiles(run.slug, run.draft.files);
-      if (markdown === current && !files.length) throw new Error('Nothing to change: the article on main already reads this way.');
+      if (markdown === current && !files.length)
+        throw new Error('Nothing to change: the article on main already reads this way.');
       writeFileSync(path, markdown);
       for (const [file, encoded] of files) {
         if (encoded === null) rmSync(file, { force: true });
@@ -326,19 +429,30 @@ export class DailyPublisher {
       outcome.article = await this.attempt('article', async () => {
         await this.pipeline.refreshSources(this.store, this.run, { now: this.now, log: this.log });
         return this.pipeline.draftArticle(this.store, this.run, {
-          now: this.now, illustrate: this.illustrate, drawMascot: this.drawMascot, log: this.log, stage: (artifact) => this.stage(artifact),
+          now: this.now,
+          illustrate: this.illustrate,
+          drawMascot: this.drawMascot,
+          log: this.log,
+          stage: (artifact) => this.stage(artifact),
         });
       });
     }
     // Corrections reuse what is left of the day's budget, after the article.
     if (!dryRun && !noPush && !this.store.succeededToday(this.day, 'correction')) {
       this.prepareCheckout();
-      outcome.correction = await this.attempt('correction', async () => {
-        const artifact = await this.pipeline.findCorrection(this.store, this.run,
-          { corpus: listPublished(), registry: loadRegistry(), now: this.now });
-        if (artifact) await this.stage(artifact);
-        return artifact;
-      }, { quietSkip: true });
+      outcome.correction = await this.attempt(
+        'correction',
+        async () => {
+          const artifact = await this.pipeline.findCorrection(this.store, this.run, {
+            corpus: listPublished(),
+            registry: loadRegistry(),
+            now: this.now,
+          });
+          if (artifact) await this.stage(artifact);
+          return artifact;
+        },
+        { quietSkip: true },
+      );
     }
     outcome.spentUsd = (this.store.spentMicros(this.day) / 1e6).toFixed(4);
     this.log(JSON.stringify({ summary: outcome }));
@@ -378,7 +492,8 @@ export class DailyPublisher {
 
   /** The run needs a clean checkout of the latest main, so the PR contains only the article. */
   prepareCheckout() {
-    if (this.git('status', '--porcelain')) throw new Error('The working tree has uncommitted changes; the editorial run needs a clean checkout.');
+    if (this.git('status', '--porcelain'))
+      throw new Error('The working tree has uncommitted changes; the editorial run needs a clean checkout.');
     const branch = this.git('rev-parse', '--abbrev-ref', 'HEAD');
     // A dry run never pushes, so it may test any branch.
     if (this.mode.dryRun) {
@@ -409,7 +524,8 @@ export class DailyPublisher {
   /** Writes the article, then proves it passes the gate and builds. Reverts the files if not. */
   async stage(artifact, { verified = true } = {}) {
     const files = artifactPaths(artifact, { verified });
-    if (!artifact.correction && files.some(([path]) => existsSync(path))) throw new Error('The article would overwrite existing content.');
+    if (!artifact.correction && files.some(([path]) => existsSync(path)))
+      throw new Error('The article would overwrite existing content.');
     for (const [path, encoded] of files) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, Buffer.from(encoded, 'base64'));
@@ -425,7 +541,11 @@ export class DailyPublisher {
       this.sh('npm', ['run', 'build'], { timeout: 5 * MINUTE });
     } catch (error) {
       for (const path of paths) {
-        try { this.git('checkout', '--quiet', 'HEAD', '--', path); } catch { rmSync(path, { force: true }); }
+        try {
+          this.git('checkout', '--quiet', 'HEAD', '--', path);
+        } catch {
+          rmSync(path, { force: true });
+        }
       }
       // The gate prints errors first after its FAIL line; a build failure ends with its cause.
       const lines = `${error.stdout ?? ''}${error.stderr ?? ''}`.split('\n').filter(Boolean);
@@ -449,7 +569,12 @@ export class DailyPublisher {
     try {
       this.git('checkout', '--quiet', '-b', branch);
       this.git('add', '--', ...this.files);
-      const verb = kind === 'change' ? `content: ${artifact.action}` : kind === 'correction' ? 'content: correct' : 'content: publish';
+      const verb =
+        kind === 'change'
+          ? `content: ${artifact.action}`
+          : kind === 'correction'
+            ? 'content: correct'
+            : 'content: publish';
       this.git('commit', '--quiet', '-m', `${verb} ${artifact.slug}`);
       this.store.updateRun(id, { branch });
       if (this.mode.noPush) {
@@ -460,9 +585,18 @@ export class DailyPublisher {
       }
       this.git('push', '--quiet', '-u', 'origin', branch);
       pushed = true;
-      const url = this.sh('gh', ['pr', 'create', '--base', 'main', '--head', branch,
-        '--title', `${kind === 'change' ? CHANGE_LABELS[artifact.action] : kind === 'correction' ? 'Correction' : 'Article'}: ${title}`,
-        '--body', kind === 'change' ? this.changeBody(artifact) : this.prBody(artifact)]);
+      const url = this.sh('gh', [
+        'pr',
+        'create',
+        '--base',
+        'main',
+        '--head',
+        branch,
+        '--title',
+        `${kind === 'change' ? CHANGE_LABELS[artifact.action] : kind === 'correction' ? 'Correction' : 'Article'}: ${title}`,
+        '--body',
+        kind === 'change' ? this.changeBody(artifact) : this.prBody(artifact),
+      ]);
       const pr = Number(url.match(/\/pull\/(\d+)/)?.[1]);
       if (!pr) throw new Error(`Could not read the PR number from: ${url}`);
       this.store.updateRun(id, { status: 'opened', pr });
@@ -471,11 +605,20 @@ export class DailyPublisher {
       this.log(JSON.stringify({ day: this.day, [kind]: 'opened', slug: artifact.slug, pr, url }));
     } catch (error) {
       if (pushed) {
-        try { this.git('push', '--quiet', 'origin', '--delete', branch); } catch { /* Best effort. */ }
+        try {
+          this.git('push', '--quiet', 'origin', '--delete', branch);
+        } catch {
+          /* Best effort. */
+        }
       }
       this.discardChanges();
-      try { this.git('branch', '-D', branch); } catch { /* It may not exist yet. */ }
-      if (this.store.getRun(id).status !== 'opened') this.store.updateRun(id, { status: 'failed', reason: error.message });
+      try {
+        this.git('branch', '-D', branch);
+      } catch {
+        /* It may not exist yet. */
+      }
+      if (this.store.getRun(id).status !== 'opened')
+        this.store.updateRun(id, { status: 'failed', reason: error.message });
       throw error;
     }
     this.git('checkout', '--quiet', this.origin);
@@ -493,8 +636,8 @@ export class DailyPublisher {
       artifact.override?.automatic
         ? `- Published with errors: ${artifact.facts?.blockers?.length ?? 0} open fact-check or editorial issues, recorded in the desk to fix and republish`
         : artifact.override
-        ? `- Fact-check: published over its blockers by ${artifact.override.by}: ${artifact.override.reason}`
-        : `- Fact-check and editorial review: passed${artifact.editorial?.reviewedBy ? `; reviewed and edited by ${artifact.editorial.reviewedBy}` : ''}`,
+          ? `- Fact-check: published over its blockers by ${artifact.override.by}: ${artifact.override.reason}`
+          : `- Fact-check and editorial review: passed${artifact.editorial?.reviewedBy ? `; reviewed and edited by ${artifact.editorial.reviewedBy}` : ''}`,
       ...(artifact.correction ? [`- ${artifact.correction}`] : []),
       '',
       'Auto-merge is on: GitHub merges this once `content-quality` passes.',
@@ -505,11 +648,21 @@ export class DailyPublisher {
     return [
       `${CHANGE_LABELS[change.action]} requested by ${change.by ?? 'the editor'} in the editor's desk.`,
       '',
-      ...(change.action === 'edit' ? [change.facts
-        ? `- Fact-check of the edited text: ${change.facts.pass ? 'passed' : `objected; published anyway: ${change.note}`}`
-        : '- No evidence on file for this article, so only the quality gate checked the edit.'] : []),
-      ...(change.files?.length ? [`- Images: ${change.files.map(([path, data]) => `${data === null ? 'removed' : 'updated'} \`${path}\``).join(', ')}`] : []),
-      ...(change.action === 'unpublish' ? ['- Sets `draft: true`: the page leaves the site, the file stays so it can be republished.'] : []),
+      ...(change.action === 'edit'
+        ? [
+            change.facts
+              ? `- Fact-check of the edited text: ${change.facts.pass ? 'passed' : `objected; published anyway: ${change.note}`}`
+              : '- No evidence on file for this article, so only the quality gate checked the edit.',
+          ]
+        : []),
+      ...(change.files?.length
+        ? [
+            `- Images: ${change.files.map(([path, data]) => `${data === null ? 'removed' : 'updated'} \`${path}\``).join(', ')}`,
+          ]
+        : []),
+      ...(change.action === 'unpublish'
+        ? ['- Sets `draft: true`: the page leaves the site, the file stays so it can be republished.']
+        : []),
       ...(change.note && change.action !== 'edit' ? [`- Note: ${change.note}`] : []),
       '',
       'Auto-merge is on: GitHub merges this once `content-quality` passes.',
@@ -533,7 +686,8 @@ export class DailyPublisher {
     if (run.kind === 'change') return this.settle(run, state, true);
     const liveDeadline = Date.now() + this.waits.live;
     while (!(await this.live(run.draft))) {
-      if (Date.now() >= liveDeadline) return { status: 'opened', pr: run.pr, slug: run.slug, note: 'merged; not live yet' };
+      if (Date.now() >= liveDeadline)
+        return { status: 'opened', pr: run.pr, slug: run.slug, note: 'merged; not live yet' };
       await this.sleep(this.waits.poll);
     }
     return this.settle(run, state, true);
@@ -547,8 +701,19 @@ export class DailyPublisher {
       return { status, pr: run.pr, slug: run.slug };
     }
     if (state.state === 'CLOSED') {
-      this.store.updateRun(run.id, { status: 'failed', reason: 'The PR was closed without merging (check content-quality).' });
-      this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: 'failed', slug: run.slug, pr: run.pr, reason: 'PR closed' }));
+      this.store.updateRun(run.id, {
+        status: 'failed',
+        reason: 'The PR was closed without merging (check content-quality).',
+      });
+      this.log(
+        JSON.stringify({
+          day: run.editorial_day,
+          [run.kind]: 'failed',
+          slug: run.slug,
+          pr: run.pr,
+          reason: 'PR closed',
+        }),
+      );
       return { status: 'failed', pr: run.pr, slug: run.slug };
     }
     return { status: 'opened', pr: run.pr, slug: run.slug };
@@ -558,7 +723,7 @@ export class DailyPublisher {
   async checkOpenRuns() {
     for (const run of this.store.openRuns()) {
       const state = this.prState(run.pr);
-      if (state.state === 'MERGED') this.settle(run, state, run.kind === 'change' || await this.live(run.draft));
+      if (state.state === 'MERGED') this.settle(run, state, run.kind === 'change' || (await this.live(run.draft)));
       else this.settle(run, state);
     }
   }
@@ -579,7 +744,11 @@ async function replay(args) {
   const store = openStore();
   try {
     const results = await replayRun(store, runId, {
-      attempt, factCheck, run: factCheck ? modelClient(store) : null, corpus: listPublished(), registry: loadRegistry(),
+      attempt,
+      factCheck,
+      run: factCheck ? modelClient(store) : null,
+      corpus: listPublished(),
+      registry: loadRegistry(),
     });
     for (const result of results) console.log(JSON.stringify(result));
   } finally {
@@ -596,12 +765,21 @@ async function main() {
   const days = daysAt >= 0 ? Number(args.splice(daysAt, 1)[0].slice('--days='.length)) : 90;
   if (daysAt >= 0 && command !== 'seed') throw new Error('--days is only for seed.');
   const id = ['preview', 'apply'].includes(command) ? Number(args.shift()) : null;
-  if (['preview', 'apply'].includes(command) && !Number.isInteger(id)) throw new Error(`Usage: publish:daily ${command} <run-id>`);
+  if (['preview', 'apply'].includes(command) && !Number.isInteger(id))
+    throw new Error(`Usage: publish:daily ${command} <run-id>`);
   const briefAt = args.indexOf('--brief');
   const briefId = briefAt >= 0 ? Number(args.splice(briefAt, 2)[1]) : null;
-  if (briefAt >= 0 && (command !== 'draft' || !Number.isInteger(briefId))) throw new Error('Usage: publish:daily draft --brief <id>');
+  if (briefAt >= 0 && (command !== 'draft' || !Number.isInteger(briefId)))
+    throw new Error('Usage: publish:daily draft --brief <id>');
   const flags = new Set(args);
-  const allowed = { once: ['--dry-run', '--no-push', '--force'], draft: ['--force'], publish: [], preview: [], apply: [], seed: ['--dry-run'] }[command];
+  const allowed = {
+    once: ['--dry-run', '--no-push', '--force'],
+    draft: ['--force'],
+    publish: [],
+    preview: [],
+    apply: [],
+    seed: ['--dry-run'],
+  }[command];
   const unknown = [...flags].filter((flag) => !allowed.includes(flag));
   if (unknown.length) throw new Error(`Unknown option ${unknown.join(', ')} for ${command}.`);
   if (command === 'seed') {
@@ -618,12 +796,22 @@ async function main() {
   const store = openStore();
   try {
     const run = modelClient(store);
-    const publisher = new DailyPublisher({ store, run, illustrate: illustrationClient(store, run), drawMascot: mascotClient(store, run) });
+    const publisher = new DailyPublisher({
+      store,
+      run,
+      illustrate: illustrationClient(store, run),
+      drawMascot: mascotClient(store, run),
+    });
     if (command === 'draft') await publisher.draftDaily({ force: flags.has('--force'), briefId });
     else if (command === 'publish') await publisher.publishDue();
     else if (command === 'preview') await publisher.previewRun(id);
     else if (command === 'apply') await publisher.applyChange(id);
-    else await publisher.publishDaily({ dryRun: flags.has('--dry-run'), noPush: flags.has('--no-push'), force: flags.has('--force') });
+    else
+      await publisher.publishDaily({
+        dryRun: flags.has('--dry-run'),
+        noPush: flags.has('--no-push'),
+        force: flags.has('--force'),
+      });
   } finally {
     store.close();
     release();

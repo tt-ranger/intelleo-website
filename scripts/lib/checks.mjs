@@ -30,9 +30,7 @@ export function checkSubstance(article) {
   // Templated articles carry boxes and figures, so their prose floor is the template's.
   const template = TEMPLATES[article.data.template];
   const minimum = template ? template.words[0] : article.data.format === 'news' ? 500 : MIN_WORDS;
-  return n < minimum
-    ? [err('thin-content', `${n} words; minimum is ${minimum}.`)]
-    : [];
+  return n < minimum ? [err('thin-content', `${n} words; minimum is ${minimum}.`)] : [];
 }
 
 export function checkSources(article) {
@@ -40,13 +38,21 @@ export function checkSources(article) {
   const sources = article.data.sources ?? [];
   const minimum = BASIS_SOURCES[article.data.basis] ?? MIN_SOURCES;
   if (sources.length < minimum) {
-    out.push(err('few-sources', `${sources.length} sources; minimum is ${minimum}${article.data.basis ? ` for basis "${article.data.basis}"` : ''}.`));
+    out.push(
+      err(
+        'few-sources',
+        `${sources.length} sources; minimum is ${minimum}${article.data.basis ? ` for basis "${article.data.basis}"` : ''}.`,
+      ),
+    );
   }
   // Every figure taken from a paper is credited, and every credit names a figure the body shows with the credit.
   for (const { src, credit } of article.data.figureCredits ?? []) {
-    const shown = [...(article.body ?? '').matchAll(/!\[[^\]]*\]\(([^)\s]+)\)\s*\n\s*\n\*Figure \d+: (.*)\*/g)].find(([, url]) => url === src);
+    const shown = [...(article.body ?? '').matchAll(/!\[[^\]]*\]\(([^)\s]+)\)\s*\n\s*\n\*Figure \d+: (.*)\*/g)].find(
+      ([, url]) => url === src,
+    );
     if (!shown) out.push(err('figure-credit', `${src} is credited but not shown in the body.`));
-    else if (!shown[2].includes(credit.slice(0, 40))) out.push(err('figure-credit', `${src} must carry its credit in its caption.`));
+    else if (!shown[2].includes(credit.slice(0, 40)))
+      out.push(err('figure-credit', `${src} must carry its credit in its caption.`));
   }
   if (new Set(sources.map((source) => source?.url)).size < sources.length) {
     out.push(err('duplicate-source', 'Each citation must refer to a distinct URL.'));
@@ -77,7 +83,12 @@ export function checkQuestionHeadings(article) {
   // Templates set their own section style (steps, criteria), so question headings are advisory there.
   const level = article.data.template ? warn : err;
   return ratio < 0.5
-    ? [level('headings-not-questions', `${questions.length}/${h2s.length} H2s are questions; need at least half. Question headings match how people query engines.`)]
+    ? [
+        level(
+          'headings-not-questions',
+          `${questions.length}/${h2s.length} H2s are questions; need at least half. Question headings match how people query engines.`,
+        ),
+      ]
     : [];
 }
 
@@ -91,21 +102,29 @@ export function checkTemplateIntegrity(article) {
   const markers = [...prose(article.body).matchAll(BOX_MARKER)].map(([, n]) => Number(n));
   const expected = boxes.map((_, index) => index + 1);
   if (markers.length !== expected.length || expected.some((n) => !markers.includes(n))) {
-    out.push(err('infobox-markers', `Place each of the ${boxes.length} info boxes exactly once with {{box-N}}; found ${markers.length} markers.`));
+    out.push(
+      err(
+        'infobox-markers',
+        `Place each of the ${boxes.length} info boxes exactly once with {{box-N}}; found ${markers.length} markers.`,
+      ),
+    );
   }
   const template = TEMPLATES[article.data.template];
   if (template) {
     const missing = template.boxes.required.filter((type) => !boxes.some((box) => box.type === type));
-    if (missing.length) out.push(err('infobox-missing', `The ${article.data.template} template needs ${missing.join(', ')} boxes.`));
+    if (missing.length)
+      out.push(err('infobox-missing', `The ${article.data.template} template needs ${missing.join(', ')} boxes.`));
   }
-  boxes.forEach((box, index) => box.items.forEach((item) => {
-    if (itemWords(item.text) > 14 || itemWords(item.label) > 8) {
-      out.push(err('infobox-wordy', `Info box ${index + 1} has an item over 14 words (or a label over 8).`));
-    }
-    if (box.type === 'metrics' && (!item.value || !item.source)) {
-      out.push(err('infobox-unsourced', `Info box ${index + 1}: each metric needs a value and a source.`));
-    }
-  }));
+  boxes.forEach((box, index) =>
+    box.items.forEach((item) => {
+      if (itemWords(item.text) > 14 || itemWords(item.label) > 8) {
+        out.push(err('infobox-wordy', `Info box ${index + 1} has an item over 14 words (or a label over 8).`));
+      }
+      if (box.type === 'metrics' && (!item.value || !item.source)) {
+        out.push(err('infobox-unsourced', `Info box ${index + 1}: each metric needs a value and a source.`));
+      }
+    }),
+  );
   return out;
 }
 
@@ -115,7 +134,9 @@ export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = 
   const pillar = `/topics/${article.data.cluster}`;
 
   if (!links.some((l) => l === pillar || l.startsWith(`${pillar}#`))) {
-    out.push(err('no-pillar-link', `No link to the cluster pillar ${pillar}. Orphaned articles are not crawled or cited.`));
+    out.push(
+      err('no-pillar-link', `No link to the cluster pillar ${pillar}. Orphaned articles are not crawled or cited.`),
+    );
   }
   const articleLinks = links.filter((l) => l.startsWith('/blog/'));
   // Same-batch articles resolve as link targets, but the sibling minimum below only counts already-published ones.
@@ -123,14 +144,25 @@ export function checkInternalLinks(article, { publishedSlugs = [], batchSlugs = 
   const valid = articleLinks.filter((l) => resolvable.has(l.replace(/^\/blog\//, '').replace(/\/$/, '')));
   const broken = articleLinks.filter((l) => !valid.includes(l));
 
-  for (const b of broken) out.push(err('broken-internal-link', `Internal link ${b} does not resolve to a published article.`));
+  for (const b of broken)
+    out.push(err('broken-internal-link', `Internal link ${b} does not resolve to a published article.`));
 
   // Only enforce sibling linking once the article's own cluster has enough published articles to link to.
   // Counting other clusters would push writers into forced, off-topic links.
   const prior = new Set(publishedSlugs);
-  const siblings = published.filter(({ slug, data }) => slug !== article.slug && prior.has(slug) && data.cluster === article.data.cluster);
-  if (siblings.length >= MIN_INTERNAL_LINKS && new Set(valid.map((link) => link.replace(/\/$/, ''))).size < MIN_INTERNAL_LINKS) {
-    out.push(err('few-internal-links', `${valid.length} in-body links to existing articles; need ${MIN_INTERNAL_LINKS} (${siblings.length} published in the ${article.data.cluster} cluster).`));
+  const siblings = published.filter(
+    ({ slug, data }) => slug !== article.slug && prior.has(slug) && data.cluster === article.data.cluster,
+  );
+  if (
+    siblings.length >= MIN_INTERNAL_LINKS &&
+    new Set(valid.map((link) => link.replace(/\/$/, ''))).size < MIN_INTERNAL_LINKS
+  ) {
+    out.push(
+      err(
+        'few-internal-links',
+        `${valid.length} in-body links to existing articles; need ${MIN_INTERNAL_LINKS} (${siblings.length} published in the ${article.data.cluster} cluster).`,
+      ),
+    );
   }
   return out;
 }
@@ -142,9 +174,7 @@ export function checkNewsFreshness(article, { maxAgeDays = 30, asOf = Date.now()
   if (age < 0) return [err('future-news-hook', 'The news event is dated in the future.')];
   if (Number.isNaN(age)) return [err('bad-news-date', 'newsHook.date is not a valid date.')];
   const limit = article.data.format === 'news' ? 3 : maxAgeDays;
-  return age > limit
-    ? [err('stale-news-hook', `News event is ${Math.round(age)} days old; limit is ${limit}.`)]
-    : [];
+  return age > limit ? [err('stale-news-hook', `News event is ${Math.round(age)} days old; limit is ${limit}.`)] : [];
 }
 
 export function checkSubjectCap(article, { registry, subjectCounts = {} }) {
@@ -153,14 +183,29 @@ export function checkSubjectCap(article, { registry, subjectCounts = {} }) {
     return [err('unknown-subject', `subject "${article.data.subject}" is not in subjects.yaml.`)];
   }
   if (meta.cluster !== article.data.cluster) {
-    return [err('subject-cluster-mismatch', `subject "${article.data.subject}" belongs to cluster "${meta.cluster}", not "${article.data.cluster}".`)];
+    return [
+      err(
+        'subject-cluster-mismatch',
+        `subject "${article.data.subject}" belongs to cluster "${meta.cluster}", not "${article.data.cluster}".`,
+      ),
+    ];
   }
   const current = subjectCounts[article.data.subject] ?? 0;
   if (current >= meta.cap) {
-    return [err('subject-at-cap', `subject "${article.data.subject}" already has ${current}/${meta.cap} articles in the rolling window.`)];
+    return [
+      err(
+        'subject-at-cap',
+        `subject "${article.data.subject}" already has ${current}/${meta.cap} articles in the rolling window.`,
+      ),
+    ];
   }
   if (current + 1 >= meta.cap - 1) {
-    return [warn('subject-near-cap', `subject "${article.data.subject}" will be at ${current + 1}/${meta.cap}. Plan replacements.`)];
+    return [
+      warn(
+        'subject-near-cap',
+        `subject "${article.data.subject}" will be at ${current + 1}/${meta.cap}. Plan replacements.`,
+      ),
+    ];
   }
   return [];
 }
@@ -171,7 +216,12 @@ export function checkClusterBalance(article, { clusterCounts = {}, total = 0, ma
   if (nextTotal < 10) return []; // share is meaningless on a tiny corpus
   const share = next / nextTotal;
   return share > maxShare
-    ? [warn('cluster-imbalance', `cluster "${article.data.cluster}" would be ${(share * 100).toFixed(0)}% of output; target is under ${(maxShare * 100).toFixed(0)}%.`)]
+    ? [
+        warn(
+          'cluster-imbalance',
+          `cluster "${article.data.cluster}" would be ${(share * 100).toFixed(0)}% of output; target is under ${(maxShare * 100).toFixed(0)}%.`,
+        ),
+      ]
     : [];
 }
 
@@ -190,7 +240,12 @@ export function checkClaimShape(article) {
     const hasYear = /\b(19|20)\d{2}\b/.test(line);
     const hasLink = /\]\(https?:\/\//.test(line);
     if (!hasYear || !hasLink) {
-      out.push(warn('unsourced-stat', `line ${i + 1}: statistic without ${!hasYear ? 'a date' : ''}${!hasYear && !hasLink ? ' and ' : ''}${!hasLink ? 'a source link' : ''}.`));
+      out.push(
+        warn(
+          'unsourced-stat',
+          `line ${i + 1}: statistic without ${!hasYear ? 'a date' : ''}${!hasYear && !hasLink ? ' and ' : ''}${!hasLink ? 'a source link' : ''}.`,
+        ),
+      );
     }
   });
   return out;
@@ -199,7 +254,11 @@ export function checkClaimShape(article) {
 /** Shingled Jaccard similarity — dependency-free near-duplicate detection. */
 export function similarity(a, b, k = 5) {
   const shingles = (t) => {
-    const w = t.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+    const w = t
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
     const set = new Set();
     for (let i = 0; i + k <= w.length; i++) set.add(w.slice(i, i + k).join(' '));
     return set;
@@ -213,8 +272,33 @@ export function similarity(a, b, k = 5) {
 }
 
 const ANGLE_STOPWORDS = new Set([
-  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'what', 'how', 'why', 'when', 'does', 'are', 'can',
-  'your', 'you', 'its', 'into', 'than', 'then', 'they', 'their', 'will', 'should', 'about', 'more', 'not',
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'what',
+  'how',
+  'why',
+  'when',
+  'does',
+  'are',
+  'can',
+  'your',
+  'you',
+  'its',
+  'into',
+  'than',
+  'then',
+  'they',
+  'their',
+  'will',
+  'should',
+  'about',
+  'more',
+  'not',
 ]);
 
 /**
@@ -222,8 +306,14 @@ const ANGLE_STOPWORDS = new Set([
  * same point in different words, which body shingles cannot see.
  */
 export function angleOverlap(a, b) {
-  const words = ({ data }) => new Set(`${data.title ?? ''} ${data.answer ?? ''}`.toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !ANGLE_STOPWORDS.has(w)));
+  const words = ({ data }) =>
+    new Set(
+      `${data.title ?? ''} ${data.answer ?? ''}`
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length > 2 && !ANGLE_STOPWORDS.has(w)),
+    );
   const A = words(a);
   const B = words(b);
   if (A.size === 0 || B.size === 0) return 0;
@@ -239,14 +329,24 @@ export function checkDuplication(article, { corpus = [], asOf = Date.now(), angl
     const age = (new Date(asOf).valueOf() - new Date(other.data.publishDate).valueOf()) / 86_400_000;
     const angle = age <= angleWindowDays ? angleOverlap(article, other) : 0;
     if (angle > ANGLE_THRESHOLD) {
-      out.push(err('duplicate-angle', `title and answer overlap ${(angle * 100).toFixed(0)}% with ${other.slug}; threshold is ${ANGLE_THRESHOLD * 100}%.`));
+      out.push(
+        err(
+          'duplicate-angle',
+          `title and answer overlap ${(angle * 100).toFixed(0)}% with ${other.slug}; threshold is ${ANGLE_THRESHOLD * 100}%.`,
+        ),
+      );
     }
     if (article.data.eventId && article.data.eventId === other.data.eventId) {
       out.push(err('duplicate-event', `Event already covered by ${other.slug}.`));
     }
     const s = similarity(article.body, other.body);
     if (s > DUPLICATE_THRESHOLD) {
-      out.push(err('duplicate-topic', `${(s * 100).toFixed(0)}% similar to ${other.slug}; threshold is ${DUPLICATE_THRESHOLD * 100}%.`));
+      out.push(
+        err(
+          'duplicate-topic',
+          `${(s * 100).toFixed(0)}% similar to ${other.slug}; threshold is ${DUPLICATE_THRESHOLD * 100}%.`,
+        ),
+      );
     }
     if (article.data.title.trim().toLowerCase() === other.data.title.trim().toLowerCase()) {
       out.push(err('duplicate-title', `title is identical to ${other.slug}.`));
@@ -256,12 +356,16 @@ export function checkDuplication(article, { corpus = [], asOf = Date.now(), angl
 }
 
 export function checkRateLimit(article, { published = [], maxPerDay = 4, dayLimits = {} }) {
-  if (!Number.isFinite(new Date(article.data.publishDate).valueOf())) return [err('bad-publish-date', 'Invalid publication date.')];
+  if (!Number.isFinite(new Date(article.data.publishDate).valueOf()))
+    return [err('bad-publish-date', 'Invalid publication date.')];
   const day = editorialDay(article.data.publishDate);
   // Dated one-off exceptions (e.g. a launch batch) from subjects.yaml balance.dayLimits.
   const limit = dayLimits[day] ?? maxPerDay;
   const sameDay = published.filter(
-    (p) => p.slug !== article.slug && Number.isFinite(new Date(p.data.publishDate).valueOf()) && editorialDay(p.data.publishDate) === day,
+    (p) =>
+      p.slug !== article.slug &&
+      Number.isFinite(new Date(p.data.publishDate).valueOf()) &&
+      editorialDay(p.data.publishDate) === day,
   );
   return sameDay.length >= limit
     ? [err('rate-limit', `${sameDay.length} articles already published on ${day}; limit is ${limit}/day.`)]
@@ -276,14 +380,24 @@ export const GROUNDING_SINCE = '2026-12-04';
 export function uncitedSections(article) {
   const { data, body } = article;
   if (!data.automated || !data.publishDate || new Date(data.publishDate) < new Date(GROUNDING_SINCE)) return [];
-  return body.split(/^## /m).slice(1).filter((section) => !/\]\(https?:\/\/[^)]+\)/.test(section))
+  return body
+    .split(/^## /m)
+    .slice(1)
+    .filter((section) => !/\]\(https?:\/\/[^)]+\)/.test(section))
     .map((section) => section.split('\n')[0].trim());
 }
 
 /** Each H2 section of a grounded automated article cites at least one source with an inline external link. */
 export function checkSectionCitations(article) {
   const bare = uncitedSections(article);
-  return bare.length ? [err('uncited-section', `Each section must cite a source; these do not: ${bare.map((title) => `"${title}"`).join(', ')}.`)] : [];
+  return bare.length
+    ? [
+        err(
+          'uncited-section',
+          `Each section must cite a source; these do not: ${bare.map((title) => `"${title}"`).join(', ')}.`,
+        ),
+      ]
+    : [];
 }
 
 export function runPureChecks(article, ctx) {
@@ -300,6 +414,10 @@ export function runPureChecks(article, ctx) {
     ...checkClusterBalance(article, { ...ctx, maxShare: ctx.registry.balance.maxClusterShare }),
     ...checkClaimShape(article),
     ...checkDuplication(article, ctx),
-    ...checkRateLimit(article, { ...ctx, maxPerDay: ctx.registry.balance.maxPerDay, dayLimits: ctx.registry.balance.dayLimits }),
+    ...checkRateLimit(article, {
+      ...ctx,
+      maxPerDay: ctx.registry.balance.maxPerDay,
+      dayLimits: ctx.registry.balance.dayLimits,
+    }),
   ];
 }

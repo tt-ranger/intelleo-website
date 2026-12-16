@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 const ARTICLE = 'src/content/blog/molmoweb-2-is-a-recipe-you-can-test-not-a-swap-2bd72e85.md';
-const gate = (...args) => spawnSync(process.execPath, ['scripts/quality-gate.mjs', '--offline', '--json', ...args], { encoding: 'utf8' });
+const gate = (...args) =>
+  spawnSync(process.execPath, ['scripts/quality-gate.mjs', '--offline', '--json', ...args], { encoding: 'utf8' });
 const codes = (result) => JSON.parse(result.stdout).report.flatMap(({ errors }) => errors.map(({ code }) => code));
 
 test('--as-of judges news freshness on the given day, not today', () => {

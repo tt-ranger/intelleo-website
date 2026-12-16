@@ -29,13 +29,41 @@ export const MIN_SPACING_MS = 5500;
  * small figure in a wide side view (dropped on 2026-12-04) failed it 6 times in 6 on 2026-12-03.
  */
 export const POSES = Object.freeze([
-  { id: 'umpire-chair-right', reference: 'fullbody', scene: 'perched high on a tall umpire chair on the right third, leaning forward to watch the scene below' },
-  { id: 'cross-legged-floor', reference: 'fullbody', scene: 'sitting cross-legged on the floor on the right third, sorting the scene with his hands' },
-  { id: 'corner-peek-slate', reference: 'portrait', scene: 'peeking around the right edge of a tall slate wall, one hand on its corner, eyebrows raised' },
-  { id: 'mid-leap-cables', reference: 'fullbody', scene: 'mid-leap across a gap between swaying cables, arms out for balance, on the right half' },
-  { id: 'tangled-ribbons', reference: 'fullbody', scene: 'patiently untangling long glowing ribbons that loop around him, standing on the right third' },
-  { id: 'towering-papers', reference: 'fullbody', scene: 'standing beside a towering stack of blank paper sheets on the right, one sheet lifted to the light' },
-  { id: 'rooftop-telescope', reference: 'fullbody', scene: 'on a rooftop at night on the right third, looking through a brass telescope toward the scene' },
+  {
+    id: 'umpire-chair-right',
+    reference: 'fullbody',
+    scene: 'perched high on a tall umpire chair on the right third, leaning forward to watch the scene below',
+  },
+  {
+    id: 'cross-legged-floor',
+    reference: 'fullbody',
+    scene: 'sitting cross-legged on the floor on the right third, sorting the scene with his hands',
+  },
+  {
+    id: 'corner-peek-slate',
+    reference: 'portrait',
+    scene: 'peeking around the right edge of a tall slate wall, one hand on its corner, eyebrows raised',
+  },
+  {
+    id: 'mid-leap-cables',
+    reference: 'fullbody',
+    scene: 'mid-leap across a gap between swaying cables, arms out for balance, on the right half',
+  },
+  {
+    id: 'tangled-ribbons',
+    reference: 'fullbody',
+    scene: 'patiently untangling long glowing ribbons that loop around him, standing on the right third',
+  },
+  {
+    id: 'towering-papers',
+    reference: 'fullbody',
+    scene: 'standing beside a towering stack of blank paper sheets on the right, one sheet lifted to the light',
+  },
+  {
+    id: 'rooftop-telescope',
+    reference: 'fullbody',
+    scene: 'on a rooftop at night on the right third, looking through a brass telescope toward the scene',
+  },
 ]);
 
 export function loadBands(path = new URL('../../src/data/shirt-bands.yaml', import.meta.url)) {
@@ -75,22 +103,32 @@ export function characterPrompt(bible, { pose, band }, concept, corrections = []
     `Replace the t-shirt graphic with ${band.shirtVisual}, printed only on his t-shirt and nowhere else, with no words or letters.`,
     `New wide 16:9 scene: he is ${pose.scene}. He plays the main person in this scene, and no other people appear: ${concept.replace(/\s+/g, ' ').trim()}`,
     'Any paper, card or screen in the scene is blank.',
-    bible.style, bible.forbidden,
+    bible.style,
+    bible.forbidden,
     ...(corrections.length ? [`Fix these problems from the previous attempt: ${corrections.join('; ')}.`] : []),
   ].join(' ');
 }
 
 const checkSchema = object({
-  hasLion: boolean, hasSpectacles: boolean, onePencil: boolean, shirtHasNoText: boolean,
-  noStrayText: boolean, matchesTopic: boolean, consistencyScore: integer,
+  hasLion: boolean,
+  hasSpectacles: boolean,
+  onePencil: boolean,
+  shirtHasNoText: boolean,
+  noStrayText: boolean,
+  matchesTopic: boolean,
+  consistencyScore: integer,
 });
 
-const preview = async (image) => `data:image/jpeg;base64,${(await sharp(image).resize(512).jpeg({ quality: 70 }).toBuffer()).toString('base64')}`;
+const preview = async (image) =>
+  `data:image/jpeg;base64,${(await sharp(image).resize(512).jpeg({ quality: 70 }).toBuffer()).toString('base64')}`;
 
 /** Compares a candidate with the reference. Passes only if every check holds and consistency is at least 4 of 5. */
 export async function inspectCharacterHero(run, reference, candidate, concept) {
   const verdict = await run({
-    model: MODELS.luna, name: 'character_check', schema: checkSchema, maxOutput: 800,
+    model: MODELS.luna,
+    name: 'character_check',
+    schema: checkSchema,
+    maxOutput: 800,
     instructions: `The first image is the reference for Intelleo, a lion character. The second is a new illustration.
 Report: hasLion (the second image shows the same lion character); hasSpectacles (round copper-wire glasses);
 onePencil (exactly one pencil behind an ear, no extra pencils anywhere on him); shirtHasNoText (no letters, words, numbers or
@@ -102,7 +140,9 @@ glasses, pendant, navy workshirt, chinos).`,
     images: [await preview(reference), await preview(candidate)],
   });
   const { consistencyScore, ...checks } = verdict;
-  const failed = Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name);
+  const failed = Object.entries(checks)
+    .filter(([, ok]) => !ok)
+    .map(([name]) => name);
   return { ...verdict, failed, pass: !failed.length && consistencyScore >= 4 };
 }
 
@@ -119,11 +159,23 @@ const CORRECTIONS = {
  * Returns `draw({ concept, pose, band }) -> { image, model } | null`, or null
  * when the gateway or its image key is not configured.
  */
-export function mascotClient(db, run, {
-  env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, log = console.log,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), clock = Date.now, bible = loadBible(),
-  references = Object.fromEntries(Object.entries(bible.references).map(([name, file]) => [name, readFileSync(new URL(file, CHARACTER_DIR))])),
-} = {}) {
+export function mascotClient(
+  db,
+  run,
+  {
+    env = process.env,
+    fetchImpl = fetch,
+    reserve = reserveModel,
+    settle = settleModel,
+    log = console.log,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    clock = Date.now,
+    bible = loadBible(),
+    references = Object.fromEntries(
+      Object.entries(bible.references).map(([name, file]) => [name, readFileSync(new URL(file, CHARACTER_DIR))]),
+    ),
+  } = {},
+) {
   if (!env.LITELLM_URL || !env.GPT_IMAGE_API_KEY) return null;
   const model = env.ILLUSTRATION_MODEL || MASCOT_MODEL;
   const url = gatewayUrl(env, 'images/edits');
@@ -143,10 +195,17 @@ export function mascotClient(db, run, {
       form.append('width', '1344');
       form.append('height', '768');
       // A 768px JPEG keeps the request well under the gateway's body limit.
-      form.append('image', new Blob([await sharp(reference).resize(768).jpeg({ quality: 80 }).toBuffer()], { type: 'image/jpeg' }), 'reference.jpg');
+      form.append(
+        'image',
+        new Blob([await sharp(reference).resize(768).jpeg({ quality: 80 }).toBuffer()], { type: 'image/jpeg' }),
+        'reference.jpg',
+      );
       const response = await fetchImpl(url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000),
-        headers: { authorization: `Bearer ${env.GPT_IMAGE_API_KEY}` }, body: form,
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(120000),
+        headers: { authorization: `Bearer ${env.GPT_IMAGE_API_KEY}` },
+        body: form,
       });
       const body = await response.json().catch(() => ({}));
       const reported = Number(response.headers.get('x-litellm-response-cost'));

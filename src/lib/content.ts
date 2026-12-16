@@ -64,6 +64,8 @@ export function blogCard({ id, data, body }: Post): BlogCard {
     topic,
     image: thumbnail(topic, hero),
     minutes: readingTime(body ?? ''),
-    keywords: [description, CLUSTERS[cluster].label, cluster, subject, subject.replaceAll('-', ' '), ...tags].join('\n'),
+    keywords: [description, CLUSTERS[cluster].label, cluster, subject, subject.replaceAll('-', ' '), ...tags].join(
+      '\n',
+    ),
   };
 }

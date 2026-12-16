@@ -37,9 +37,10 @@ export function thumbnail(topic: BlogCard['topic'], hero?: { src: string; alt: s
 
 export function blogPage(cards: BlogCard[], topic: Topic, query: string, requested = 1) {
   const term = query.trim().toLowerCase();
-  const matches = cards.filter((card) =>
-    (topic === 'all' || card.topic === topic) &&
-    (!term || [card.title, TOPICS[card.topic], card.keywords].some((s) => s.toLowerCase().includes(term)))
+  const matches = cards.filter(
+    (card) =>
+      (topic === 'all' || card.topic === topic) &&
+      (!term || [card.title, TOPICS[card.topic], card.keywords].some((s) => s.toLowerCase().includes(term))),
   );
   const last = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
   const page = Number.isInteger(requested) ? Math.max(1, Math.min(requested, last)) : 1;

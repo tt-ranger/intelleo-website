@@ -16,12 +16,15 @@ const DIR = new URL('../assets/character/intelleo/', import.meta.url);
 // regenerate the full-body reference alone.
 const bible = JSON.parse(readFileSync(new URL('character-bible.json', DIR), 'utf8'));
 const SHOTS = {
-  portrait: 'Character reference portrait, three-quarter view from the waist up, centred with space above the mane, standing relaxed with arms crossed and a confident half-smile. The t-shirt is plain heather grey.',
-  fullbody: 'Character reference, full body from head to sneakers, standing in a relaxed three-quarter view, one hand in a pocket, centred with space around him so nothing is cropped. The t-shirt is plain heather grey. The pencil sits behind his right ear, clear of the glasses. The sneakers are plain cream and teal canvas with no logos, stripes or marks.',
+  portrait:
+    'Character reference portrait, three-quarter view from the waist up, centred with space above the mane, standing relaxed with arms crossed and a confident half-smile. The t-shirt is plain heather grey.',
+  fullbody:
+    'Character reference, full body from head to sneakers, standing in a relaxed three-quarter view, one hand in a pocket, centred with space around him so nothing is cropped. The t-shirt is plain heather grey. The pencil sits behind his right ear, clear of the glasses. The sneakers are plain cream and teal canvas with no logos, stripes or marks.',
 };
 
 const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice(7);
-if (!process.env.LITELLM_URL || !process.env.GPT_IMAGE_API_KEY) throw new Error('LITELLM_URL and GPT_IMAGE_API_KEY are required.');
+if (!process.env.LITELLM_URL || !process.env.GPT_IMAGE_API_KEY)
+  throw new Error('LITELLM_URL and GPT_IMAGE_API_KEY are required.');
 const endpoint = new URL(process.env.LITELLM_URL);
 endpoint.pathname = `${endpoint.pathname.replace(/\/$/, '').replace(/\/v1$/, '')}/v1/images/generations`;
 
@@ -30,7 +33,12 @@ for (const [name, shot] of Object.entries(SHOTS).filter(([key]) => !only || key 
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { authorization: `Bearer ${process.env.GPT_IMAGE_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: process.env.ILLUSTRATION_MODEL || 'MAI-Image-2.7-Flash', n: 1, size: '1344x768', prompt }),
+    body: JSON.stringify({
+      model: process.env.ILLUSTRATION_MODEL || 'MAI-Image-2.7-Flash',
+      n: 1,
+      size: '1344x768',
+      prompt,
+    }),
   });
   const body = await response.json();
   const encoded = body.data?.[0]?.b64_json;

@@ -9,7 +9,9 @@ import { EditorialStore } from '../publishing/local-store.mjs';
 const now = Date.parse('2026-11-24T09:00:00Z');
 const day = '2026-11-24';
 const artifact = {
-  slug: 'batch-or-streaming-start-with-the-deadline', eventId: 'event-1', format: 'analysis',
+  slug: 'batch-or-streaming-start-with-the-deadline',
+  eventId: 'event-1',
+  format: 'analysis',
   markdown: '---\ntitle: Batch or streaming? Start with the deadline\n---\nBody.',
   evidence: { brief: { shape: 'comparison', sources: [1, 2, 3] }, claims: [1, 2] },
 };
@@ -22,7 +24,13 @@ class TestPublisher extends DailyPublisher {
   }
 }
 
-function fixture({ drafts = [artifact], prStates = ['OPEN', 'MERGED'], live = [true], dirty = '', failOn = null } = {}) {
+function fixture({
+  drafts = [artifact],
+  prStates = ['OPEN', 'MERGED'],
+  live = [true],
+  dirty = '',
+  failOn = null,
+} = {}) {
   const store = new EditorialStore();
   const calls = [];
   const states = [...prStates];
@@ -40,7 +48,9 @@ function fixture({ drafts = [artifact], prStates = ['OPEN', 'MERGED'], live = [t
   };
   const pending = [...drafts];
   const pipeline = {
-    refreshSources: async () => { calls.push('refreshSources'); },
+    refreshSources: async () => {
+      calls.push('refreshSources');
+    },
     draftArticle: async (_db, _run, { stage }) => {
       calls.push('draftArticle');
       const draft = pending.shift() ?? null;
@@ -50,8 +60,14 @@ function fixture({ drafts = [artifact], prStates = ['OPEN', 'MERGED'], live = [t
     findCorrection: async () => null,
   };
   const publisher = new TestPublisher({
-    store, run: async () => assert.fail('No model call is expected.'), sh, now, log: () => {},
-    sleep: async () => {}, pipeline, live: async () => liveChecks.shift() ?? false,
+    store,
+    run: async () => assert.fail('No model call is expected.'),
+    sh,
+    now,
+    log: () => {},
+    sleep: async () => {},
+    pipeline,
+    live: async () => liveChecks.shift() ?? false,
     waits: { merge: 1000, live: 1000, poll: 0 },
   });
   publisher.staged = [];
@@ -66,10 +82,17 @@ test('a qualifying draft is opened with auto-merge, then recorded once it is liv
   assert.ok(calls.includes(`git checkout --quiet -b ${branch}`));
   assert.ok(calls.includes(`git add -- src/content/blog/${artifact.slug}.md`));
   assert.ok(calls.includes(`git push --quiet -u origin ${branch}`));
-  assert.ok(calls.some((line) => line.startsWith(`gh pr create --base main --head ${branch} --title Article: Batch or streaming?`)));
+  assert.ok(
+    calls.some((line) =>
+      line.startsWith(`gh pr create --base main --head ${branch} --title Article: Batch or streaming?`),
+    ),
+  );
   assert.ok(calls.includes('gh pr merge 42 --auto --squash --delete-branch'));
   assert.ok(store.succeededToday(day, 'article'));
-  assert.deepEqual(store.publishedDrafts(30, Date.now()).map(({ slug }) => slug), [artifact.slug]);
+  assert.deepEqual(
+    store.publishedDrafts(30, Date.now()).map(({ slug }) => slug),
+    [artifact.slug],
+  );
 });
 
 test('a second run on the same day is idempotent unless forced', async () => {
@@ -158,10 +181,15 @@ const morning = Date.parse('2026-11-24T03:30:00Z'); // 09:00 IST
 const afternoon = Date.parse('2026-11-24T09:00:00Z'); // 14:30 IST
 function verifiedArtifact(slug = 'batch-or-streaming-start-with-the-deadline') {
   const draft = {
-    slug, eventId: `event-${slug}`, format: 'analysis', image: 'aW1n', figures: [],
+    slug,
+    eventId: `event-${slug}`,
+    format: 'analysis',
+    image: 'aW1n',
+    figures: [],
     hero: { src: `/images/editorial/${slug}.webp` },
     markdown: `---\ntitle: Batch or streaming? Start with the deadline\npublishDate: 2026-11-24T03:30:00.000Z\n---\nBody.`,
-    facts: { pass: true, blockers: [] }, editorial: { pass: true },
+    facts: { pass: true, blockers: [] },
+    editorial: { pass: true },
     evidence: { brief: { template: 'scorecard', sources: [1, 2, 3] }, claims: [1] },
   };
   return { ...draft, digest: digestOf(draft) };
@@ -181,10 +209,17 @@ test('the 09:00 run holds a validated draft for 14:30 without touching git, and 
   const outcome = await publisher.draftDaily();
   assert.equal(outcome.article.status, 'pending');
   assert.equal(outcome.article.publishAt, '2026-11-24T09:00:00.000Z');
-  assert.ok(!calls.some((line) => line.startsWith('git checkout --quiet -b') || line.startsWith('git push') || line.startsWith('gh pr')));
+  assert.ok(
+    !calls.some(
+      (line) => line.startsWith('git checkout --quiet -b') || line.startsWith('git push') || line.startsWith('gh pr'),
+    ),
+  );
   assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft ready: Batch or streaming?')));
   assert.deepEqual(snapshots, [['keep', 1]]);
-  assert.deepEqual(store.pendingRuns().map(({ status, origin }) => [status, origin]), [['pending', 'automatic']]);
+  assert.deepEqual(
+    store.pendingRuns().map(({ status, origin }) => [status, origin]),
+    [['pending', 'automatic']],
+  );
   // The day is taken: a second 09:00 run (e.g. after a reboot) drafts nothing, but still reads the feeds, which keep
   // only their newest items.
   await publisher.draftDaily();
@@ -254,12 +289,17 @@ test("an editor's override publishes over the blockers and records them to fix l
 
   assert.throws(() => overrideFactCheck(blocked, { reason: 'no' }), /at least 10 characters/);
   const intact = { ...blocked, digest: digestOf(blocked) };
-  store.updateRun(run.id, { draft: overrideFactCheck(intact, { reason: 'The figure is in the second source.', now: morning }) });
+  store.updateRun(run.id, {
+    draft: overrideFactCheck(intact, { reason: 'The figure is in the second source.', now: morning }),
+  });
   const outcome = await publisher.publishDue();
   assert.equal(outcome.published[0].status, 'published');
   assert.ok(calls.some((line) => line.includes('published over its blockers by Sandeep Sudheendra')));
-  assert.deepEqual(store.openIssues().get(blocked.slug)?.issues, ['The latency figure is not in the source.'],
-    'publishing over the objections is a decision to publish, not proof they were wrong: they stay listed until fixed');
+  assert.deepEqual(
+    store.openIssues().get(blocked.slug)?.issues,
+    ['The latency figure is not in the source.'],
+    'publishing over the objections is a decision to publish, not proof they were wrong: they stay listed until fixed',
+  );
 });
 
 test('preview rebuilds a pending draft without requiring a verdict, and leaves the checkout clean', async () => {
@@ -267,7 +307,9 @@ test('preview rebuilds a pending draft without requiring a verdict, and leaves t
   await publisher.draftDaily();
   const [run] = store.pendingRuns();
   const staged = [];
-  publisher.stage = async (artifact, options) => { staged.push(options); };
+  publisher.stage = async (artifact, options) => {
+    staged.push(options);
+  };
   await publisher.previewRun(run.id);
   assert.deepEqual(staged, [{ verified: false }]);
   assert.deepEqual(snapshots.at(-1), ['keep', run.id]);
@@ -286,21 +328,35 @@ test('the 09:00 draft uses a queued brief, still reads the feeds, and records th
     await options.stage(draft);
     return draft;
   };
-  const id = store.addBrief({ leadUrl: 'https://a.example/1', sourceUrls: ['https://b.example/2', 'https://c.example/3'], notes: 'Lead with cost.', format: 'analysis' });
+  const id = store.addBrief({
+    leadUrl: 'https://a.example/1',
+    sourceUrls: ['https://b.example/2', 'https://c.example/3'],
+    notes: 'Lead with cost.',
+    format: 'analysis',
+  });
   const outcome = await publisher.draftDaily();
   assert.equal(outcome.brief, id);
-  assert.deepEqual(passed, { leadUrl: 'https://a.example/1', sourceUrls: ['https://b.example/2', 'https://c.example/3'], notes: 'Lead with cost.', format: 'analysis' });
+  assert.deepEqual(passed, {
+    leadUrl: 'https://a.example/1',
+    sourceUrls: ['https://b.example/2', 'https://c.example/3'],
+    notes: 'Lead with cost.',
+    format: 'analysis',
+  });
   assert.equal(calls.filter((line) => line === 'refreshSources').length, 1);
   assert.equal(store.getBrief(id).status, 'drafted');
   assert.equal(store.getBrief(id).run_id, outcome.article.run);
   assert.equal(store.getRun(outcome.article.run).origin, 'curated');
 });
 
-test("a curated draft replaces an automatic one waiting for the slot, and otherwise takes the next free day", async () => {
+test('a curated draft replaces an automatic one waiting for the slot, and otherwise takes the next free day', async () => {
   const { store, calls, publisher, snapshots } = windowFixture({ now: morning });
   await publisher.draftDaily();
   const [automatic] = store.pendingRuns();
-  const curatedDraft = async (_db, _run, options) => { const draft = { ...verifiedArtifact('curated-pick-for-the-day'), origin: 'curated' }; await options.stage(draft); return draft; };
+  const curatedDraft = async (_db, _run, options) => {
+    const draft = { ...verifiedArtifact('curated-pick-for-the-day'), origin: 'curated' };
+    await options.stage(draft);
+    return draft;
+  };
   publisher.pipeline.draftArticle = curatedDraft;
   const first = store.addBrief({ leadUrl: 'a', sourceUrls: ['b', 'c'], status: 'generating' });
   const replaced = await publisher.draftDaily({ briefId: first });
@@ -311,7 +367,11 @@ test("a curated draft replaces an automatic one waiting for the slot, and otherw
 
   // Today now holds a curated draft, so the next pick goes to tomorrow.
   const second = store.addBrief({ leadUrl: 'd', sourceUrls: ['e', 'f'], status: 'generating' });
-  publisher.pipeline.draftArticle = async (_db, _run, options) => { const draft = { ...verifiedArtifact('second-curated-pick-here'), origin: 'curated' }; await options.stage(draft); return draft; };
+  publisher.pipeline.draftArticle = async (_db, _run, options) => {
+    const draft = { ...verifiedArtifact('second-curated-pick-here'), origin: 'curated' };
+    await options.stage(draft);
+    return draft;
+  };
   const next = await publisher.draftDaily({ briefId: second });
   assert.equal(next.day, '2026-11-25');
   assert.equal(next.article.publishAt, '2026-11-25T09:00:00.000Z');
@@ -322,7 +382,9 @@ test("a curated draft replaces an automatic one waiting for the slot, and otherw
 
 test('a curated brief that cannot be drafted is marked failed with the reason', async () => {
   const { store, publisher } = windowFixture({ now: morning });
-  publisher.pipeline.draftArticle = async () => { throw new Error('The planner could not make a sound brief from this selection: no primary source was included.'); };
+  publisher.pipeline.draftArticle = async () => {
+    throw new Error('The planner could not make a sound brief from this selection: no primary source was included.');
+  };
   const id = store.addBrief({ leadUrl: 'a', sourceUrls: ['b', 'c'], status: 'generating' });
   await assert.rejects(publisher.draftDaily({ briefId: id }), /no primary source/);
   assert.equal(store.getBrief(id).status, 'failed');
@@ -333,8 +395,15 @@ test('a curated brief that cannot be drafted is marked failed with the reason', 
 test('a draft with open issues says so, publishes with errors at its slot, and its issues are recorded', async () => {
   const { store, calls, publisher } = windowFixture({ now: morning });
   const base = verifiedArtifact();
-  const blocked = { ...base, held: true, facts: { pass: false, blockers: ['Paragraph 4 overstates.', 'The answer generalises.'] },
-    evidence: { ...base.evidence, brief: { ...base.evidence.brief, composition: { open: ['No per-system figures for the drop.'] } } } };
+  const blocked = {
+    ...base,
+    held: true,
+    facts: { pass: false, blockers: ['Paragraph 4 overstates.', 'The answer generalises.'] },
+    evidence: {
+      ...base.evidence,
+      brief: { ...base.evidence.brief, composition: { open: ['No per-system figures for the drop.'] } },
+    },
+  };
   publisher.pipeline.draftArticle = async (_db, _run, { stage }) => {
     await stage(blocked, { verified: false });
     return { ...blocked, digest: digestOf(blocked) };
@@ -343,22 +412,33 @@ test('a draft with open issues says so, publishes with errors at its slot, and i
   assert.deepEqual([outcome.article.status, outcome.article.held], ['pending', 2]);
   const [run] = store.pendingRuns();
   assert.match(run.reason, /^2 issues open: publishes with errors at its slot/);
-  assert.ok(calls.some((line) => line.startsWith('notify-send') && line.includes('Draft has 2 issues: Batch or streaming?')));
+  assert.ok(
+    calls.some((line) => line.startsWith('notify-send') && line.includes('Draft has 2 issues: Batch or streaming?')),
+  );
   publisher.now = afternoon;
   const published = await publisher.publishDue();
   assert.equal(published.published[0].status, 'published');
   assert.ok(calls.some((line) => line.includes('Published with errors: 2 open fact-check or editorial issues')));
   const shipped = store.getRun(run.id).draft;
   assert.deepEqual([shipped.override.automatic, shipped.override.by], [true, 'Intelleo editorial run']);
-  assert.deepEqual(store.openIssues().get(run.slug), { runId: run.id, issues: ['Paragraph 4 overstates.', 'The answer generalises.'],
-    open: ['No per-system figures for the drop.'], recordedAt: new Date(afternoon).toISOString() });
+  assert.deepEqual(store.openIssues().get(run.slug), {
+    runId: run.id,
+    issues: ['Paragraph 4 overstates.', 'The answer generalises.'],
+    open: ['No per-system figures for the drop.'],
+    recordedAt: new Date(afternoon).toISOString(),
+  });
 });
 
 test('article issues: recording replaces the list, and an empty record clears it', () => {
   const { store } = windowFixture({ now: morning });
   store.recordIssues('some-article-slug', { runId: 1, issues: ['A'], open: [] }, morning);
   store.recordIssues('some-article-slug', { runId: 2, issues: ['B', 'C'], open: ['D'] }, afternoon);
-  assert.deepEqual(store.openIssues().get('some-article-slug'), { runId: 2, issues: ['B', 'C'], open: ['D'], recordedAt: new Date(afternoon).toISOString() });
+  assert.deepEqual(store.openIssues().get('some-article-slug'), {
+    runId: 2,
+    issues: ['B', 'C'],
+    open: ['D'],
+    recordedAt: new Date(afternoon).toISOString(),
+  });
   store.recordIssues('some-article-slug', { runId: 3 }, afternoon);
   assert.equal(store.openIssues().size, 0);
 });

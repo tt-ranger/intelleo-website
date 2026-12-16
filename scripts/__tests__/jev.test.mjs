@@ -4,9 +4,20 @@ import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  parseEnv, loadGatewayKey, loadOpenRouterKey, articleState, verdict, reviewArticle,
-  toNativeQuestions, fromNativeAnswers, fromNativeUsage, openrouterEvaluator,
-  EDITORIAL_QUESTIONS, DEFAULT_THRESHOLDS, TRANSPORTS, OPENROUTER_MODEL,
+  parseEnv,
+  loadGatewayKey,
+  loadOpenRouterKey,
+  articleState,
+  verdict,
+  reviewArticle,
+  toNativeQuestions,
+  fromNativeAnswers,
+  fromNativeUsage,
+  openrouterEvaluator,
+  EDITORIAL_QUESTIONS,
+  DEFAULT_THRESHOLDS,
+  TRANSPORTS,
+  OPENROUTER_MODEL,
 } from '../lib/jev.mjs';
 
 /**
@@ -206,7 +217,9 @@ describe('reviewArticle', () => {
   });
 
   test('an evaluator error propagates rather than passing silently', async () => {
-    const boom = async () => { throw new Error('gateway 429'); };
+    const boom = async () => {
+      throw new Error('gateway 429');
+    };
     await assert.rejects(() => reviewArticle(article(), { evaluate: boom }), /gateway 429/);
   });
 });
@@ -296,7 +309,9 @@ describe('openrouterEvaluator', () => {
 
   test('an HTTP error surfaces the provider message', async () => {
     const fetchImpl = async () => ({
-      ok: false, status: 400, json: async () => ({ error: { message: 'bad discriminator' } }),
+      ok: false,
+      status: 400,
+      json: async () => ({ error: { message: 'bad discriminator' } }),
     });
     const run = openrouterEvaluator({ apiKey: 'sk-or-test', fetchImpl });
     await assert.rejects(() => run({ model: 'm', state: {}, questions: {} }), /Jev 400: bad discriminator/);

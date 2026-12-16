@@ -16,8 +16,10 @@ export const TITLE_STYLE_NAMES = Object.keys(TITLE_STYLES);
 
 export const KICKER_STYLES = Object.freeze({
   plain: 'A plain one-line framing of who the article is for or what is at stake.',
-  'satirical-aside': 'A dry, wry aside about the situation, in the voice of a tired practitioner. Never mocks people or companies.',
-  'pop-style': 'A playful riff on the rhythm of a familiar phrase or idiom. Never quotes lyrics, titles or names of real artists, songs or films.',
+  'satirical-aside':
+    'A dry, wry aside about the situation, in the voice of a tired practitioner. Never mocks people or companies.',
+  'pop-style':
+    'A playful riff on the rhythm of a familiar phrase or idiom. Never quotes lyrics, titles or names of real artists, songs or films.',
 });
 const KICKER_ROTATION = Object.keys(KICKER_STYLES);
 const RECENT = 3;
@@ -49,6 +51,7 @@ export function headerProblems(title, kicker) {
   const problems = [];
   if (title.length < 10 || title.length > 60) problems.push('The title must be 10–60 characters.');
   if (kicker.length < 8 || kicker.length > 60) problems.push('The kicker must be 8–60 characters.');
-  if (kicker.trim().toLowerCase() === title.trim().toLowerCase()) problems.push('The kicker must not repeat the title.');
+  if (kicker.trim().toLowerCase() === title.trim().toLowerCase())
+    problems.push('The kicker must not repeat the title.');
   return problems;
 }

@@ -13,8 +13,14 @@ export function citations(doc, url, source = doc.sources.find((s) => s.url === u
   const out = [];
   doc.blocks.forEach((block, index) => {
     if (block.type === 'para' && link.test(block.text)) out.push({ block: index, where: 'paragraph' });
-    if (block.type === 'box' && doc.infoboxes[block.index]?.items.some((item) => item.source === url)) out.push({ block: index, where: 'box' });
-    if (block.type === 'figure' && source && doc.figures[block.index]?.items?.some((item) => item.sourceId === source.id)) out.push({ block: index, where: 'figure' });
+    if (block.type === 'box' && doc.infoboxes[block.index]?.items.some((item) => item.source === url))
+      out.push({ block: index, where: 'box' });
+    if (
+      block.type === 'figure' &&
+      source &&
+      doc.figures[block.index]?.items?.some((item) => item.sourceId === source.id)
+    )
+      out.push({ block: index, where: 'figure' });
   });
   return out;
 }
@@ -25,9 +31,17 @@ export function unlink(doc, url, blockIndex = null, source = doc.sources.find((s
   doc.blocks.forEach((block, index) => {
     if (blockIndex !== null && index !== blockIndex) return;
     if (block.type === 'para') block.text = block.text.replace(link, '$1');
-    if (block.type === 'box') doc.infoboxes[block.index]?.items.forEach((item) => { if (item.source === url) delete item.source; });
+    if (block.type === 'box')
+      doc.infoboxes[block.index]?.items.forEach((item) => {
+        if (item.source === url) delete item.source;
+      });
     if (block.type === 'figure' && source) {
-      doc.figures[block.index]?.items?.forEach((item) => { if (item.sourceId === source.id) { item.sourceId = -1; item.excerpt = ''; } });
+      doc.figures[block.index]?.items?.forEach((item) => {
+        if (item.sourceId === source.id) {
+          item.sourceId = -1;
+          item.excerpt = '';
+        }
+      });
     }
   });
   return doc;

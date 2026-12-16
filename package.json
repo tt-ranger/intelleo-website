@@ -42,7 +42,6 @@
     "globals": "^17.15.0",
     "ipaddr.js": "^2.5.0",
     "prettier": "^3.10.3",
-    "prettier-plugin-astro": "^1.1.2",
     "remark-parse": "^11.0.0",
     "sharp": "^0.35.5",
     "typescript": "~5.9.3",

@@ -9,18 +9,38 @@ import { clean, numbersIn, quotedSource, throwAll } from './quotes.mjs';
 
 // "paired": two values per row (visible vs hidden, before vs after). "paper": a research paper's own figure, reused
 // unchanged where its licence allows (paper-figures.mjs), read from its cached file and always credited.
-export const FIGURE_KINDS = ['flow', 'decision', 'comparison', 'timeline', 'quadrant', 'chart', 'paired', 'stat', 'paper'];
+export const FIGURE_KINDS = [
+  'flow',
+  'decision',
+  'comparison',
+  'timeline',
+  'quadrant',
+  'chart',
+  'paired',
+  'stat',
+  'paper',
+];
 const SOURCED = new Set(['timeline', 'chart', 'paired', 'stat']);
 export const WIDTH = 1200;
 
 const C = {
-  bg: '#0E1320', panel: '#121828', panel2: '#18203A', line: '#2A3552',
-  text: '#E8ECF4', muted: '#8A93AB', copper: '#E0935A', bright: '#F2B07C', rule: '#46557E',
+  bg: '#0E1320',
+  panel: '#121828',
+  panel2: '#18203A',
+  line: '#2A3552',
+  text: '#E8ECF4',
+  muted: '#8A93AB',
+  copper: '#E0935A',
+  bright: '#F2B07C',
+  rule: '#46557E',
 };
 const FONT = 'DejaVu Sans, sans-serif';
 
-const xml = (value) => clean(value).replace(/[<>&"']/g, (c) =>
-  ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
+const xml = (value) =>
+  clean(value).replace(
+    /[<>&"']/g,
+    (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c],
+  );
 
 /** Greedy word wrap by an approximate character budget for the given pixel width. */
 export function wrap(text, width, size, maxLines = 3) {
@@ -44,11 +64,16 @@ export function wrap(text, width, size, maxLines = 3) {
 }
 
 /** Multi-line <text> block. `anchor` is start|middle; y is the first baseline unless `center` is set. */
-function textBlock(text, { x, y, width, size = 20, color = C.text, weight = 'normal', anchor = 'start', maxLines = 3, center = false }) {
+function textBlock(
+  text,
+  { x, y, width, size = 20, color = C.text, weight = 'normal', anchor = 'start', maxLines = 3, center = false },
+) {
   const lines = wrap(text, width, size, maxLines);
   const lead = size * 1.28;
   const top = center ? y - ((lines.length - 1) * lead) / 2 + size * 0.35 : y;
-  const spans = lines.map((line, i) => `<tspan x="${x}" y="${(top + i * lead).toFixed(1)}">${xml(line)}</tspan>`).join('');
+  const spans = lines
+    .map((line, i) => `<tspan x="${x}" y="${(top + i * lead).toFixed(1)}">${xml(line)}</tspan>`)
+    .join('');
   return `<text font-size="${size}" fill="${color}" font-weight="${weight}" text-anchor="${anchor}">${spans}</text>`;
 }
 
@@ -82,7 +107,8 @@ export function validateFigures(figures, sources) {
   const fail = (index, message) => problems.push(`Figure ${index + 1}: ${message}`);
   // Two of a paper's own figures may sit in one article; drawn figures differ in kind.
   const drawn = figures.filter(({ kind }) => kind !== 'paper');
-  if (new Set(drawn.map(({ kind }) => kind)).size !== drawn.length) problems.push('Use a different kind for each figure.');
+  if (new Set(drawn.map(({ kind }) => kind)).size !== drawn.length)
+    problems.push('Use a different kind for each figure.');
   figures.forEach((figure, index) => {
     const { kind, items = [], columns = [], axes = {} } = figure;
     if (!FIGURE_KINDS.includes(kind)) fail(index, `kind must be one of ${FIGURE_KINDS.join(', ')}.`);
@@ -90,58 +116,88 @@ export function validateFigures(figures, sources) {
     if (!len(figure.caption, 20, 220)) fail(index, 'caption must be 20–220 characters.');
     if (!len(figure.alt, 12, 200)) fail(index, 'alt text must be 12–200 characters.');
     const count = (min, max) => {
-      if (items.length < min || items.length > max) fail(index, `${kind} needs ${min === max ? min : `${min}–${max}`} items.`);
+      if (items.length < min || items.length > max)
+        fail(index, `${kind} needs ${min === max ? min : `${min}–${max}`} items.`);
     };
-    const labels = (min, max) => items.forEach((item) => {
-      if (!len(item.label, min, max)) fail(index, `${kind} item labels must be ${min}–${max} characters.`);
-    });
-    const details = (min, max) => items.forEach((item) => {
-      if (!len(item.detail, min, max)) fail(index, `${kind} item details must be ${min}–${max} characters.`);
-    });
+    const labels = (min, max) =>
+      items.forEach((item) => {
+        if (!len(item.label, min, max)) fail(index, `${kind} item labels must be ${min}–${max} characters.`);
+      });
+    const details = (min, max) =>
+      items.forEach((item) => {
+        if (!len(item.detail, min, max)) fail(index, `${kind} item details must be ${min}–${max} characters.`);
+      });
     switch (kind) {
-      case 'flow': count(2, 5); labels(3, 40); details(0, 90); break;
-      case 'decision': count(2, 4); labels(6, 70); details(3, 70); break;
+      case 'flow':
+        count(2, 5);
+        labels(3, 40);
+        details(0, 90);
+        break;
+      case 'decision':
+        count(2, 4);
+        labels(6, 70);
+        details(3, 70);
+        break;
       case 'comparison':
         if (columns.length < 2 || columns.length > 4 || columns.some((column) => !len(column, 1, 24))) {
           fail(index, 'comparison needs 2–4 column headings of 1–24 characters.');
         }
-        count(2, 6); labels(2, 28);
+        count(2, 6);
+        labels(2, 28);
         items.forEach((item) => {
           if (item.cells?.length !== columns.length || item.cells.some((cell) => !len(cell, 1, 48))) {
             fail(index, 'each comparison row needs one 1–48 character cell per column.');
           }
         });
         break;
-      case 'timeline': count(2, 6); labels(3, 20); details(4, 70); break;
+      case 'timeline':
+        count(2, 6);
+        labels(3, 20);
+        details(4, 70);
+        break;
       case 'quadrant':
-        count(4, 4); labels(2, 28); details(0, 80);
-        if (!len(axes.x, 3, 40) || !len(axes.y, 3, 40)) fail(index, 'quadrant needs x and y axis labels of 3–40 characters.');
+        count(4, 4);
+        labels(2, 28);
+        details(0, 80);
+        if (!len(axes.x, 3, 40) || !len(axes.y, 3, 40))
+          fail(index, 'quadrant needs x and y axis labels of 3–40 characters.');
         break;
       case 'chart':
-        count(2, 8); labels(3, 40);
+        count(2, 8);
+        labels(3, 40);
         if (!len(figure.units, 1, 18)) fail(index, 'chart needs one common unit of 1–18 characters.');
         if (hasReference(figure)) {
           const { reference } = figure;
           if (!len(reference.label, 3, 40)) fail(index, 'a chart reference line needs a label of 3–40 characters.');
-          if (!quotedSource(reference, sources) || !Number.isFinite(reference.value) || reference.value < 0
-              || !numbersIn(clean(reference.excerpt)).includes(reference.value)) {
+          if (
+            !quotedSource(reference, sources) ||
+            !Number.isFinite(reference.value) ||
+            reference.value < 0 ||
+            !numbersIn(clean(reference.excerpt)).includes(reference.value)
+          ) {
             fail(index, 'a chart reference line needs its value quoted from a source.');
           }
         }
         break;
       case 'paired':
-        count(2, 6); labels(3, 40);
-        if (columns.length !== 2 || columns.some((column) => !len(column, 2, 24))) fail(index, 'paired needs two series names of 2–24 characters in columns.');
+        count(2, 6);
+        labels(3, 40);
+        if (columns.length !== 2 || columns.some((column) => !len(column, 2, 24)))
+          fail(index, 'paired needs two series names of 2–24 characters in columns.');
         if (!len(figure.units, 1, 18)) fail(index, 'paired needs one common unit of 1–18 characters.');
         break;
       case 'paper':
-        if (!PAPER_FILE.test(figure.file ?? '') || !len(figure.credit, 20, 400)) fail(index, "a paper's figure needs its prepared file and credit.");
+        if (!PAPER_FILE.test(figure.file ?? '') || !len(figure.credit, 20, 400))
+          fail(index, "a paper's figure needs its prepared file and credit.");
         break;
       case 'stat':
-        count(1, 1); labels(6, 80); details(0, 120);
+        count(1, 1);
+        labels(6, 80);
+        details(0, 120);
         if (clean(figure.units).length > 18) fail(index, 'stat units must be at most 18 characters.');
         break;
-      default: break;
+      default:
+        break;
     }
     if (SOURCED.has(kind)) {
       for (const item of items) {
@@ -151,8 +207,16 @@ export function validateFigures(figures, sources) {
         }
         const quote = clean(item.excerpt);
         const values = kind === 'paired' ? [item.value, item.value2] : [item.value];
-        if (kind !== 'timeline' && values.some((value) => !Number.isFinite(value) || value < 0 || !numbersIn(quote).includes(value))) {
-          fail(index, kind === 'paired' ? 'both values of a row must appear in its quoted passage.' : 'each value must appear in its quoted passage.');
+        if (
+          kind !== 'timeline' &&
+          values.some((value) => !Number.isFinite(value) || value < 0 || !numbersIn(quote).includes(value))
+        ) {
+          fail(
+            index,
+            kind === 'paired'
+              ? 'both values of a row must appear in its quoted passage.'
+              : 'each value must appear in its quoted passage.',
+          );
         }
       }
     }
@@ -186,7 +250,8 @@ function frame(title, height, body) {
 
 function arrow(x1, y1, x2, y2) {
   const angle = Math.atan2(y2 - y1, x2 - x1);
-  const head = (sign) => `${(x2 - 12 * Math.cos(angle + sign * 0.45)).toFixed(1)},${(y2 - 12 * Math.sin(angle + sign * 0.45)).toFixed(1)}`;
+  const head = (sign) =>
+    `${(x2 - 12 * Math.cos(angle + sign * 0.45)).toFixed(1)},${(y2 - 12 * Math.sin(angle + sign * 0.45)).toFixed(1)}`;
   return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C.copper}" stroke-width="3"/>
     <polygon points="${x2},${y2} ${head(1)} ${head(-1)}" fill="${C.copper}"/>`;
 }
@@ -239,7 +304,15 @@ const RENDER = {
       const y = top + head + r * row;
       const cells = item.cells.map((cell, c) => {
         const x = 64 + labelWidth + c * colWidth;
-        return textBlock(cell, { x: x + colWidth / 2, y: y + row / 2, width: colWidth - 28, size: 16, anchor: 'middle', center: true, maxLines: 2 });
+        return textBlock(cell, {
+          x: x + colWidth / 2,
+          y: y + row / 2,
+          width: colWidth - 28,
+          size: 16,
+          anchor: 'middle',
+          center: true,
+          maxLines: 2,
+        });
       });
       return `<rect x="64" y="${y}" width="${WIDTH - 128}" height="${row}" fill="${r % 2 ? C.bg : C.panel2}" fill-opacity="${r % 2 ? 1 : 0.7}"/>
         ${textBlock(item.label, { x: 84, y: y + row / 2, width: labelWidth - 30, size: 17, weight: 'bold', center: true, maxLines: 2 })}
@@ -249,8 +322,16 @@ const RENDER = {
     const body = top + head;
     const bottom = body + items.length * row;
     const rules = [
-      ...items.slice(1).map((_item, r) => `<line x1="64" y1="${body + (r + 1) * row}" x2="${WIDTH - 64}" y2="${body + (r + 1) * row}" stroke="${C.rule}" stroke-width="2"/>`),
-      ...columns.map((_column, c) => `<line x1="${64 + labelWidth + c * colWidth}" y1="${body}" x2="${64 + labelWidth + c * colWidth}" y2="${bottom}" stroke="${C.rule}" stroke-width="2"/>`),
+      ...items
+        .slice(1)
+        .map(
+          (_item, r) =>
+            `<line x1="64" y1="${body + (r + 1) * row}" x2="${WIDTH - 64}" y2="${body + (r + 1) * row}" stroke="${C.rule}" stroke-width="2"/>`,
+        ),
+      ...columns.map(
+        (_column, c) =>
+          `<line x1="${64 + labelWidth + c * colWidth}" y1="${body}" x2="${64 + labelWidth + c * colWidth}" y2="${bottom}" stroke="${C.rule}" stroke-width="2"/>`,
+      ),
       `<rect x="64" y="${body}" width="${WIDTH - 128}" height="${bottom - body}" fill="none" stroke="${C.rule}" stroke-width="2"/>`,
     ];
     return frame(title, bottom + 48, header.join('') + rows.join('') + rules.join(''));
@@ -269,7 +350,11 @@ const RENDER = {
         ${textBlock(item.label, { x, y: y - 36, width, size: 18, weight: 'bold', color: C.bright, anchor: 'middle', maxLines: 1 })}
         ${textBlock(item.detail, { x, y: y + 50, width, size: 16, anchor: 'middle', maxLines: 4 })}`;
     });
-    return frame(title, 420, `<line x1="64" y1="${y}" x2="${WIDTH - 64}" y2="${y}" stroke="${C.line}" stroke-width="4"/>${marks.join('')}`);
+    return frame(
+      title,
+      420,
+      `<line x1="64" y1="${y}" x2="${WIDTH - 64}" y2="${y}" stroke="${C.line}" stroke-width="4"/>${marks.join('')}`,
+    );
   },
 
   quadrant({ title, items, axes }) {
@@ -279,14 +364,22 @@ const RENDER = {
     const w = (WIDTH - left - 64) / 2;
     const cells = items.map((item, i) => {
       const x = left + (i % 2) * w;
-      const y = top + Math.floor(i / 2) * size / 2;
+      const y = top + (Math.floor(i / 2) * size) / 2;
       const highlight = i === 1;
       return `<rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${size / 2 - 12}" rx="14" fill="${highlight ? C.panel2 : C.panel}" stroke="${highlight ? C.copper : C.line}"/>
         ${textBlock(item.label, { x: x + 34, y: y + 58, width: w - 68, size: 22, weight: 'bold', color: highlight ? C.bright : C.text, maxLines: 2 })}
         ${textBlock(item.detail, { x: x + 34, y: y + 120, width: w - 68, size: 17, color: C.muted, maxLines: 3 })}`;
     });
     const axisY = `<g transform="translate(96 ${top + size / 2}) rotate(-90)">${textBlock(`${axes.y} →`, { x: 0, y: 0, width: size, size: 16, color: C.muted, anchor: 'middle', maxLines: 1 })}</g>`;
-    const axisX = textBlock(`${axes.x} →`, { x: left + w, y: top + size + 40, width: 2 * w, size: 16, color: C.muted, anchor: 'middle', maxLines: 1 });
+    const axisX = textBlock(`${axes.x} →`, {
+      x: left + w,
+      y: top + size + 40,
+      width: 2 * w,
+      size: 16,
+      color: C.muted,
+      anchor: 'middle',
+      maxLines: 1,
+    });
     return frame(title, top + size + 70, cells.join('') + axisY + axisX);
   },
 
@@ -308,11 +401,13 @@ const RENDER = {
         <text x="${barX + barW + 18}" y="${y + bar / 2 + 7}" font-size="19" fill="${C.text}" font-weight="bold">${xml(withUnits(item.value, units))}</text>`;
     });
     const bottom = top + items.length * row;
-    const line = reference ? (() => {
-      const x = (barX + (barW * reference.value) / max).toFixed(1);
-      return `<line x1="${x}" y1="${top - 14}" x2="${x}" y2="${bottom - row + bar + 10}" stroke="${C.bright}" stroke-width="2" stroke-dasharray="7 6"/>
+    const line = reference
+      ? (() => {
+          const x = (barX + (barW * reference.value) / max).toFixed(1);
+          return `<line x1="${x}" y1="${top - 14}" x2="${x}" y2="${bottom - row + bar + 10}" stroke="${C.bright}" stroke-width="2" stroke-dasharray="7 6"/>
         <text x="${x}" y="${top - 24}" font-size="16" fill="${C.bright}" text-anchor="middle">${xml(`${clean(reference.label)}: ${withUnits(reference.value, units)}`)}</text>`;
-    })() : '';
+        })()
+      : '';
     return frame(title, bottom + 40, bars.join('') + line);
   },
 
@@ -323,15 +418,21 @@ const RENDER = {
     const barX = 430;
     const barW = 560;
     const colors = [C.copper, '#7CC4B8'];
-    const legend = columns.map((name, c) => `<rect x="${64 + c * 300}" y="150" width="22" height="22" rx="4" fill="${colors[c]}"/>
-      <text x="${96 + c * 300}" y="168" font-size="18" fill="${C.text}">${xml(name)}</text>`).join('');
+    const legend = columns
+      .map(
+        (name, c) => `<rect x="${64 + c * 300}" y="150" width="22" height="22" rx="4" fill="${colors[c]}"/>
+      <text x="${96 + c * 300}" y="168" font-size="18" fill="${C.text}">${xml(name)}</text>`,
+      )
+      .join('');
     const rows = items.map((item, i) => {
       const y = top + i * row;
-      const bars = [item.value, item.value2].map((value, c) => {
-        const by = y + c * 40;
-        return `<rect x="${barX}" y="${by}" width="${Math.max(4, (barW * value) / max).toFixed(1)}" height="32" rx="6" fill="${colors[c]}"/>
+      const bars = [item.value, item.value2]
+        .map((value, c) => {
+          const by = y + c * 40;
+          return `<rect x="${barX}" y="${by}" width="${Math.max(4, (barW * value) / max).toFixed(1)}" height="32" rx="6" fill="${colors[c]}"/>
           <text x="${barX + Math.max(4, (barW * value) / max) + 12}" y="${by + 23}" font-size="17" fill="${C.text}" font-weight="bold">${xml(withUnits(value, units))}</text>`;
-      }).join('');
+        })
+        .join('');
       return `${textBlock(item.label, { x: 64, y: y + 44, width: 340, size: 18, center: true, maxLines: 2 })}${bars}`;
     });
     return frame(title, top + items.length * row + 30, legend + rows.join(''));
@@ -345,11 +446,16 @@ const RENDER = {
     const size = number.length > 8 ? 60 : 72;
     const base = 150 + size;
     const label = base + 52;
-    return frame(title, label + 130, `
-      <text x="64" y="${base}" font-size="${size}" font-weight="bold" fill="${C.copper}">${xml(number)}${word
-        ? `<tspan dx="${Math.round(size * 0.18)}" font-size="${Math.round(size * 0.42)}">${xml(unit)}</tspan>` : ''}</text>
+    return frame(
+      title,
+      label + 130,
+      `
+      <text x="64" y="${base}" font-size="${size}" font-weight="bold" fill="${C.copper}">${xml(number)}${
+        word ? `<tspan dx="${Math.round(size * 0.18)}" font-size="${Math.round(size * 0.42)}">${xml(unit)}</tspan>` : ''
+      }</text>
       ${textBlock(item.label, { x: 64, y: label, width: WIDTH - 128, size: 24, weight: 'bold', maxLines: 2 })}
-      ${textBlock(item.detail, { x: 64, y: label + 62, width: WIDTH - 128, size: 18, color: C.muted, maxLines: 2 })}`);
+      ${textBlock(item.detail, { x: 64, y: label + 62, width: WIDTH - 128, size: 18, color: C.muted, maxLines: 2 })}`,
+    );
   },
 };
 
@@ -360,10 +466,13 @@ export function figureSvg(figure) {
 /** The figure as WebP: drawn from its spec, or a paper's own figure read from the file prepared for it. */
 export async function renderFigure(figure) {
   if (figure.kind === 'paper') {
-    if (!PAPER_FILE.test(figure.file ?? '') || figure.file.includes('..')) throw new Error("A paper's figure must come from its prepared file.");
+    if (!PAPER_FILE.test(figure.file ?? '') || figure.file.includes('..'))
+      throw new Error("A paper's figure must come from its prepared file.");
     return readFileSync(figure.file);
   }
-  return sharp(Buffer.from(figureSvg(figure))).webp({ quality: 88 }).toBuffer();
+  return sharp(Buffer.from(figureSvg(figure)))
+    .webp({ quality: 88 })
+    .toBuffer();
 }
 
 /**
@@ -375,9 +484,12 @@ const CLUSTER_ACCENT = { ai: '#E0935A', ml: '#7CC4B8', data: '#8FA8F2', 'softwar
 export async function renderTitleCard({ title, label, cluster, seed }) {
   const accent = CLUSTER_ACCENT[cluster] ?? C.copper;
   let state = [...seed].reduce((hash, ch) => (hash * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32);
-  const rings = Array.from({ length: 5 }, (_, i) =>
-    `<circle cx="${900 + random() * 220}" cy="${100 + random() * 430}" r="${60 + i * 46 + random() * 30}" fill="none" stroke="${accent}" stroke-opacity="${(0.08 + random() * 0.18).toFixed(2)}" stroke-width="${2 + Math.floor(random() * 3)}"/>`).join('');
+  const random = () => (state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const rings = Array.from(
+    { length: 5 },
+    (_, i) =>
+      `<circle cx="${900 + random() * 220}" cy="${100 + random() * 430}" r="${60 + i * 46 + random() * 30}" fill="none" stroke="${accent}" stroke-opacity="${(0.08 + random() * 0.18).toFixed(2)}" stroke-width="${2 + Math.floor(random() * 3)}"/>`,
+  ).join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
     <rect width="1200" height="630" fill="#0B0F1A"/>${rings}
     <g font-family="${FONT}">

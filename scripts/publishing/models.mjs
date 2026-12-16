@@ -10,7 +10,7 @@ import { reserveModel, settleModel } from './store.mjs';
 export const MODELS = Object.freeze({ luna: 'gpt-6-luna', opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5' });
 // Standard USD per million tokens (input, output), before any gateway-specific adjustment.
 const STANDARD = Object.freeze({
-  [MODELS.luna]: [0.10, 0.50],
+  [MODELS.luna]: [0.1, 0.5],
   [MODELS.opus]: [4, 20],
   [MODELS.sonnet]: [2, 10],
 });
@@ -25,7 +25,12 @@ export const boolean = { type: 'boolean' };
 export const integer = { type: 'integer' };
 export const number = { type: 'number' };
 export const list = (items) => ({ type: 'array', items });
-export const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+export const object = (properties) => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
 
 export class BudgetExhausted extends Error {}
 
@@ -49,7 +54,10 @@ function endpointFor(value) {
 
 function exactModel(actual, model) {
   const reported = typeof actual === 'string' ? actual.replace(/^openai\//, '') : '';
-  return reported === model || (reported.startsWith(`${model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(reported.slice(model.length + 1)));
+  return (
+    reported === model ||
+    (reported.startsWith(`${model}-`) && /^\d{4}-\d{2}-\d{2}$/.test(reported.slice(model.length + 1)))
+  );
 }
 
 /**
@@ -57,7 +65,10 @@ function exactModel(actual, model) {
  * `schema`. Streams (long outputs would otherwise hit request timeouts) and opts into the server-side refusal
  * fallback. Returns `{ value, usage, model, id }`.
  */
-export async function claudeCall(client, { model, name, schema, instructions, data, maxOutput, images = [], effort = 'medium' }) {
+export async function claudeCall(
+  client,
+  { model, name, schema, instructions, data, maxOutput, images = [], effort = 'medium' },
+) {
   const content = [
     ...images.map((url) => {
       const [, mediaType, base64] = url.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
@@ -66,23 +77,30 @@ export async function claudeCall(client, { model, name, schema, instructions, da
     { type: 'text', text: JSON.stringify(data) },
   ];
   const stream = client.beta.messages.stream({
-    model, max_tokens: maxOutput + THINKING_ALLOWANCE,
-    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    model,
+    max_tokens: maxOutput + THINKING_ALLOWANCE,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
     system: instructions,
     messages: [{ role: 'user', content }],
     output_config: { effort, format: { type: 'json_schema', schema } },
   });
   const message = await stream.finalMessage();
-  if (message.stop_reason === 'refusal') throw new Error(`${name}: the model declined (${message.stop_details?.category ?? 'no category'}).`);
+  if (message.stop_reason === 'refusal')
+    throw new Error(`${name}: the model declined (${message.stop_details?.category ?? 'no category'}).`);
   if (message.stop_reason === 'max_tokens') throw new Error(`${name}: the response hit its token limit.`);
-  const text = message.content.filter((block) => block.type === 'text').map((block) => block.text).join('');
+  const text = message.content
+    .filter((block) => block.type === 'text')
+    .map((block) => block.text)
+    .join('');
   if (!text) throw new Error(`${name}: missing structured response.`);
   return { value: JSON.parse(text), usage: message.usage, model: message.model, id: message.id };
 }
 
-export function modelClient(db, {
-  env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, anthropic = null,
-} = {}) {
+export function modelClient(
+  db,
+  { env = process.env, fetchImpl = fetch, reserve = reserveModel, settle = settleModel, anthropic = null } = {},
+) {
   const endpoint = endpointFor(env.LITELLM_URL);
   if (!env.LITELLM_KEY) throw new Error('LITELLM_KEY is required.');
   const adjustment = Number(env.LITELLM_PRICE_MULTIPLIER ?? '1.15');
@@ -99,14 +117,25 @@ export function modelClient(db, {
   const run = async function run({ model, name, schema, instructions, data, maxOutput, images = [], effort }) {
     const rates = STANDARD[model];
     if (!rates) throw new Error('Model is outside the editorial allowlist.');
-    if (isClaude(model)) return runClaude({ model, name, schema, instructions, data, maxOutput, images, effort }, rates);
-    if (images.length > 2 || images.some((url) => !/^data:image\/(jpeg|png|webp);base64,/.test(url) || url.length > 400000)) {
+    if (isClaude(model))
+      return runClaude({ model, name, schema, instructions, data, maxOutput, images, effort }, rates);
+    if (
+      images.length > 2 ||
+      images.some((url) => !/^data:image\/(jpeg|png|webp);base64,/.test(url) || url.length > 400000)
+    ) {
       throw new Error('Images must be at most two small inline data URLs.');
     }
     // Images go alongside the JSON data as Responses API input parts.
     const input = images.length
-      ? [{ role: 'user', content: [{ type: 'input_text', text: JSON.stringify(data) },
-        ...images.map((image_url) => ({ type: 'input_image', image_url }))] }]
+      ? [
+          {
+            role: 'user',
+            content: [
+              { type: 'input_text', text: JSON.stringify(data) },
+              ...images.map((image_url) => ({ type: 'input_image', image_url })),
+            ],
+          },
+        ]
       : JSON.stringify(data);
     const payload = {
       model,
@@ -134,7 +163,9 @@ export function modelClient(db, {
     let response;
     try {
       response = await fetchImpl(endpoint, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000),
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(120000),
         headers: { authorization: `Bearer ${env.LITELLM_KEY}`, 'content-type': 'application/json' },
         body,
       });
@@ -147,18 +178,31 @@ export function modelClient(db, {
     const price = response.headers.get('x-litellm-response-cost');
     const reportedCost = price?.trim() ? Number(price) : Number.NaN;
     const usage = result.usage;
-    const cost = Number.isFinite(reportedCost) && reportedCost > 0
-      ? Math.ceil(reportedCost * 1_000_000)
-      : Number.isInteger(usage?.input_tokens) && Number.isInteger(usage?.output_tokens)
-        && usage.input_tokens > 0 && usage.output_tokens > 0
-        ? Math.ceil((usage.input_tokens * rates[0] + usage.output_tokens * rates[1]) * adjustment)
-        : null;
-    if (cost !== null) await settle(db, reservation, cost, result.id ?? null, { name, inputTokens: usage?.input_tokens ?? null, outputTokens: usage?.output_tokens ?? null });
+    const cost =
+      Number.isFinite(reportedCost) && reportedCost > 0
+        ? Math.ceil(reportedCost * 1_000_000)
+        : Number.isInteger(usage?.input_tokens) &&
+            Number.isInteger(usage?.output_tokens) &&
+            usage.input_tokens > 0 &&
+            usage.output_tokens > 0
+          ? Math.ceil((usage.input_tokens * rates[0] + usage.output_tokens * rates[1]) * adjustment)
+          : null;
+    if (cost !== null)
+      await settle(db, reservation, cost, result.id ?? null, {
+        name,
+        inputTokens: usage?.input_tokens ?? null,
+        outputTokens: usage?.output_tokens ?? null,
+      });
     if (cost === null || cost > maximum) throw new Error(`${name}: LiteLLM cost could not be bounded and confirmed.`);
     if (!exactModel(result.model, model)) throw new Error(`${name}: LiteLLM returned an unexpected model.`);
     if (result.status !== 'completed') throw new Error(`${name}: model response did not complete.`);
-    const output = result.output?.flatMap((item) => item.type === 'message'
-      ? item.content.filter((part) => part.type === 'output_text').map((part) => part.text) : []).join('');
+    const output = result.output
+      ?.flatMap((item) =>
+        item.type === 'message'
+          ? item.content.filter((part) => part.type === 'output_text').map((part) => part.text)
+          : [],
+      )
+      .join('');
     if (!output) throw new Error(`${name}: missing structured response.`);
     const value = JSON.parse(output);
     if (!validators.has(schema)) validators.set(schema, validator.compile(schema));
@@ -176,10 +220,18 @@ export function modelClient(db, {
   async function webResearch({ instructions, data, maxUses = 4 }) {
     const model = MODELS.sonnet;
     const rates = STANDARD[model];
-    const schema = object({ results: list(object({ url: text, why: text, kind: { type: 'string', enum: ['primary', 'independent'] }, published: text })) });
+    const schema = object({
+      results: list(
+        object({ url: text, why: text, kind: { type: 'string', enum: ['primary', 'independent'] }, published: text }),
+      ),
+    });
     const bytes = Buffer.byteLength(JSON.stringify(data) + instructions, 'utf8');
     // Search results come back as input on later turns; allow ~12k tokens of them per search.
-    const maximum = Math.ceil((bytes + 2048 + maxUses * 12000) * rates[0] * 2 + (4000 + THINKING_ALLOWANCE) * rates[1] + maxUses * WEB_SEARCH_MICROS);
+    const maximum = Math.ceil(
+      (bytes + 2048 + maxUses * 12000) * rates[0] * 2 +
+        (4000 + THINKING_ALLOWANCE) * rates[1] +
+        maxUses * WEB_SEARCH_MICROS,
+    );
     const reservation = await reserve(db, model, maximum);
     if (!reservation) throw new BudgetExhausted('The daily model budget is exhausted.');
     const messages = [{ role: 'user', content: JSON.stringify(data) }];
@@ -189,15 +241,26 @@ export function modelClient(db, {
     // A failed call keeps its full reservation (it may still be billed); a completed one settles to its usage.
     {
       for (let turn = 0; turn < 4; turn++) {
-        message = await claudeClient().beta.messages.stream({
-          model, max_tokens: 4000 + THINKING_ALLOWANCE, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-          system: instructions, messages,
-          tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: maxUses }],
-          output_config: { effort: 'low', format: { type: 'json_schema', schema } },
-        }).finalMessage();
+        message = await claudeClient()
+          .beta.messages.stream({
+            model,
+            max_tokens: 4000 + THINKING_ALLOWANCE,
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+            system: instructions,
+            messages,
+            tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: maxUses }],
+            output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+          })
+          .finalMessage();
         const usage = message.usage ?? {};
-        spent += ((usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)) * rates[0]
-          + (usage.output_tokens ?? 0) * rates[1] + (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_MICROS;
+        spent +=
+          ((usage.input_tokens ?? 0) +
+            (usage.cache_creation_input_tokens ?? 0) +
+            (usage.cache_read_input_tokens ?? 0)) *
+            rates[0] +
+          (usage.output_tokens ?? 0) * rates[1] +
+          (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_MICROS;
         for (const block of message.content) {
           if (block.type === 'web_search_tool_result' && Array.isArray(block.content)) {
             for (const result of block.content) if (result.url) seen.add(result.url);
@@ -210,9 +273,16 @@ export function modelClient(db, {
     }
     await settle(db, reservation, Math.max(Math.ceil(spent), 1), message?.id ?? null, { name: 'web_research' });
     if (message.stop_reason === 'refusal') throw new Error('web_research: the model declined.');
-    const textOut = message.content.filter((block) => block.type === 'text').map((block) => block.text).join('');
+    const textOut = message.content
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('');
     let value;
-    try { value = JSON.parse(textOut); } catch { throw new Error('web_research: missing structured response.'); }
+    try {
+      value = JSON.parse(textOut);
+    } catch {
+      throw new Error('web_research: missing structured response.');
+    }
     if (!validators.has(schema)) validators.set(schema, validator.compile(schema));
     if (!validators.get(schema)(value)) throw new Error('web_research: invalid structured response.');
     return value.results.filter(({ url }) => seen.has(url));
@@ -221,10 +291,14 @@ export function modelClient(db, {
   /** Claude calls: the same budget discipline as the gateway, settled from the reported token usage. */
   async function runClaude(request, rates) {
     const { model, name, schema, data, maxOutput, images } = request;
-    if (images.length > 2 || images.some((url) => !/^data:image\/(jpeg|png|webp);base64,/.test(url) || url.length > 400000)) {
+    if (
+      images.length > 2 ||
+      images.some((url) => !/^data:image\/(jpeg|png|webp);base64,/.test(url) || url.length > 400000)
+    ) {
       throw new Error('Images must be at most two small inline data URLs.');
     }
-    const bytes = Buffer.byteLength(JSON.stringify(data) + request.instructions, 'utf8') + images.length * IMAGE_TOKEN_ALLOWANCE;
+    const bytes =
+      Buffer.byteLength(JSON.stringify(data) + request.instructions, 'utf8') + images.length * IMAGE_TOKEN_ALLOWANCE;
     if (bytes > 250000 || !Number.isInteger(maxOutput) || maxOutput < 128 || maxOutput > 16000) {
       throw new Error('Structured request is outside editorial token limits.');
     }
@@ -237,15 +311,22 @@ export function modelClient(db, {
       result = await claudeCall(claudeClient(), request);
     } catch (error) {
       // A failed or interrupted call may still be billed: keep the full reservation.
-      throw error instanceof Error && error.message.startsWith(`${name}:`) ? error : new Error(`${name}: ${error.message}`);
+      throw error instanceof Error && error.message.startsWith(`${name}:`)
+        ? error
+        : new Error(`${name}: ${error.message}`);
     }
     const { usage } = result;
     // A refusal fallback may answer on another model; price the call at the dearer of the two known rates.
     const served = STANDARD[result.model] ?? STANDARD[MODELS.opus];
     const [input, output] = [Math.max(rates[0], served[0]), Math.max(rates[1], served[1])];
-    const inputTokens = (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+    const inputTokens =
+      (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
     const cost = Math.ceil(inputTokens * input + (usage.output_tokens ?? 0) * output);
-    await settle(db, reservation, Math.max(cost, 1), result.id ?? null, { name, inputTokens, outputTokens: usage.output_tokens ?? null });
+    await settle(db, reservation, Math.max(cost, 1), result.id ?? null, {
+      name,
+      inputTokens,
+      outputTokens: usage.output_tokens ?? null,
+    });
     if (!validators.has(schema)) validators.set(schema, validator.compile(schema));
     if (!validators.get(schema)(result.value)) throw new Error(`${name}: invalid structured response.`);
     return result.value;
@@ -256,8 +337,12 @@ const probeSchema = object({ ready: boolean });
 export async function preflightModels(run) {
   for (const model of [MODELS.opus, MODELS.sonnet, MODELS.luna]) {
     const probe = await run({
-      model, name: 'editorial_preflight', schema: probeSchema, maxOutput: 512,
-      instructions: 'Return ready=true using the provided schema.', data: null,
+      model,
+      name: 'editorial_preflight',
+      schema: probeSchema,
+      maxOutput: 512,
+      instructions: 'Return ready=true using the provided schema.',
+      data: null,
     });
     if (!probe.ready) throw new Error(`${model}: preflight failed.`);
     console.log(`${model}: structured output and usage verified.`);

@@ -16,7 +16,10 @@ export default tseslint.config(
     rules: {
       // Leading underscore marks an argument kept for its position.
       // `const { omitted, ...rest } = value` drops a field on purpose.
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true, caughtErrors: 'none' }],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true, caughtErrors: 'none' },
+      ],
       'no-unused-vars': 'off',
       // Errors here are reported by message; adding `cause` everywhere is a behaviour change for no reader benefit.
       'preserve-caught-error': 'off',
@@ -24,7 +27,13 @@ export default tseslint.config(
   },
   {
     // Code that runs in the browser: the desk editor and the site's inline scripts.
-    files: ['scripts/desk-editor.js', 'scripts/desk/client/**', 'scripts/publishing/doc-citations.mjs', 'src/**/*.astro', 'src/**/*.ts'],
+    files: [
+      'scripts/desk-editor.js',
+      'scripts/desk/client/**',
+      'scripts/publishing/doc-citations.mjs',
+      'src/**/*.astro',
+      'src/**/*.ts',
+    ],
     languageOptions: { globals: { ...globals.browser } },
   },
   {
