@@ -8,9 +8,11 @@
  */
 import { clean, locateQuote, quotedSource, throwAll, valueInQuote } from './quotes.mjs';
 import { EXPERIENCE_KIND } from './experience.mjs';
+import { INFOBOX_TYPES } from '../../shared/content-types.mjs';
 import { TEMPLATES } from './templates.mjs';
 
-export const INFOBOX_TYPES = ['tldr', 'metrics', 'steps', 'mythPairs', 'verdict', 'checklist', 'callout'];
+// Box types live in shared/content-types.mjs, so the site's schema and CMS use the same list.
+export { INFOBOX_TYPES };
 export const EXPERIENCE_TITLE = "From Intelleo's work";
 
 const ITEMS = {

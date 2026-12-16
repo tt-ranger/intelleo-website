@@ -4,8 +4,7 @@ import sitemap from '@astrojs/sitemap';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import remarkInfoboxes from './src/plugins/remark-infoboxes.mjs';
-
-const SITE = 'https://www.intelleo.in';
+import { SITE_URL as SITE } from './shared/site.mjs';
 
 /**
  * URL -> last modified date for content pages, so crawlers can prioritise

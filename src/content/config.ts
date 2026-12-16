@@ -1,22 +1,24 @@
 import { defineCollection, z } from 'astro:content';
 import { glob } from 'astro/loaders';
-import { readFileSync } from 'node:fs';
-import { parse as parseYaml } from 'yaml';
+import { AUTHOR, CLUSTER_IDS } from '../../shared/site.mjs';
+import {
+  ARTICLE_FORMATS,
+  EXPERIENCE_KINDS,
+  INFOBOX_TYPES,
+  LEGACY_SHAPE_NAMES,
+  TEMPLATE_NAMES,
+  TITLE_STYLE_NAMES,
+} from '../../shared/content-types.mjs';
+import { loadRegistry } from '../../shared/subjects.mjs';
 
 /**
  * Subject registry is the single source of truth for the subject-matter axis.
  * Loading it here means an article naming an unknown subject fails the BUILD,
  * not just the quality gate — the agent cannot invent taxonomy.
  */
-const registry = parseYaml(readFileSync('./src/data/subjects.yaml', 'utf8')) as {
-  clusters: Record<string, { subjects: { id: string }[] }>;
-};
-
-const SUBJECTS_BY_CLUSTER = Object.fromEntries(
-  Object.entries(registry.clusters).map(([cluster, v]) => [cluster, v.subjects.map((s) => s.id)]),
-) as Record<string, string[]>;
-
-const ALL_SUBJECTS = Object.values(SUBJECTS_BY_CLUSTER).flat();
+const registry = loadRegistry();
+const SUBJECTS_BY_CLUSTER: Record<string, string[]> = registry.subjectsByCluster;
+const ALL_SUBJECTS: string[] = registry.allSubjects;
 
 const source = z.object({
   url: z.string().url(),
@@ -42,14 +44,14 @@ const blog = defineCollection({
        */
       answer: z.string().min(120).max(400),
 
-      cluster: z.enum(['ai', 'ml', 'data', 'software-for-ai', 'geo']),
+      cluster: z.enum(CLUSTER_IDS),
       subject: z.string().refine((s) => ALL_SUBJECTS.includes(s), {
         message: `subject must be declared in src/data/subjects.yaml. Known: ${ALL_SUBJECTS.join(', ')}`,
       }),
 
       publishDate: z.coerce.date(),
       updatedDate: z.coerce.date().optional(),
-      author: z.string().default('Sandeep Sudheendra'),
+      author: z.string().default(AUTHOR.name),
       tags: z.array(z.string()).default([]),
 
       // Minimum three dated sources, unless the article declares its basis: "single" rests on one source that carries
@@ -82,19 +84,17 @@ const blog = defineCollection({
       /** First-hand benchmark or project metric — the most citable content type. */
       originalData: z.boolean().default(false),
       draft: z.boolean().default(false),
-      format: z.enum(['news', 'analysis', 'explainer']).optional(),
-      // Older articles' structure; superseded by `template`. Mirrors LEGACY_SHAPES in scripts/publishing/templates.mjs.
-      shape: z.enum([
-        'what-changed', 'comparison', 'decision-guide', 'myth-vs-evidence', 'playbook', 'how-it-works', 'field-guide',
-      ]).optional(),
-      // Template the article was written to (supersedes `shape`). Mirrors TEMPLATES in scripts/publishing/templates.mjs.
-      template: z.enum(['dispatch', 'teardown', 'scorecard', 'mythbuster', 'explained', 'playbook']).optional(),
-      // Title style, and a short line above the title. Mirrors scripts/publishing/headers.mjs.
-      headerStyle: z.enum(['casual', 'contrarian', 'versus', 'equation', 'question']).optional(),
+      format: z.enum(ARTICLE_FORMATS).optional(),
+      // Older articles' structure; superseded by `template`. Lists from shared/content-types.mjs.
+      shape: z.enum(LEGACY_SHAPE_NAMES).optional(),
+      // Template the article was written to (supersedes `shape`).
+      template: z.enum(TEMPLATE_NAMES).optional(),
+      // Title style, and a short line above the title.
+      headerStyle: z.enum(TITLE_STYLE_NAMES).optional(),
       kicker: z.string().min(8).max(60).optional(),
       // Scannable boxes placed in the body with {{box-N}} markers; see src/plugins/remark-infoboxes.mjs.
       infoboxes: z.array(z.object({
-        type: z.enum(['tldr', 'metrics', 'steps', 'mythPairs', 'verdict', 'checklist', 'callout']),
+        type: z.enum(INFOBOX_TYPES),
         title: z.string().max(40).optional(),
         items: z.array(z.object({
           label: z.string().max(80).optional(),
@@ -161,14 +161,14 @@ const experience = defineCollection({
     .object({
       title: z.string().min(10).max(80),
       description: z.string().min(50).max(155),
-      kind: z.enum(['case-study', 'benchmark', 'field-note']),
-      cluster: z.enum(['ai', 'ml', 'data', 'software-for-ai', 'geo']),
+      kind: z.enum(EXPERIENCE_KINDS),
+      cluster: z.enum(CLUSTER_IDS),
       subjects: z.array(z.string().refine((s) => ALL_SUBJECTS.includes(s), {
         message: 'subjects must be declared in src/data/subjects.yaml',
       })).min(1),
       publishDate: z.coerce.date(),
       updatedDate: z.coerce.date().optional(),
-      author: z.string().default('Sandeep Sudheendra'),
+      author: z.string().default(AUTHOR.name),
       draft: z.boolean().default(false),
     }),
 });

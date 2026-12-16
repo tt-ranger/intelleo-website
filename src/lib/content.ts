@@ -1,6 +1,7 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { CLUSTERS } from '../data/site';
 import { CLUSTER_TOPIC, thumbnail, type BlogCard } from './blog';
+import { readingTime, wordCount as countWords } from '../../shared/words.mjs';
 
 export type Post = CollectionEntry<'blog'>;
 
@@ -41,18 +42,10 @@ export function formatDate(d: Date): string {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/** Rough word count from raw markdown body, used for reading time and the gate. */
-export function wordCount(body: string): number {
-  return body
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[#*_>[\]()`]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean).length;
-}
+/** Words a reader reads (tables included); see shared/words.mjs for the editorial gate's prose-only count. */
+export const wordCount = (body: string): number => countWords(body, { mode: 'reading' });
 
-export function readingTime(body: string): number {
-  return Math.max(1, Math.round(wordCount(body) / 225));
-}
+export { readingTime };
 
 /** Shared by the static HTML and the browser's search index. Never ship the article body. */
 export function blogCard({ id, data, body }: Post): BlogCard {

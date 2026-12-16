@@ -2,6 +2,7 @@ import { stringify } from 'yaml';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { existsSync, readFileSync } from 'node:fs';
+import { CLUSTER_LABELS } from '../../shared/site.mjs';
 import { articlesInWindow, editorialDay, clusterCounts, subjectCounts, parseArticleText } from '../lib/articles.mjs';
 import { checkSectionCitations, runPureChecks, uncitedSections } from '../lib/checks.mjs';
 import { MODELS, object, list, text, boolean, integer, number } from './models.mjs';
@@ -164,13 +165,6 @@ export function groundingBlockers(grounding, paragraphs, answerSupported) {
 
 const clean = (value) => value.replace(/\s+/g, ' ').trim();
 // Mirrors CLUSTERS in src/data/site.ts (TypeScript, not importable here).
-const CLUSTER_LABELS = {
-  ai: 'Artificial Intelligence',
-  ml: 'Machine Learning',
-  data: 'Data',
-  'software-for-ai': 'Software for AI',
-  geo: 'Generative Engine Optimization',
-};
 const FORMAT_LABELS = { news: 'News', analysis: 'Analysis', explainer: 'Explainer' };
 
 /**

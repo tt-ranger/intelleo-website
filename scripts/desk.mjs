@@ -20,6 +20,8 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { SITE_URL } from '../shared/site.mjs';
+import { ARTICLE_FORMATS } from '../shared/content-types.mjs';
 import { editorialDay, listPublished, loadRegistry, parseArticleText } from './lib/articles.mjs';
 import { editorialHome, openStore } from './publishing/store.mjs';
 import { modelClient } from './publishing/models.mjs';
@@ -76,8 +78,7 @@ function summary(run, home) {
   };
 }
 
-const FORMATS = [null, 'news', 'analysis', 'explainer'];
-const SITE_URL = 'https://www.intelleo.in';
+const FORMATS = [null, ...ARTICLE_FORMATS];
 const SLUG = /^[a-z0-9][a-z0-9-]{2,100}$/;
 
 /**

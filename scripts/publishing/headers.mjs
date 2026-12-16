@@ -3,16 +3,11 @@
  * read alike; the playful styles are confined to the kicker (the short line
  * above the title), so titles stay plain enough to rank and be cited.
  */
+import { TITLE_STYLE_NAMES, TITLE_STYLES } from '../../shared/content-types.mjs';
 import { TEMPLATES } from './templates.mjs';
 
-export const TITLE_STYLES = Object.freeze({
-  casual: 'Plain and conversational, as a senior engineer would say it to a colleague.',
-  contrarian: 'Pushes back on a common assumption, without clickbait or exaggeration.',
-  versus: 'Names the two options being weighed: "X vs Y" or "X or Y?".',
-  equation: 'A compact formula such as "Latency budget = deadline − queue" or "Recall ≠ relevance".',
-  question: 'The direct question the article answers.',
-});
-export const TITLE_STYLE_NAMES = Object.keys(TITLE_STYLES);
+// Title styles live in shared/content-types.mjs, so the site's schema and CMS use the same list.
+export { TITLE_STYLE_NAMES, TITLE_STYLES };
 
 export const KICKER_STYLES = Object.freeze({
   plain: 'A plain one-line framing of who the article is for or what is at stake.',

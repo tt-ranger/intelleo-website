@@ -9,11 +9,12 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { SITE_URL } from '../../shared/site.mjs';
 import { ROOT, parseArticle } from '../lib/articles.mjs';
 
 export const EXPERIENCE_DIR = join(ROOT, 'src/content/experience');
 export const EXPERIENCE_KIND = 'intelleo';
-const SITE_URL = 'https://www.intelleo.in';
+
 // Above any index into the planner's ranked pool (at most 52 rows).
 const FIRST_ID = 1000;
 const MAX_PER_BRIEF = 2;

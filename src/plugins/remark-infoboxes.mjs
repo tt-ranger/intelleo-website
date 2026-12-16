@@ -7,17 +7,11 @@
  * replaces each marker with escaped HTML built from the data; nothing in a
  * box is ever interpreted as Markdown or HTML.
  */
+import { INFOBOX_LABELS } from '../../shared/content-types.mjs';
+
 const MARKER = /^\{\{box-(\d+)\}\}$/;
 
-export const INFOBOX_LABELS = {
-  tldr: 'In brief',
-  metrics: 'By the numbers',
-  steps: 'The steps',
-  mythPairs: 'Belief vs evidence',
-  verdict: 'Verdict',
-  checklist: 'Checklist',
-  callout: 'Note',
-};
+export { INFOBOX_LABELS };
 
 const escape = (value = '') =>
   String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

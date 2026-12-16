@@ -4,12 +4,14 @@
  * again. If the fact-check objects, the editor may still publish as the
  * accountable human, and that override is recorded on the run.
  */
+import { AUTHOR } from '../../shared/site.mjs';
 import { parseArticleText } from '../lib/articles.mjs';
 import { runPureChecks } from '../lib/checks.mjs';
 import { articleContext, digestOf, verifyFactually } from './article.mjs';
 
 // Mirrors AUTHOR.name in src/data/site.ts (checked by scripts/__tests__/mirrors.test.mjs).
-export const EDITOR = 'Sandeep Sudheendra';
+/** The named editor credited on reviewed drafts: the site's author. */
+export const EDITOR = AUTHOR.name;
 
 /** Adds (or keeps) `reviewedBy` in the frontmatter, so the page can credit the human edit. */
 export function markReviewed(markdown, editor = EDITOR) {

@@ -1,4 +1,5 @@
 import { load } from 'cheerio';
+import { SITE_URL } from '../../shared/site.mjs';
 import { parseArticleText } from '../lib/articles.mjs';
 import { digestOf, figureSrc } from './article.mjs';
 
@@ -27,7 +28,7 @@ export function artifactPaths(artifact, { verified = true } = {}) {
   ];
 }
 
-export async function verifyLive(artifact, { site = 'https://www.intelleo.in', fetchImpl = fetch } = {}) {
+export async function verifyLive(artifact, { site = SITE_URL, fetchImpl = fetch } = {}) {
   const page = new URL(`/blog/${artifact.slug}`, site).href;
   const article = parseArticleText(artifact.markdown, artifact.slug);
   const targets = [

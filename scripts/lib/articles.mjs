@@ -8,11 +8,13 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { REGISTRY_FILE, loadRegistry as readRegistry } from '../../shared/subjects.mjs';
+import { wordCount as countWords } from '../../shared/words.mjs';
 
 export const ROOT = resolve(process.cwd());
 export const BLOG_DIR = join(ROOT, 'src/content/blog');
 export const DRAFTS_DIR = join(ROOT, 'drafts');
-export const REGISTRY_PATH = join(ROOT, 'src/data/subjects.yaml');
+export const REGISTRY_PATH = join(ROOT, REGISTRY_FILE);
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
 
@@ -47,39 +49,11 @@ export function listPublished(dir = BLOG_DIR) {
   return listArticles(dir).filter((a) => a.data.draft !== true);
 }
 
-export function loadRegistry() {
-  const reg = parseYaml(readFileSync(REGISTRY_PATH, 'utf8'));
-  const cap = reg.defaults?.cap ?? 10;
-  const subjects = [];
-  for (const [cluster, v] of Object.entries(reg.clusters)) {
-    for (const s of v.subjects) {
-      subjects.push({ id: s.id, cluster, cap: s.cap ?? cap });
-    }
-  }
-  return {
-    balance: {
-      maxClusterShare: 0.35,
-      minNewsHookShare: 0.4,
-      newsHookMaxAgeDays: 30,
-      subjectWindowDays: 90,
-      maxPerDay: 4,
-      ...(reg.balance ?? {}),
-    },
-    defaults: { cap },
-    subjects,
-    clusters: Object.keys(reg.clusters),
-    byId: Object.fromEntries(subjects.map((s) => [s.id, s])),
-  };
-}
+/** The subject registry with its balance defaults (shared/subjects.mjs). */
+export const loadRegistry = () => readRegistry(REGISTRY_PATH);
 
-export function wordCount(body) {
-  return body
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/^\|.*\|$/gm, ' ')
-    .replace(/[#*_>[\]()`]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean).length;
-}
+/** Prose words for the editorial length floors: tables and code are not counted (shared/words.mjs). */
+export const wordCount = (body) => countWords(body, { mode: 'gate' });
 
 export function daysSince(date) {
   return (Date.now() - new Date(date).getTime()) / 86_400_000;
