@@ -6,7 +6,6 @@ import { hash, saveSource } from './store.mjs';
 import { anthropicNews, cachedText, hackerNewsAlgolia, hfDailyPapers } from './stories.mjs';
 import { arxivAbsUrl, arxivId, fetchArxivPaper } from './arxiv.mjs';
 
-const HOUR = 3600000;
 // Sites where an organization announces its own work: a page found on one by search is a primary source.
 const PRIMARY_DOMAINS = [
   'openai.com', 'anthropic.com', 'huggingface.co', 'arxiv.org', 'developers.googleblog.com', 'research.google', 'nvidia.com', 'microsoft.com',

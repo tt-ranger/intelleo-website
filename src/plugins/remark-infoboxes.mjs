@@ -24,7 +24,7 @@ const escape = (value = '') => String(value)
 
 function source(item) {
   if (!item.source) return '';
-  let host = '';
+  let host;
   try { host = new URL(item.source).hostname.replace(/^www\./, ''); } catch { return ''; }
   return ` <a class="ib-src" href="${escape(item.source)}" rel="noopener nofollow">${escape(host)}</a>`;
 }

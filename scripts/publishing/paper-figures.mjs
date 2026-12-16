@@ -10,7 +10,7 @@
  */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { MODELS, object, list, text, boolean, integer, number } from './models.mjs';
+import { MODELS, object, list, text, boolean, number } from './models.mjs';
 import { fetchArxivImage } from './arxiv.mjs';
 import { allPassages, digestPassages } from './coherence.mjs';
 import { PAPER_FIGURE_DIR, WIDTH, figureSvg, validateFigures } from './figures.mjs';

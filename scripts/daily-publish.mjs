@@ -66,7 +66,7 @@ export function acquireLock(path) {
   mkdirSync(dirname(path), { recursive: true });
   if (existsSync(path)) {
     const pid = Number(readFileSync(path, 'utf8'));
-    let alive = false;
+    let alive;
     try { alive = Number.isInteger(pid) && pid > 0 && process.kill(pid, 0); } catch { alive = false; }
     if (alive) throw new Error(`Another editorial run is active (PID ${pid}).`);
     rmSync(path, { force: true });

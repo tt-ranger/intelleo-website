@@ -76,7 +76,7 @@ export function wordCount(body) {
   return body
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/^\|.*\|$/gm, ' ')
-    .replace(/[#*_>\[\]()`]/g, ' ')
+    .replace(/[#*_>[\]()`]/g, ' ')
     .split(/\s+/)
     .filter(Boolean).length;
 }

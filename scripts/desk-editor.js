@@ -95,7 +95,7 @@ const tools = (i) => `<div class="ed-tools"><button data-move="-1" data-i="${i}"
 const adder = (i) => `<div class="ed-add"><button data-add="para" data-i="${i}">+ paragraph</button><button data-add="heading" data-i="${i}">+ section</button><button data-add="box" data-i="${i}">+ box</button></div>`;
 const sourceOptions = (selected, by = 'url') => `<option value="">no source</option>${D.sources.map((s) => `<option value="${esc(by === 'url' ? s.url : s.id)}" ${String(by === 'url' ? s.url : s.id) === String(selected) ? 'selected' : ''}>${esc(s.publisher)}: ${esc(s.title.slice(0, 50))}</option>`).join('')}`;
 
-function boxHtml(block, i) {
+function boxHtml(block) {
   const box = D.infoboxes[block.index];
   const items = box.items.map((item, n) => `<li><div class="ed-item"><div class="fields">
       ${box.type === 'metrics' ? `<input class="ed-in val" data-box="${block.index}" data-item="${n}" data-k="value" value="${esc(item.value)}" placeholder="value">` : ''}
@@ -168,7 +168,7 @@ function blockHtml(block, i, flagged) {
     const n = D.blocks.slice(0, i).filter((b) => b.type === 'para').length;
     inner = `<div class="ed-view" data-edit="${i}">${block.text.trim() ? md(block.text) : ''}</div>${groundingChip(block, n)}`;
   }
-  else if (block.type === 'box') inner = boxHtml(block, i);
+  else if (block.type === 'box') inner = boxHtml(block);
   else if (block.type === 'figure') inner = figureHtml(block);
   const flag = flagged ? `<div class="ed-flag">Cites removed ${flagged.map((s) => esc(s.publisher)).join(', ')}
     ${flagged.map((s) => `<button class="ed-btn small" data-unlink="${i}" data-url="${esc(s.url)}">Unlink ${esc(s.publisher)}</button>`).join('')}</div>` : '';

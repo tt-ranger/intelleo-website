@@ -19,7 +19,10 @@
     "ci": "bash scripts/ci-local.sh",
     "publisher": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/publisher.mjs",
     "publish:daily": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/daily-publish.mjs",
-    "desk": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/desk.mjs"
+    "desk": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/desk.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

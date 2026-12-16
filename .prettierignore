@@ -1,0 +1,13 @@
+dist/
+.astro/
+node_modules/
+.editorial/
+docs/
+public/
+src/content/
+scripts/__tests__/fixtures/
+scripts/render/
+*.md
+*.yaml
+*.yml
+package-lock.json

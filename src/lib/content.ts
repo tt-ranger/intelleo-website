@@ -45,7 +45,7 @@ export function formatDate(d: Date): string {
 export function wordCount(body: string): number {
   return body
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[#*_>\[\]()`]/g, ' ')
+    .replace(/[#*_>[\]()`]/g, ' ')
     .split(/\s+/)
     .filter(Boolean).length;
 }
