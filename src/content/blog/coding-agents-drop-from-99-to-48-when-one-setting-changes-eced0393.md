@@ -1,14 +1,8 @@
 ---
-title: Coding agents drop from 99% to 48% when one setting changes
+title: "One system change cut coding-agent scores from 99% to 48%"
 kicker: A twin-machine test of AI coding agents
-description: A twin-machine benchmark finds AI coding agents pass 99% of tasks
-  on tidy sandboxes but 48% when one setting changes, and prompting only partly
-  helps.
-answer: Nine frontier coding agents passed 99% of runs on a standard test
-  machine but only 48% when a single ordinary machine setting changed,
-  researchers report. The agents often failed to inspect the machine, and
-  sometimes ignored problems they had seen. Prompting them to look first helped
-  only partly.
+description: In a paired benchmark, coding agents passed 99% of runs in standard setups and 48% when one system property changed. Prompting helped on hidden changes.
+answer: The authors of TwinEnv-Bench report that nine coding models averaged 99.0% on standard test setups and 48.3% when one system property changed. The study tested 93 tasks in paired environments, with the instructions and grading held constant.
 author: Intelleo Editorial
 automated: true
 format: analysis
@@ -16,21 +10,6 @@ eventId: eced03932c7109f4a27a0a944ab8c3a9
 cluster: software-for-ai
 subject: agent-architectures
 template: story
-infoboxes:
-  - type: metrics
-    items:
-      - label: Silent-change runs with no inspection commands that passed
-        text: Runs with no inspection commands that passed
-        value: 1.7%
-        source: https://arxiv.org/abs/2612.28863
-      - label: Runs with two or more inspections that passed
-        text: Runs with two or more inspections that passed
-        value: 57.7%
-        source: https://arxiv.org/abs/2612.28863
-      - label: Failed, inspected runs where the problem was visible
-        text: Failed, inspected runs with problem visible
-        value: 57.0%
-        source: https://arxiv.org/abs/2612.28863
 publishDate: 2026-12-22T09:01:34.975Z
 tags:
   - benchmarks
@@ -50,32 +29,17 @@ hero:
   credit: Photorealistic image generated with AI (MAI-Image-2.7-Flash) for
     Intelleo Editorial. The people shown are fictional.
 basis: single
-figureCredits:
-  - src: /images/editorial/coding-agents-drop-from-99-to-48-when-one-setting-changes-eced0393-figure-1.webp
-    credit: "Figure 4 from Zhu et al., “TwinEnv-Bench: Beyond Greenhouse Sandboxes
-      via Counterfactual Evaluation of Reactive and Proactive Environment
-      Adaptation in Software Agents” (arXiv:2612.28863v1), CC BY 4.0."
-    license: cc-by
-    mode: reused
 ---
 
-An AI coding agent is asked to export shipment records from a company web service. It writes a script and tries it on a small sample, and everything comes back clean. On the real run, partway through the export, the service starts returning temporary overload errors. Researchers built exactly this task into a new benchmark called TwinEnv-Bench. Agents that never probed the service stopped early and delivered a partial file. Agents that checked how the service behaved and added retries exported every record.
+An agent is asked to write a script that exports shipment records. In the sample test, the service returns all 45 shipments. The full export should contain 700 rows, but on the third page the service can briefly return an overload error. The authors of a [December 2026 preprint](https://arxiv.org/abs/2612.28863) used this task in TwinEnv-Bench. In their example, scripts that gave up on the temporary error produced a partial file. A solution that checked the response and tried again could finish the export.
 
 The task's logic was the same in both cases. The instruction, the starting code and the grading were identical on a standard test machine and on one where a single property of the setup differed. That pairing is the core of the paper, posted to arXiv in December 2026, and its result is stark. Agents that look nearly flawless on tidy test machines fail about half the time when one ordinary setting changes.
 
 ## Will it work on real computers?
 
-The question matters because coding agents are no longer confined to demos. The authors of [the TwinEnv-Bench paper](https://arxiv.org/abs/2612.28863) note that frontier models now resolve more than two-thirds of the problems on widely used benchmarks such as SWE-bench Verified. Companies are also adopting these agents in build pipelines, data workflows and cloud operations. Yet once the agents are deployed, the authors report, practitioners meet "frequent, high-impact failures triggered not by algorithmic complexity, but by ordinary differences in the underlying operating environment".
+On a benchmark such as SWE-bench Verified, a coding agent can show whether it fixes a problem in the supplied environment. [The TwinEnv-Bench authors](https://arxiv.org/abs/2612.28863) ask a related question: does the same agent complete the work when the machine behaves differently?
 
-Their explanation turns on where agents learn and where they are graded. Almost all training setups and benchmarks run in uniform containers with generous defaults:
-
-- English text encoding
-- full administrator rights
-- open network access
-- plenty of memory
-- a single local disk
-
-Real machines vary in language settings, permissions, installed tools, storage layout and resource limits. An agent trained in the uniform world can quietly rely on its comforts. Because leaderboards test on the same uniform machines, that reliance never shows up in the scores. The authors call this the Greenhouse Illusion. The general idea is an environment mismatch between where models are trained and where they are used.
+The [authors](https://arxiv.org/abs/2612.28863) argue that many benchmarks use standardised test machines. That makes runs comparable, but it can hide assumptions about access to a package server, how much memory a job can use or which account runs it. The shipment script, for example, can pass every sample test if the service handles small requests without interruption.
 
 ## Twin machines, one difference
 
@@ -86,50 +50,32 @@ The changes come in two kinds:
 - **Visible changes.** The difference causes an error during ordinary testing, such as a package that will not install.
 - **Silent changes (the majority of tasks).** As in the shipment export, tests on sample data succeed. The problem appears only under real conditions, such as a scheduled background job, a restricted account or full-scale data.
 
-The authors guarantee that every hidden condition could be found beforehand, either with standard read-only inspection commands or by probing the local service.
+The [preprint](https://arxiv.org/abs/2612.28863) says every hidden condition could be discovered before delivery, by inspecting the system or checking how a local service responded.
 
-Nine frontier models attempted every task three times on both machines, 5,022 runs in all. They included models from Anthropic, OpenAI, Google, Alibaba and DeepSeek.
-
-Existing benchmarks such as Terminal-Bench test each task in one fixed environment, the authors point out. When an agent fails there, nobody can tell whether the task was hard or the setup was unfamiliar. The twin design pins the failure on the machine.
+The [authors](https://arxiv.org/abs/2612.28863) tested nine models, with three separate attempts per model and task in each environment. They report 5,022 trials in total, split evenly between the standard and altered setups.
 
 ## From 99% to under half
 
-Averaged across the nine models, 99.0% of runs passed on the standard machine, the authors report. On the changed machine, 48.3% passed. A stricter measure counts a task as solved only if the model passed it on all three attempts. By that measure the figure fell to 33.6%.
+Averaged across the nine models, 99.0% of runs passed on the standard machine, the [authors report](https://arxiv.org/abs/2612.28863). On the changed machine, 48.3% passed. A stricter measure counts a task as solved only if the model passed it on all three attempts. By that measure the figure fell to 33.6%.
 
+The [authors](https://arxiv.org/abs/2612.28863) classified 37 tasks as showing a problem during ordinary testing and 56 as revealing it only under deployment conditions. Seven of the nine models scored lower on the latter group. Across models, the pass rates were 46.0% for those changes hidden in sample tests and 51.9% for changes that surfaced in testing. These are results for different groups of tasks within the suite.
 
-![Bar chart of nine AI models showing Base Pass@1 near 100% versus Target Pass@1 from 67.4% (Claude Opus 5.5) down to 18.3% (Kimi K3.1 Pro), with shift drops of 32.6 to 81 points.](/images/editorial/coding-agents-drop-from-99-to-48-when-one-setting-changes-eced0393-figure-1.webp)
-
-*Figure 1: Every model scores near the ceiling on the standard machine, yet each drops sharply when one setting changes, with the size of the drop varying widely by model. Figure 4 from Zhu et al., “TwinEnv-Bench: Beyond Greenhouse Sandboxes via Counterfactual Evaluation of Reactive and Proactive Environment Adaptation in Software Agents” (arXiv:2612.28863v1), CC BY 4.0.*
-
-
-No model ever failed a task on the standard machine and then passed it on the changed one. And 98.8% of failures on the changed machine were on tasks the same model solved on the standard one ([arXiv](https://arxiv.org/abs/2612.28863)). Since the instructions and code were identical, the authors attribute the drop to the one setting that differed.
-
-Silent changes were harder for most models. Seven of the nine scored lower on them than on visible ones, averaging 46.0% against 51.9%.
-
-## Not looking, and not acting on what they saw
+## What did agents miss?
 
 The authors examined the commands agents actually ran and found two distinct weaknesses.
 
-{{box-1}}
+In the [authors’ analysis](https://arxiv.org/abs/2612.28863) of trials where the change stayed hidden on sample inputs, 1.7% of runs with no inspection passed, compared with 57.7% of runs that used at least two commands to check how the environment behaved. Successful runs in this group also used about 37% more commands than the standard-setup baseline. These are comparisons between groups of runs, so they do not tell us what would happen if every agent simply ran two extra commands.
 
-The first is not inspecting the machine. On the silent tasks, runs that ran no inspection commands passed 1.7% of the time. Runs that ran two or more passed 57.7% of the time. Failing runs also tended to stop after about as many commands as they would use on a standard machine, while passing runs used about 37% more.
-
-The second weakness is subtler: inspecting without acting. More than two-fifths of runs that inspected thoroughly still failed. In 57% of failed runs that had inspected, automated screening found the problem already visible in the agent's own tool output ([arXiv](https://arxiv.org/abs/2612.28863)). The agent had seen the constraint, then wrote code that ignored it.
+Checking the machine did not guarantee a fix. The [authors report](https://arxiv.org/abs/2612.28863) that over two-fifths of thoroughly inspected runs in this group still failed. Among the failed runs that did inspect, automated review found evidence of the constraint in the output in 57% of cases. In the export example, seeing a temporary error is useful if the script then handles it and tests that it retrieves every page.
 
 ## Does telling agents to look first fix it?
 
-Only partly. The authors added a generic instruction to the agents' system prompt asking them to check the machine before finishing. Across all nine models, this raised accuracy on the silent tasks by up to about 30 percentage points compared with the same models given no such instruction ([arXiv](https://arxiv.org/abs/2612.28863)).
+The authors changed the standing instructions the software gives the agent, asking it to check its environment before finishing. Their [preprint](https://arxiv.org/abs/2612.28863) reports improvements of up to 29.3 percentage points on the tasks with changes hidden in sample tests across the prompt variants. With inspection present in every run in their most intensive condition, the average across the full suite was still 72.7%, and 48 of the 93 tasks scored below 80%.
 
-The instruction had costs, though:
+The paper also reports trade-offs. Across its prompting experiments it found substantial increases in the amount of text models processed or generated. More verbose checklists reduced some strong models’ scores on changes that normally show up in testing. The authors also found that results depended on the software running the agent, which could discourage the very checks they were asking it to make. [TwinEnv-Bench preprint](https://arxiv.org/abs/2612.28863)
 
-- It made agents use far more text, and so more compute, on every task, whether or not the task needed it.
-- It lowered strong models' scores on the visible-change tasks.
-- It broke down when run inside other agent software.
+## What does this tell us about production?
 
-Even when every agent inspected the machine, average accuracy reached only about 73%, up from 48.3% without the prompt. And about half the tasks stayed below 80%. The authors call this kind of prompting "a brittle workaround rather than a solution" ([arXiv](https://arxiv.org/abs/2612.28863)).
+These numbers do not say how often agents fail in production. The tasks are small, purpose-built puzzles: the careful fix is on average only about nine lines longer than the naive one, and each changed machine differs in a single setting ([arXiv](https://arxiv.org/abs/2612.28863)). Real systems differ in many ways at once, inside large codebases. They may also hide problems more thoroughly than a benchmark that guarantees every condition can be found. The preprint is the work of the benchmark’s authors, and the deliberately paired tests isolate one source of failure.
 
-## A vulnerability, not a failure rate
-
-These numbers do not say how often agents fail in production. The tasks are small, purpose-built puzzles: the careful fix is on average only about nine lines longer than the naive one, and each changed machine differs in a single setting ([arXiv](https://arxiv.org/abs/2612.28863)). Real systems differ in many ways at once, inside large codebases. They may also hide problems more thoroughly than a benchmark that guarantees every condition can be found. What the work shows is a clearly isolated vulnerability.
-
-In our reading, the two weaknesses need different remedies. Prompting tackles the first, getting agents to look, but only partly and at a price. The gap that remains once every agent is looking suggests it does much less for the second: turning what an agent has seen into code that respects it. That fits the authors' argument that the habit must be trained into the models, for example by exposing them to varied operating systems during training. Whether that works has not yet been shown. Until it has, a high benchmark score tells you how an agent behaves on a tidy machine, and little about the machine it will actually run on.
+The shipment example suggests a practical way to use the result. Along with checking that an agent writes the right export logic, test that the script retrieves the whole file when the service behaves as it will in use. The benchmark separates a model’s ability to complete the task under familiar conditions from its ability to adjust under a specific change. It leaves open how often each sort of failure occurs in real deployments. [TwinEnv-Bench preprint](https://arxiv.org/abs/2612.28863)
