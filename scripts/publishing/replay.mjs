@@ -7,15 +7,21 @@ import { draftContext, preflight, verifyFactually } from './article.mjs';
 
 const count = (list) => list.length;
 
+/** Later posts must not displace the original draft's links from the writer's 12 suggestions. */
+export function replayContext(entry, { corpus, registry, exclude = [] }) {
+  const { now, publishAt } = entry.context;
+  const asOf = new Date(now).valueOf();
+  return draftContext(entry.brief, {
+    corpus: corpus.filter(({ slug, data }) => !exclude.includes(slug) && Date.parse(data.publishDate) <= asOf),
+    registry,
+    now,
+    publishAt,
+  });
+}
+
 /** One attempt re-checked: what was recorded then, and what the checks find now. */
 export async function replayAttempt(entry, { corpus, registry, run = null, factCheck = false, exclude = [] }) {
-  const others = corpus.filter(({ slug }) => !exclude.includes(slug));
-  const context = draftContext(entry.brief, {
-    corpus: others,
-    registry,
-    now: entry.context.now,
-    publishAt: entry.context.publishAt,
-  });
+  const context = replayContext(entry, { corpus, registry, exclude });
   const draft = structuredClone(entry.draft);
   const found = preflight(draft, entry.visuals, entry.brief, context);
   let facts = null;

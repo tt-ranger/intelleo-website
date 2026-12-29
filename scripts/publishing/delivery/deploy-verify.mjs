@@ -1,12 +1,18 @@
 /** Deployment verification: an open PR is followed until GitHub merges it and the article is live on the site. */
 
+const qualityFailed = (state) =>
+  state.statusCheckRollup?.some(
+    (check) =>
+      check.name === 'content-quality' && ['FAILURE', 'TIMED_OUT', 'ACTION_REQUIRED'].includes(check.conclusion),
+  );
+
 /** DailyPublisher methods that follow a pull request to merge and confirm the article is live (`this` is the publisher). */
 export const deployMethods = {
   /** Waits for GitHub to merge and deploy. If that takes too long, the next run picks it up. */
   async awaitLive(run) {
     const mergeDeadline = Date.now() + this.waits.merge;
     let state = this.prState(run.pr);
-    while (state.state === 'OPEN' && Date.now() < mergeDeadline) {
+    while (state.state === 'OPEN' && !qualityFailed(state) && Date.now() < mergeDeadline) {
       await this.sleep(this.waits.poll);
       state = this.prState(run.pr);
     }
@@ -25,6 +31,7 @@ export const deployMethods = {
   settle(run, state, live = false) {
     if (live) {
       const status = run.kind === 'change' ? 'applied' : 'published';
+      if (run.kind === 'article') this.recordIssues(run.id, run.draft);
       this.store.updateRun(run.id, { status, reason: null });
       this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: status, slug: run.slug, pr: run.pr }));
       return { status, pr: run.pr, slug: run.slug };
@@ -44,6 +51,16 @@ export const deployMethods = {
         }),
       );
       return { status: 'failed', pr: run.pr, slug: run.slug };
+    }
+    if (state.state === 'OPEN' && qualityFailed(state)) {
+      // Leave the PR open for a fix or rerun. The next scheduled job will check it again.
+      const reason = `PR #${run.pr} failed content-quality. Check GitHub Actions.`;
+      if (run.reason !== reason) {
+        this.store.updateRun(run.id, { reason });
+        this.notify('Publication blocked', reason);
+      }
+      this.log(JSON.stringify({ day: run.editorial_day, [run.kind]: 'blocked', pr: run.pr, reason }));
+      return { status: 'opened', pr: run.pr, slug: run.slug, note: reason };
     }
     return { status: 'opened', pr: run.pr, slug: run.slug };
   },
