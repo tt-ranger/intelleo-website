@@ -6,7 +6,6 @@ import {
   applyPatch,
   bodyParagraphs,
   checkVisuals,
-  draftContext,
   preflight,
   proseIssues,
   repairClaims,
@@ -14,14 +13,25 @@ import {
   replaceSection,
 } from '../publishing/article.mjs';
 import { EditorialStore } from '../publishing/local-store.mjs';
-import { replayRun } from '../publishing/replay.mjs';
+import { replayAttempt, replayContext, replayRun } from '../publishing/replay.mjs';
 
 const golden = JSON.parse(readFileSync(new URL('./fixtures/molmoweb-2-draft.json', import.meta.url), 'utf8'));
 const SLUG = 'molmoweb-2-is-a-recipe-you-can-test-not-a-swap-2bd72e85';
 const corpus = listPublished().filter(({ slug }) => slug !== SLUG);
 const registry = loadRegistry();
-const contextFor = ({ brief, context }) =>
-  draftContext(brief, { corpus, registry, now: context.now, publishAt: context.publishAt });
+const contextFor = (entry) => replayContext(entry, { corpus, registry });
+
+test('later articles cannot displace earlier links or become valid destinations during replay', async () => {
+  const later = Array.from({ length: 13 }, (_, i) => ({
+    slug: `later-${i}`,
+    data: { cluster: golden.brief.cluster, publishDate: new Date(golden.context.now + 1).toISOString() },
+  }));
+  const options = { corpus: [...later, ...corpus], registry };
+  assert.deepEqual((await replayAttempt(golden, options)).now, { prose: [], visuals: [], article: [] });
+  const edited = structuredClone(golden);
+  edited.draft.body += '\n\n[Later post](/blog/later-0)';
+  assert.ok((await replayAttempt(edited, options)).now.prose.includes('Draft links to an unverified destination.'));
+});
 
 test('golden: the published MolmoWeb 2 draft passes every free check', () => {
   const found = preflight(structuredClone(golden.draft), golden.visuals, golden.brief, contextFor(golden));
