@@ -120,6 +120,6 @@ export const prMethods = {
   },
 
   prState(pr) {
-    return JSON.parse(this.sh('gh', ['pr', 'view', String(pr), '--json', 'state,mergedAt']));
+    return JSON.parse(this.sh('gh', ['pr', 'view', String(pr), '--json', 'state,mergedAt,statusCheckRollup']));
   },
 };
