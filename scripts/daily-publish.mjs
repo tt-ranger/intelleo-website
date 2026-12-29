@@ -227,10 +227,6 @@ export class DailyPublisher {
   }
 
   /**
-   * What an article went live with that still needs fixing: the objections it was published over automatically, and
-   * the gaps the composer could not close. An editor's own override dismissed the objections, so only gaps remain.
-   */
-  /**
    * Records what an article went live with: the objections it was published over, by the run or by an editor's
    * override (the override is the decision to publish, not proof the objections were wrong), and the composer's
    * open gaps. They clear when a later edit checks clean.
@@ -272,7 +268,7 @@ export class DailyPublisher {
     const outcome = { day: this.day, published: [] };
     for (const run of this.store.dueRuns(this.now)) {
       // Dated at publication, not at drafting, so the article shows when it went live. A draft still carrying
-      // objections publishes with errors: they are recorded below, to be fixed and republished from the desk.
+      // objections publishes with errors. Record them once the live check succeeds.
       let artifact = redateArtifact(run.draft, this.now);
       const approved = (artifact.facts?.pass && artifact.editorial?.pass) || artifact.override;
       if (!approved) artifact = publishWithErrors(artifact, { now: this.now });
@@ -296,7 +292,6 @@ export class DailyPublisher {
         continue;
       }
       outcome.published.push(await this.ship(run.id, 'article', artifact));
-      this.recordIssues(run.id, artifact);
       this.unsnapshot(run.id);
     }
     if (!this.store.succeededToday(this.day, 'correction')) {
@@ -423,6 +418,12 @@ export class DailyPublisher {
         return { status: 'skipped', reason: error.message };
       }
       this.store.updateRun(id, { status: 'failed', reason: error.message });
+      if (/invalid x-api-key|ANTHROPIC_API_KEY is required/i.test(error.message)) {
+        this.notify(
+          `Editorial ${kind} stopped`,
+          'Check ANTHROPIC_API_KEY in .env and run npm run publisher -- preflight.',
+        );
+      }
       throw error;
     }
     if (!artifact) {
