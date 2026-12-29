@@ -5,9 +5,9 @@ The daily run, how it is installed, and what that means for merging to `main`. W
 
 ## Set up the daily run
 
-1. Put `LITELLM_URL`, `LITELLM_KEY` and `GPT_IMAGE_API_KEY` (header images, `MAI-Image-2.7-Flash` through the same
-   gateway) in `.env` (see `.env.example`). Scope the LiteLLM key to `gpt-6-luna`, `gpt-6.1-terra` and
-   `gpt-6.2-sol`. Run `npm run publisher -- preflight`.
+1. Put `ANTHROPIC_API_KEY` (writing, research and review), `LITELLM_URL` and `LITELLM_KEY` (scoring and image
+   checks with `gpt-6-luna`), and `GPT_IMAGE_API_KEY` (header images) in `.env` (see `.env.example`).
+   Run `npm run publisher -- preflight` to verify all three text models.
 2. Make sure `gh auth status` is logged in with `repo` scope and `git push` works without a prompt.
 3. Once, in the repository settings: allow auto-merge, and protect `main` with required PRs (zero approvals) and the
    strict `content-quality` check.
@@ -34,6 +34,14 @@ The timers run on the workstation's system Node (`/usr/bin/node`), not nvm's, so
 - It keeps two weeks of logs in `.editorial/logs/`.
 
 Bing News needs no key: it is read through its public RSS search feed, and only to find support for a chosen hero.
+
+## If publication stops
+
+- For `401 invalid x-api-key`, replace `ANTHROPIC_API_KEY` in the launcher's repository `.env`, then run
+  `npm run publisher -- preflight`. Before the daily publish slot, retry with `scripts/daily-run.sh draft`.
+  The launcher reads the key on every run and respects an occupied slot.
+- For a blocked PR, inspect `gh pr checks <number>` and its Actions logs. Fix the failing check and update the
+  branch. The next scheduled run checks open PRs again and records publication after verifying the live page.
 
 ## Merging to main
 

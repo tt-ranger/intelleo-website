@@ -164,6 +164,41 @@ test('a merged PR that is not live yet stays open for the next run', async () =>
   assert.equal(store.openRuns().length, 1);
 });
 
+test('a failed quality check alerts once and does not report publication until the article is live', async () => {
+  const { store, publisher, calls } = windowFixture({ now: morning });
+  const draft = { ...verifiedArtifact(), facts: { pass: false, blockers: ['Check this claim.'] } };
+  publisher.pipeline.draftArticle = async () => ({ ...draft, digest: digestOf(draft) });
+  await publisher.draftDaily();
+  publisher.now = afternoon;
+  publisher.sleep = async () => assert.fail('Do not keep polling a failed check.');
+  publisher.prState = () => ({
+    state: 'OPEN',
+    statusCheckRollup: [{ name: 'content-quality', conclusion: 'FAILURE' }],
+  });
+  const result = await publisher.publishDue();
+  assert.match(result.published[0].note, /failed content-quality/);
+  await publisher.checkOpenRuns();
+  const [open] = store.openRuns();
+  assert.equal(open.reason, result.published[0].note);
+  assert.equal(calls.filter((line) => line.includes('Publication blocked')).length, 1);
+  assert.equal(store.openIssues().size, 0);
+  publisher.prState = () => ({ state: 'MERGED' });
+  await publisher.checkOpenRuns();
+  assert.equal(store.getRun(open.id).status, 'published');
+  assert.deepEqual(store.openIssues().get(draft.slug).issues, draft.facts.blockers);
+});
+
+test('a rejected Anthropic key alerts the editor without exposing the provider response', async () => {
+  const { publisher, calls } = fixture();
+  publisher.pipeline.draftArticle = async () => {
+    throw new Error('pick_hero: 401 invalid x-api-key, private details');
+  };
+  await assert.rejects(publisher.draftDaily(), /401/);
+  const alert = calls.find((line) => line.startsWith('notify-send'));
+  assert.match(alert, /ANTHROPIC_API_KEY/);
+  assert.doesNotMatch(alert, /private details/);
+});
+
 test('the run lock rejects a live holder and reclaims a stale one', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'editorial-lock-')), 'run.lock');
   const release = acquireLock(path);
